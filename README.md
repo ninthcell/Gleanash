@@ -8,7 +8,7 @@ A light, **end-to-end encrypted** image library. Your pictures live on your own 
 
 Gleanash is free software under the [GNU General Public License v3.0](LICENSE): the desktop app, the web app, the relay and the Lean/ProVerif models of the sync protocol are all in this repository. You do not have to trust a server you cannot see, and you can check, build and host every part yourself.
 
-## How people use it
+## Use cases
 
 <table>
 <tr>
