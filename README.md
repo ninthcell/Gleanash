@@ -4,7 +4,7 @@
 
 [![Gleanash: your personal reference scrapbook across PC, phone and tablet](docs/images/gleanash.webp)](https://gleanash.ninthcellstudio.com/)
 
-A light, **end-to-end encrypted** image library. Your pictures live on your own devices, encrypted with your library password, and sync directly between them. There is no server: a small relay only helps your devices find each other and passes along data it cannot read.
+Your personal reference scrapbook across PC, phone and tablet: **end-to-end encrypted** and synced peer to peer. Your pictures, videos and links live on your own devices, encrypted with your scrapbook password, and sync directly between them. There is no cloud storage: a small relay only helps your devices find each other and passes along data it cannot read.
 
 Gleanash is free software under the [GNU General Public License v3.0](LICENSE): the desktop app, the web app, the relay and the Lean/ProVerif models of the sync protocol are all in this repository. You do not have to trust a server you cannot see, and you can check, build and host every part yourself.
 
@@ -44,24 +44,24 @@ Open Gleanash Go in any up-to-date browser, with nothing to install: a VR headse
 </tr>
 </table>
 
-> **There is no password recovery.** If you forget the library password, nobody can open the library. Write it down somewhere safe.
+> **There is no password recovery.** If you forget the scrapbook password, nobody can open the scrapbook. Write it down somewhere safe.
 
 ## Apps
 
 | App | For |
 |---|---|
-| **Gleanash** (`gleanash.exe`) | Windows (Tauri + WebView2); macOS, Android and iOS apps are planned. Always keeps the whole library, every original, in a folder on this computer. This is where you create a library. |
-| **Gleanash Go** (web app) | Phone, tablet, Mac, any browser. Install it from the browser (**Add to Home screen** / **Install app**). Connects to an existing library. Keeps the library records, the previews and the pictures you have opened on the device; it gets other originals from a Gleanash device when you open them. It cannot create a library. |
+| **Gleanash** (`gleanash.exe`) | Windows (Tauri + WebView2); macOS, Android and iOS apps are planned. Always keeps the whole scrapbook, every original, in a folder on this computer. This is where you create a scrapbook. |
+| **Gleanash Go** (web app) | Phone, tablet, Mac, any browser. Install it from the browser (**Add to Home screen** / **Install app**). Connects to an existing scrapbook. Keeps the scrapbook records, the previews and the pictures you have opened on the device; it gets other originals from a Gleanash device when you open them. It cannot create a scrapbook. |
 
 Each app has a fixed role, and you are never asked to choose one. Gleanash is always an *Archive* ("keeps every original"). Gleanash Go is always *On demand* ("fetch when needed").
 
-Every device holds its own copy of the library and works on its own, also offline.
+Every device holds its own copy of the scrapbook and works on its own, also offline.
 
 ## Start
 
-- **Create a library**: in Gleanash choose an empty folder, a library name and a password (8+ characters). Gleanash Go cannot create one; its first screen tells you to create the library in Gleanash on a computer. You can try the **demo library** first, in Gleanash and in Gleanash Go (open the web app with `/?demo`). A demo never connects to another device: in Gleanash it is a temporary folder deleted on close, in Gleanash Go it lives in the tab's memory and is gone when the tab closes.
-- **Add a device**: on a device that has the library, choose **Add device**. It shows a 12-character code (e.g. `K7QM-2XPA-9RTD`, valid 10 minutes, once) and a QR code / link. On the new device choose **Join from another device**, enter the code, then the library password. You need both: the code (you are near the device) and the password. When Gleanash joins, it copies the whole library to that computer; it shows the free space and an "originals downloading" band.
-- **Open a library folder** (desktop): open an existing library folder, e.g. one you copied from a backup.
+- **Create a scrapbook**: in Gleanash choose an empty folder, a scrapbook name and a password (8+ characters). Gleanash Go cannot create one; its first screen tells you to create the scrapbook in Gleanash on a computer. You can try the **demo scrapbook** first, in Gleanash and in Gleanash Go (open the web app with `/?demo`). A demo never connects to another device: in Gleanash it is a temporary folder deleted on close, in Gleanash Go it lives in the tab's memory and is gone when the tab closes.
+- **Add a device**: on a device that has the scrapbook, choose **Add device**. It shows a 12-character code (e.g. `K7QM-2XPA-9RTD`, valid 10 minutes, once) and a QR code / link. On the new device choose **Join from another device**, enter the code, then the scrapbook password. You need both: the code (you are near the device) and the password. When Gleanash joins, it copies the whole scrapbook to that computer; it shows the free space and an "originals downloading" band.
+- **Open a scrapbook folder** (desktop): open an existing scrapbook folder, e.g. one you copied from a backup.
 
 ## How syncing works
 
@@ -75,7 +75,7 @@ Every device holds its own copy of the library and works on its own, also offlin
 - `Ctrl+C` / `Ctrl+V` copy and paste pictures, files and links
 - Drag files onto the window to add them; drag pictures onto a folder to file them
 - `Space` large view, `←/→` next, `Delete` trash, `Ctrl+A` select all, `Esc` close
-- Right-click a folder → set a **folder password** (pictures stay locked even with the library password)
+- Right-click a folder → set a **folder password** (pictures stay locked even with the scrapbook password)
 
 ## Web app (Gleanash Go)
 
@@ -89,7 +89,7 @@ Korean, English, Japanese, Simplified Chinese. Change it from the ☰ menu.
 
 ## Backup
 
-Copy the desktop app's **library folder** (ideally with the app closed). A backup can only be opened with the library password. Opening a copy continues it as a new device, so the copy and the original never get in each other's way.
+Copy the desktop app's **scrapbook folder** (ideally with the app closed). A backup can only be opened with the scrapbook password. Opening a copy continues it as a new device, so the copy and the original never get in each other's way.
 
 ## Hosting and building
 
