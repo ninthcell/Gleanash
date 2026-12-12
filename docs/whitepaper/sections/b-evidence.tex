@@ -1,0 +1,85 @@
+\section{Evidence for each promise}\label{app:evidence}
+
+For each promise of \cref{sec:expect}, the names of the Lean theorems that prove it. A prefix
+such as \texttt{Joint.} or \texttt{Branches.} is the part of the development the theorem belongs
+to. The Lean development is published on its own \cite{gleanash_sync_model}, without the
+program's code, so every name below can be looked up and checked there.
+% Every name below exists in verify/SyncModel/.
+
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{1.0cm}>{\raggedright\arraybackslash}p{14.0cm}@{}}
+\toprule
+\textbf{\#} & \textbf{Theorems} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{\#} & \textbf{Theorems} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+1  & \lean{never_deleted}, \lean{gone_only_by_delete}, \lean{held_stays}, \lean{EpochStore.gone_after_follow}, \lean{Cex.delivered_carried} \\
+2  & \lean{no_resurrection} \\
+3  & \lean{concurrent_survives} \\
+4  & \lean{join_empty}, \lean{pair_empty}, \lean{pair_nothing_lost} \\
+5  & \lean{reach_issued}, \lean{held_was_committed}, \lean{sync_vers_sub}, \lean{sync_rids_sub} \\
+6  & \lean{entries_distinct_keys}, \lean{rep_mem}, \lean{shown_once} \\
+7  & \lean{lost_only_to_later}, \lean{shown_is_latest}, \lean{Joint.field_fate}; counterexample \lean{cx_clock_ahead} \\
+8  & \lean{write_wins}, \lean{seen_loses}, \lean{user_write_shown} \\
+9  & \lean{older_never_changes}, \lean{older_never_changes_elem} \\
+10 & \lean{add_lost_only_to_later_remove}, \lean{remove_lost_only_to_later_add}, \lean{Joint.elem_fate} \\
+11 & \lean{plan_edit_hist}, \lean{plan_edit_shown}, \lean{plan_edit_keeps} \\
+12 & \lean{converge}, \lean{full_comm}, \lean{merge_congr}, \lean{merge_collapse}, \lean{same_entry}, \lean{entries_congr} \\
+13 & \lean{Engine2.not_stuck}, \lean{SReach2.inv2}, \lean{SReach2.converge} \\
+13a & \lean{quiet_progress}, \lean{deliver_dec}, \lean{sync_both_ways} \\
+14 & \lean{Chain.converge}, \lean{Chain.hub} \\
+15 & \lean{rejoin} \\
+16 & \lean{Y4.sound}, \lean{SReach.no_diverged}, \lean{SReach.compare_quiet}, \lean{lost_empty} \\
+17 & \lean{u2_survives}, \lean{gate_durable}, \lean{u6_new_id_durable} \\
+18 & \lean{recover_prefix}, \lean{recover_has_durable}, \lean{cut_inside_unit}, \lean{snapshot_journal} \\
+19 & \lean{file_before_record} \\
+20 & \lean{resume_prefix} \\
+21 & \lean{u1_clean}, \lean{no_dot_two_writes}, \lean{store_assumption_holds} \\
+22 & \lean{u4_single_writer}, \lean{no_dot_twice} \\
+23 & \lean{keyed_evict_safe}, \lean{keyed_no_loss}, \lean{f6_quiescent} \\
+24 & \lean{f2_full}, \lean{f2_originals}, \lean{f2_full_heard}, \lean{f2_originals_heard}, \lean{heard_held}; with archives not yet in step, item versions only: \lean{f2_records_heard} \\
+25 & \lean{f3_progress}, \lean{f3_bounded}, \lean{f3_parked} \\
+26 & \lean{f4_emit}, \lean{f4_large} \\
+27 & \lean{f7_delete}, \lean{f7_revived}, \lean{f7_continuous} \\
+28 & \lean{Locks.v1_strong}, \lean{Locks.shown_iff}, \lean{lock_wins}, \lean{sealed_sibling_hides} \\
+29 & \lean{vault_held}, \lean{vault_survives}, \lean{old_password_opens}, \lean{never_broken} \\
+30 & \lean{no_lockout}, \lean{adopt_latest}, \lean{adopted_agree}, \lean{opens_iff}, \lean{crash_window} \\
+31 & \lean{open_same}, \lean{unlock_same}, \lean{unlockK_ok}, \lean{follow_opens}, \lean{follow_crash_safe} \\
+32 & \lean{scopes_apart}, \lean{entries_lock_invariant} \\
+33 & \lean{no_cycle}, \lean{reaches_top}, \lean{tree_congr}, \lean{build_terminates}, \lean{build_tree}, \lean{build_order_free} \\
+34 & \lean{Secrecy.secrecy}, \lean{Secrecy.protocol_ok} \\
+35 & \lean{r2_exclusion}, \lean{r2_guard}, \lean{never_screened}; for the app's two-step issue: \lean{EpochIssueSplit.SReach.sim}, \lean{EpochIssueSplit.commit_is_issue}, \lean{EpochIssueSplit.split_r2_exclusion}, \lean{EpochIssueSplit.split_r2_guard}, \lean{EpochIssueSplit.split_never_screened}, \lean{EpochIssueSplit.hold_never_screened} \\
+36 & \lean{Follow.replay_keeps}, \lean{Follow.replay_elem}, \lean{Follow.keeps_shown}; the exception for a record never held: \lean{Follow.never_held_waits} \\
+37 & \lean{Dominance.route_det}, \lean{Dominance.follows_main}, \lean{Dominance.same_epoch}, \lean{Dominance.removal_holds}, \lean{Dominance.no_capture}, \lean{Dominance.mutual_bar}, \lean{Dominance.removed_cannot_switch}, \lean{Dominance.removed_only_contests}; under the previous rule: \lean{Branches.admitted_junior_lost}, \lean{Branches.main_not_lost} \\
+38 & \lean{Branches.late_follower} \\
+39 & \lean{Branches.anchored_intro}, \lean{Branches.removed_not_member}, \lean{Branches.no_puppet} \\
+\end{longtable}
+}
+
+\subsection*{Counterexamples cited in this paper}
+
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{5.4cm}>{\raggedright\arraybackslash}p{9.6cm}@{}}
+\toprule
+\textbf{Name} & \textbf{What it shows} \\
+\midrule
+\endhead
+\lean{cx_clock_ahead} & a device whose clock runs ahead wins with an older edit \\
+\lean{needFull_needed}, \lean{gap_needed} & without either delta check, equal vectors can hide different versions \\
+\lean{catchup_needed} & browser tabs that write without catching up reuse an edit number \\
+\lean{copy_elsewhere_breaks_u1} & an earlier device-id rule let one edit number name two contents \\
+\lean{Epochs.Cex.delivered_lost} & without carrying, an item that the disconnected device synchronised to a remaining device but not to the issuer is not in the new epoch (promise~1) \\
+\lean{cex_lying_relay} & a device that passes on a confirmation the archive never gave makes ``only on this device'' disappear early; the copy stays \\
+\lean{EpochIssueSplit.Cex.commit_between}, \lean{EpochIssueSplit.Cex.recv_between} & a disconnection issued in two steps, with a write made or received in between, leaves a base outside its cut, and a following device refuses the issuer \\
+\lean{Dominance.Cex.old_rule_follows_removed_root} & under the earlier rule for competing disconnections, a disconnected root device takes every device onto its branch \\
+\lean{one_round_not_enough} & automatic resealing may need more than one round across devices \\
+\lean{Follow.Ex.forged_stamp_breaks} & a member forging another's stamp before disconnection defeats promise~36 for that field \\
+\lean{link_leaks}, \lean{late_writer_readable} & promise~34 would fail if a forward key link were placed in a rekey document or an old room; writes made before the writer knew of the disconnection are readable \\
+\bottomrule
+\end{longtable}
+}

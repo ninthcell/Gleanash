@@ -1,0 +1,5 @@
+# The lowest macOS the Mac app supports (13.0).
+# Without it, cc-built C code (aws-lc, ring, ...) targets the SDK's own version and the linker warns
+# "built for newer macOS than being linked". Only Apple targets read it; Windows and wasm builds ignore it.
+[env]
+MACOSX_DEPLOYMENT_TARGET = "13.0"

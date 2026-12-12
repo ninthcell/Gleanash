@@ -1,0 +1,192 @@
+\section{What you should not expect}\label{sec:notexpect}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Some behaviour is checked only by tests, not proved. It is listed here so you can weigh it.
+  \item Some limits come from having no server, or from sharing one key among your devices; they are part of the design, not bugs.
+\end{itemize}
+\end{keypoints}
+
+\subsection{Not proved}\label{sec:notproved}
+
+\begin{itemize}
+  \item \textbf{Synchronisation finishing with three or more devices at once.} Proved for two
+        connected devices (promise~13a); for three or more exchanging at the same time it is
+        checked by tests with 3–4 real sync engines. That all connected devices are equal
+        \emph{once} synchronisation has stopped is proved for any number (promise~13)
+        \src{PROVEN\_PROPERTIES; VERIFY\_FINDINGS E}.
+  \item \textbf{Text you are still typing.} That an unsaved edit in a text field is not wiped by a
+        change arriving from another device is checked by browser tests,
+        not proved \src{PROVEN\_PROPERTIES}.
+  \item \textbf{Protection if ML-KEM or ML-DSA is broken.} Gleanash relies on ML-KEM and ML-DSA
+        alone, with no classical algorithm alongside (\cref{sec:pqc}). If ML-KEM were broken,
+        sessions would still be protected by the scrapbook's shared secret (P5), but a disconnected
+        device that still has the older scrapbook key could open the new key wrapped for the
+        remaining devices, and sessions recorded earlier could be read by someone who later obtains
+        the scrapbook key. If ML-DSA were broken, introductions and rekey documents could be forged
+        \src{PQC\_DESIGN, ``대가: 하이브리드가 없다''}.
+  \item \textbf{The strength of the real cryptographic algorithms.} The proofs treat cryptography as
+        unbreakable symbols. The ML-KEM and ML-DSA implementations used have machine-checked
+        functional correctness, but their resistance to side channels is not proved, and they are not
+        certified modules \cite{libcrux} \src{PQC\_SOURCES §5}.
+  \item \textbf{Resealing in one round.} When a locked folder's key changes, the automatic reseal
+        finishes in one round on each device, but across devices it may take several rounds (with a
+        proved upper bound). Lean has a counterexample to ``one round'' (\lean{one_round_not_enough})
+        \src{VERIFY\_FINDINGS C4}.
+  \item \textbf{The 7-day rule for archives} (\cref{sec:evict}) is implemented and tested, but the Lean
+        model of files has no notion of time or of a device dying.
+  \item \textbf{Code follows the models} is tested, not proved. Where the code has moved beyond an
+        older model, the project keeps a list of the differences and of the theorems they touch; for instance the
+        rule that a following device takes old-epoch data only together with the base is checked
+        by tests and has no Lean theorem of its own \src{VERIFY\_FINDINGS G3}.
+        Likewise, carrying received items through a disconnection (promise~1) is proved for the
+        content a device held before the disconnection, while the app picks, by what it had seen
+        then, the content it holds when it follows; the two agree only while nothing replaces that
+        content in between \src{VERIFY\_FINDINGS G16}.
+\end{itemize}
+
+\subsection{Limits of the design}
+
+\paragraph{No server.}
+\begin{itemize}
+  \item Two devices synchronise only while both are running and online. A photo added on a
+        phone that is closed before any other device comes online exists only on that phone
+        \src{ARCHITECTURE §12}.
+  \item A phone learns that an archive holds its photo only from a device running at the same
+        time: the archive, or another device that heard it (\cref{sec:onlyhere}). If none of them
+        is running when the phone is, the phone keeps showing ``only on this device''.
+  \item ``Only on this device'' trusts what other member devices pass on. A device that lies can
+        make the mark disappear on another device too early; it cannot make that device delete
+        its copy (\lean{cex_lying_relay}).
+  \item Without internet, devices on the same Wi-Fi do not find each other: they meet through
+        the relay. The relay operator can see room ids, IP addresses and traffic sizes
+        \src{ARCHITECTURE §12}.
+  \item There is no way to merge two separate scrapbooks; pairing only lets an empty device join
+        \src{PROVEN\_PROPERTIES}.
+\end{itemize}
+
+\paragraph{Merging.}
+\begin{itemize}
+  \item A device whose clock runs far ahead wins every contest for the same field (\cref{sec:hlc}).
+  \item An action on many photos is merged photo by photo; it is not all-or-nothing across photos.
+        A deleted photo comes back if another device edited it concurrently \src{ARCHITECTURE §12}.
+  \item Records keep history inside them: removed tags and folder memberships, with times and
+        device ids, are readable by every device that has the key \src{ARCHITECTURE §12}.
+\end{itemize}
+
+\paragraph{Files.}
+\begin{itemize}
+  \item A cache device keeps only some originals. Offline, it shows the previews and originals it
+        has and says where the others are; they arrive when a device holding them is online
+        (\cref{sec:roles}).
+  \item A browser gives a site only part of the disk. When the web app runs out of space, it frees
+        what it safely may (previews, then originals an archive has confirmed), never originals that
+        exist only on that device; it keeps receiving records when only files do not fit, checks
+        for room before fetching an original, and says when something cannot be stored.
+  \item Large originals between devices that cannot open a direct connection wait; the relay
+        carries only files up to 10~MiB (\cref{sec:tunnel}).
+  \item An archive serves new files before its older back-fill (\cref{sec:fetchorder}). While new
+        files keep arriving faster than they can be fetched, older back-fill waits longer; it
+        resumes once they stop. Promise~25 assumes that every waiting request is served eventually;
+        the order of requests is not part of the Lean model and is checked by tests
+        \src{verify/notes/blobs.md, queue order}.
+  \item The 30-day grace is per device. If every archive removed an original 30 days after its
+        photo was deleted, and a device that was off even longer then revives the photo with a
+        concurrent edit, the record returns without its original. The app says so plainly
+        \src{VERIFY\_FINDINGS A15}.
+  \item \textbf{One archive means one copy.} A cache frees an original once one archive has
+        confirmed a verified copy of it, and trusts that confirmation for up to 7 days after it
+        last saw that archive. From then on, in a scrapbook with a single archive, the original is
+        on that archive's disk and in its backups only. A disk failure after the confirmation,
+        even right after it, loses every freed original that no backup holds. The app does not
+        keep extra copies to cover this; it says when a scrapbook has a single archive and asks
+        for a backup on that computer (\cref{sec:evict}).
+  \item \textbf{The browser can delete what is not yet on an archive.} An original added in the
+        web app is only in that browser's storage until an archive confirms it. The browser may
+        delete it when the disk runs short unless the storage is persistent, and a person can
+        clear it at any time. The app asks for persistent storage and warns, but cannot prevent
+        either, and in Safari it cannot tell whether the storage is persistent.
+  \item A copy that was intact when an archive confirmed it and is damaged on that disk later is
+        noticed only when it is read again; there is no background scrubbing \src{ARCHITECTURE §12}.
+  \item A cache device cannot vouch for a file in a locked folder it has not opened, so such an
+        original stays ``only on this device'' on a phone until an archive has opened the folder
+        \src{ARCHITECTURE §12}.
+\end{itemize}
+
+\paragraph{Durability and storage.}
+\begin{itemize}
+  \item A power cut on the desktop can lose up to the last 0.4 seconds of local changes, ones no other
+        device has seen \src{ARCHITECTURE §12}.
+  \item A store restored together with the app's own data (a whole-disk image, a virtual machine
+        snapshot, a browser profile from a backup) keeps its device id. If it writes before it meets the
+        device that saw its later edits, one edit number gets two contents. The program detects this
+        and refuses those changes, but cannot merge them \src{ARCHITECTURE §12; OBLIGATIONS H7}.
+  \item In a browser without Web Locks only one tab can open the scrapbook \src{ARCHITECTURE §6.2}.
+  \item In the web app's temporary mode for public computers everything is in memory: additions and
+        edits that no other device has received yet are lost when the tab is closed or reloaded. The
+        app shows how many there are and warns before closing.
+  \item The checksum is probabilistic: a random collision is about one in $2^{64}$ (\cref{sec:checksum}).
+\end{itemize}
+
+\paragraph{Keys and members.}
+\begin{itemize}
+  \item A forgotten scrapbook password cannot be recovered \src{ARCHITECTURE §3}.
+  \item Someone who sees a pairing code while it is valid can obtain the scrapbook key wrapped by the
+        scrapbook password and try passwords offline. A weak scrapbook password is therefore a real risk
+        \src{verify/notes/protocol-pv.md, traces 2 and 4}.
+  \item The same person can also answer the new device in place of your device. The new device
+        then accepts only the real scrapbook key: one wrapped by your scrapbook password, which
+        that person cannot replace (proved, \cref{sec:proverif}). But the other settings sent with
+        it, such as the relay address, are whatever that person chose. At worst the new device
+        waits on a relay they run instead of meeting your devices, and that relay sees what any
+        relay sees (\cref{sec:local}); it cannot read anything \src{verify/notes/protocol-pv.md,
+        trace 3 and ``not modelled'': other fields of the pairing bundle; proverif/p4b.pv (c), (e)}.
+  \item A disconnected device keeps everything it had already received, and it can read what other
+        devices write before they learn of the disconnection. Its own changes that nobody had received
+        are lost.
+  \item If two devices disconnect each other, nothing decides for you. A device that has not chosen a
+        side exchanges no records in that epoch until its user answers, and devices whose users answer
+        differently end on different branches (\cref{sec:rank}).
+  \item A late, honest rekey document that still lists a disconnected device (issued by a member that
+        had not yet heard of the disconnection) is not barred. If it wins, the disconnected device
+        receives that epoch's key until the disconnection is issued again. A device disconnected only
+        on a branch that lost is still a member on the winning branch and can act as one.
+  \item A person whose device was disconnected but who still knows the scrapbook password can be
+        added again as a new device if someone shows them a pairing code. Change the scrapbook
+        password after disconnecting someone who knows it.
+        A disconnected device can also come back without the password through a code shown by a
+        device that has not yet heard of the disconnection, or shown with ``connect an unknown
+        device'' switched on (\cref{sec:crypto}).
+  \item \textbf{No new key without a disconnection.} Changing the scrapbook password does not change
+        the scrapbook key, and the only way to start a new key is to disconnect a device. Someone who
+        learned the key without being a device of the scrapbook (from a lost backup drive whose
+        scrapbook password they know or guessed, or by guessing the password behind a pairing code
+        they saw) can join the scrapbook's room and read what is written until the next
+        disconnection, without appearing among its devices.
+  \item \textbf{One device can overwrite everything.} A member device, or anyone using one that is
+        unlocked, can rewrite every record with later stamps or delete everything, and the other
+        devices take it as ordinary edits. ``Recently deleted'' keeps only deletions, within its cap,
+        and the desktop's backup keeps one copy of the records that its next run replaces, so there is
+        no way to return the whole scrapbook to an earlier day \src{store/src/backup.rs}.
+  \item Every device with the key is trusted. A member that turns hostile \emph{before} being
+        disconnected can, for example, write a value under another member's stamp so that member's
+        later re-applied edit does not win (\lean{forged_stamp_breaks}), or give a false
+        ``verified'' confirmation that makes a cache free its copy. If an archive is disconnected,
+        originals that caches freed on its word before then exist only on it
+        \src{VERIFY\_FINDINGS G5, G7; ARCHITECTURE §12}.
+  \item The web app's code is served from a static host. A compromised deployment could ship code
+        that reads keys. A new version is downloaded in the background and, while the app stays open,
+        replaces the running one only when you tap Update; but once every window of the app has been
+        closed, the browser starts the downloaded version the next time you open it, with no tap
+        (measured in Chromium; the specification says the same for every browser). The build fingerprint is
+        shown, so you can compare it with the one published for that release
+        \src{ARCHITECTURE §12; web/tests/sw\_activation.mjs}. The desktop app installs only updates signed with an owner key kept
+        offline, and only when you click Update \src{DESKTOP\_UPDATE §0}.
+  \item A file you open outside the desktop app exists, for a while, as a decrypted copy on that
+        computer (\cref{sec:crypto}).
+\end{itemize}
+
+\paragraph{Not measured yet.}
+Real Wi-Fi and mobile networks, iPhone, Android and macOS Safari, an installed iOS web app, the
+deployed relay, and connections across two different home networks have not been measured
+\src{ARCHITECTURE §11, §12}.

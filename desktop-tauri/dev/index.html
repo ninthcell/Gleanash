@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Gleanash · 진단 페이지</title>
+<link rel="stylesheet" href="dev.css">
+</head>
+<body>
+<div id="caption">
+  <div class="title" id="dragzone">Gleanash · 진단 페이지</div>
+  <button class="wb" id="w-top" title="항상 위"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M4 1.5h4M6 1.5v4m-3 0h6M6 5.5v5"/></svg></button>
+  <button class="wb" id="w-min" title="최소화"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M1.5 6h9"/></svg></button>
+  <button class="wb" id="w-max" title="최대화"><svg width="12" height="12" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1"/></svg></button>
+  <button class="wb close" id="w-close" title="닫기"><svg width="12" height="12" viewBox="0 0 12 12"><path d="m1.5 1.5 9 9m0-9-9 9"/></svg></button>
+</div>
+
+<aside id="side" class="glass">
+  <div class="status" id="status">…</div>
+  <h3>스크랩북</h3>
+  <div class="row"><button class="btn" id="pick">폴더 고르기…</button></div>
+  <div class="small" id="dir">(폴더 없음 — 지난번 스크랩북)</div>
+  <input class="field" id="pw" type="password" placeholder="비밀번호" autocomplete="off">
+  <input class="field" id="libname" placeholder="새 스크랩북 이름 (만들 때)" style="margin-top:4px">
+  <div class="row">
+    <button class="btn main" id="open">열기</button>
+    <button class="btn" id="create">만들기</button>
+    <button class="btn" id="close">닫기</button>
+  </div>
+  <h3>추가</h3>
+  <div class="row">
+    <button class="btn" id="addfiles">파일 고르기…</button>
+    <button class="btn" id="paste">붙여넣기 (Ctrl+V)</button>
+  </div>
+  <div class="small">탐색기에서 파일이나 폴더를 창에 끌어다 놓아도 됩니다.</div>
+  <h3>앱</h3>
+  <div class="row">
+    <label class="small"><input type="checkbox" id="keep"> 백그라운드에서 계속 실행</label>
+    <label class="small"><input type="checkbox" id="auto"> Windows 시작 시 실행 (베타)</label>
+  </div>
+  <div class="row">
+    <button class="btn" id="bench">목록 전송 측정</button>
+    <button class="btn" id="quit">끝내기</button>
+  </div>
+  <h3>이벤트</h3>
+  <div id="log"></div>
+</aside>
+
+<section id="main">
+  <div id="toolbar">
+    <input class="field" id="search" placeholder="검색" style="width:220px; border-radius:999px">
+    <span class="small" id="count"></span>
+  </div>
+  <div id="grid"><div class="sizer" id="sizer"></div></div>
+</section>
+
+<aside id="info" class="glass">
+  <img id="pv" alt="">
+  <div class="row"><b id="i-name" style="word-break:break-all">항목을 고르세요</b></div>
+  <div class="small" id="i-meta"></div>
+  <div class="row">
+    <button class="btn" id="view">원본 보기</button>
+    <button class="btn" id="ext">기본 앱으로 열기</button>
+    <button class="btn" id="copy">복사</button>
+  </div>
+  <h3>태그 (Enter로 추가)</h3>
+  <input class="field" id="tag" placeholder="태그" autocomplete="off">
+  <div id="tags"></div>
+  <h3>메모</h3>
+  <textarea class="field" id="note" placeholder="메모"></textarea>
+  <div class="row"><button class="btn" id="savenote">메모 저장</button></div>
+  <div class="small">저장된 값 (Rust에서 돌아온 것): <span id="saved"></span></div>
+  <h3>한글 입력 확인</h3>
+  <div class="ime">
+    <ol>
+      <li>그리드에서 그림 하나를 누릅니다.</li>
+      <li>‘태그’ 칸에 <b>한글</b>을 치고 Enter → 태그 <b>한글</b> 하나만 생겨야 합니다. ‘글’이 따로 생기거나 칸에 남으면 안 됩니다.</li>
+      <li>이번에는 마지막 글자에 밑줄이 있는 상태(조합 중)에서 바로 Enter → 결과가 같아야 합니다.</li>
+      <li>‘메모’ 칸에 <b>안녕하세요 한글 입력 시험입니다</b>를 치고 ‘메모 저장’ → 아래 ‘저장된 값’이 똑같아야 합니다.</li>
+    </ol>
+  </div>
+</aside>
+
+<div id="viewer"><button class="btn x" id="vclose">닫기 (Esc)</button><div id="vbody"></div></div>
+<div id="drop"></div>
+<script src="dev.js"></script>
+</body>
+</html>

@@ -1,0 +1,2 @@
+/* Shown in the macOS local network permission prompt. */
+"NSLocalNetworkUsageDescription" = "Connects directly to your other devices on the same network to sync faster.";

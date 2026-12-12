@@ -1,0 +1,152 @@
+\section{Related systems and where the ideas come from}\label{sec:related}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Gleanash claims no new algorithm. Its sync puts together ideas that are well known from replicated databases, conflict-free replicated data types (CRDTs) and local-first software.
+  \item Among existing apps, the closest overall architecture is Syncthing: devices sync directly, no server keeps the data, and relays only forward encrypted traffic when a direct connection fails.
+  \item The store resembles Dynamo-style databases such as Riak, which keep concurrent writes as siblings tracked with (dotted) version vectors.
+  \item A table maps each part of the design to the published work where the same idea appears.
+  \item Neither Syncthing nor CouchDB meets Gleanash's conditions as is, so it reuses their ideas rather than their code, and proves the result because a new combination has no track record.
+\end{itemize}
+\end{keypoints}
+
+\subsection{Similar systems}
+
+\paragraph{Syncthing: the closest app architecture.}
+Syncthing is an open-source app that keeps folders of files in sync across a person's devices
+\cite{syncthing}. Devices connect to each other directly; when they cannot, a relay forwards the
+connection, which stays end-to-end encrypted (``the relay only retransmits the encrypted data much
+like a router''), although the relay learns IP addresses, device ids and the amount of traffic.
+Syncthing keeps retrying a direct connection and stops using the relay once one works. Each file
+carries a version vector. That is the same topology as Gleanash (\cref{sec:local}): no server holds
+the data, relays only forward, direct paths are preferred, and version vectors decide what is new.
+
+The differences are in what is synchronised and how disagreements end. Syncthing synchronises
+files; when two devices change the same file concurrently, it keeps one version and renames the
+other to a \texttt{.sync-conflict} copy that then synchronises like any file \cite{syncthing}.
+Gleanash synchronises a structured scrapbook of records and merges concurrent edits field by field
+(\cref{sec:merge}), so there is no conflict copy to clean up. It also keeps every record and file
+encrypted on every device's disk, and its archive and cache roles let a phone hold only part of the
+files (\cref{sec:files}).
+
+\paragraph{Dynamo-style stores: the shape of the record store.}
+Amazon's Dynamo keeps concurrent writes to a key as separate versions, tracked with vector clocks,
+and leaves their reconciliation to the reader \cite{decandia2007dynamo}. Riak, an open-source store
+in the same family, added \emph{dotted version vectors} in version~2.0, as an option next to vector clocks that limits the growth of siblings
+\cite{riak,almeida2014dvv}. Gleanash's record store has this shape (a dot per write, a vector per
+copy, siblings for concurrent writes; \cref{sec:records}), but on end-user devices rather than
+servers, and the siblings are always merged by one fixed rule when shown instead of by
+application code.
+
+\paragraph{CouchDB and PouchDB: replicas that keep conflicts.}
+CouchDB, and PouchDB in the browser, replicate databases between peers, keep conflicting revisions
+of a document, and let every peer pick the same winning revision with a deterministic rule; merging
+the losing revisions is left to the application \cite{couchdb}. Gleanash also keeps every concurrent
+version and makes every device show the same result, but its rule merges per field instead of
+picking a whole winning document.
+
+\paragraph{Local-first software.}
+The idea that the copy on your own device is the primary one, that it works offline and that
+devices synchronise when they can, is the local-first approach \cite{kleppmann2019local}. Many
+local-first apps use a general-purpose CRDT library. Gleanash does not; its store and merge are
+written for this one data model, sealed with the scrapbook key, and proved on their own models.
+
+\paragraph{Bayou: anti-entropy and a summary of what was discarded.}
+Bayou, a replicated storage system for mobile devices, propagates updates by pairwise
+\emph{anti-entropy} \cite{petersen1997bayou}. A Bayou server that discards the oldest part of its
+write log keeps an ``O vector'', a timestamp vector that summarises the omitted prefix, so that it
+does not accept the same writes again \cite{terry1995bayou}. Gleanash's tomb horizon plays a similar
+role: a vector that records how far deletion markers were dropped, and a device behind it is brought
+up to date by a full comparison instead of a delta (\cref{sec:exchange}).
+
+\subsection{Each part of the design and where the idea is known from}
+
+The table names published work in which the same idea appears. It is not a claim about which work
+inspired which choice, with one exception: the record store was designed as a map from record ids
+to multi-value registers in the sense of delta-state CRDTs \cite{almeida2018delta}.
+
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{5.0cm}>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{3.6cm}@{}}
+\toprule
+\textbf{In Gleanash} & \textbf{Known idea} & \textbf{References} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{In Gleanash} & \textbf{Known idea} & \textbf{References} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Every device a full copy of the records, files by role; edits offline; merge later (\cref{sec:local}) & optimistic replication; local-first software & \cite{saito2005optimistic,kleppmann2019local} \\
+Edit numbers (dots) and version vectors (\cref{sec:records}) & version vectors; dotted version vectors & \cite{parker1983,preguica2012dvv,almeida2014dvv} \\
+Concurrent writes kept as siblings; the join (\cref{sec:exchange}) & multi-value register in a map, merged as a state-based CRDT; siblings in Dynamo-style stores & \cite{almeida2018delta,shapiro2011study,decandia2007dynamo} \\
+Deltas computed from the other device's vector (\cref{sec:exchange}) & anti-entropy; delta-state anti-entropy & \cite{demers1987epidemic,petersen1997bayou,almeida2018delta} \\
+Tomb horizon and full comparison (\cref{sec:exchange}) & a vector summarising a discarded log prefix (Bayou's O vector) & \cite{terry1995bayou} \\
+A field's later stamp wins (\cref{sec:merge}) & last-writer-wins by timestamp; LWW register & \cite{johnson1975rfc677,shapiro2011study} \\
+Tags and folders: add and remove stamps, the later wins and a tie keeps the element (\cref{sec:merge}) & LWW-element-set & \cite{shapiro2011study} \\
+An edit beats a concurrent deletion (\cref{sec:exchange}) & observed-remove (``add-wins'') semantics & \cite{shapiro2011study} \\
+Stamps of wall-clock time, counter and device id (\cref{sec:hlc}) & hybrid logical clocks; logical clocks with a total order by process id & \cite{kulkarni2014hlc,lamport1978time} \\
+Order-independent checksum updated per change (\cref{sec:checksum}) & incremental hashing of sets (Gleanash's 64-bit sum is not cryptographic) & \cite{bellare1997incremental} \\
+Files sealed in 64 KiB segments (\cref{sec:files}) & online authenticated encryption (STREAM) & \cite{hoang2015stream,hoang2015streamfull} \\
+Post-quantum key exchange, key wrapping and signatures (\cref{sec:pqc}) & ML-KEM, ML-DSA, HPKE & \cite{fips203,fips204,rfc9180} \\
+A new key for the remaining members after a disconnection, without a central server (\cref{sec:members}) & group key agreement; decentralised group key agreement & \cite{barnes2023mls,weidner2021dcgka} \\
+Machine-checked proofs about replication (\cref{sec:checked}) & verified strong eventual consistency & \cite{gomes2017verifying,moura2021lean4} \\
+Random tests against a model; deliberately injected bugs (\cref{sec:checked}) & property-based random testing; mutation testing & \cite{claessen2000quickcheck,demillo1978mutation} \\
+\end{longtable}
+}
+
+Two notes on the last rows. Gleanash's way of disconnecting is simpler than the protocols cited: the
+device that disconnects another makes a new key and wraps it for each remaining member, and
+competing disconnections are settled by a rule in which a disconnection comes before rank and
+a mutual one is left to the user (\cref{sec:rank}); it does not provide the
+post-compromise security those protocols aim at. And where the cited verification work proves
+properties of CRDT algorithms in general, the Gleanash proofs are about models of this program,
+tied to its code by tests (\cref{sec:checked}).
+
+\subsection{Why not build on these systems?}\label{sec:whynot}
+
+A fair question is why Gleanash did not simply use Syncthing or CouchDB, and why it then went to the
+trouble of proving its own design. Both are mature and widely used. But each falls short of at least
+two of the conditions Gleanash has to meet: no server; browsers and phones as full devices; every
+device's disk encrypted; concurrent edits merged field by field; and a new key when a device is
+disconnected.
+
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.9cm}>{\raggedright\arraybackslash}p{5.5cm}>{\raggedright\arraybackslash}p{5.5cm}@{}}
+\toprule
+\textbf{Gleanash needs} & \textbf{Syncthing} & \textbf{CouchDB / PouchDB} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Gleanash needs} & \textbf{Syncthing} & \textbf{CouchDB / PouchDB} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+No server; a browser or phone is a full device & a program installed on each device; it does not run inside a web page & PouchDB runs in the browser, but devices synchronise through a CouchDB-compatible server reachable over HTTP \\
+Every device's disk encrypted & ordinary devices hold plain files; encrypted storage exists only for devices marked untrusted, and is a beta feature \cite{syncthing} & the server reads documents to replicate, index and pick winners; encrypting in the app leaves it only opaque blobs \\
+Concurrent edits merged field by field & works per file; a concurrent change leaves a \texttt{.sync-conflict} copy \cite{syncthing} & picks one winning document; merging the losers is left to the application \cite{couchdb} \\
+Devices that hold only some originals, freed only after an archive confirms a copy & synchronises whole folders; no ``keep until safe'' rule & replicates attachments with their documents \\
+A new key when a device is disconnected & a device can be removed from sharing, but there is no shared at-rest key to replace & no equivalent \\
+One code base for desktop and browser & not applicable & server and client are separate implementations \\
+\end{longtable}
+}
+
+Using either system would still have left Gleanash to write the parts that decide what users get:
+merging per field, merging what is encrypted, the rules for keeping and freeing originals, and key
+epochs. Only the transport would have been reused, and the transport is a small part of the work.
+So the design reuses the \emph{ideas} of these systems (version vectors, sibling versions, direct
+connections with relays) and implements them for this data model, which this section credits.
+
+Why then prove it? First, a new system has no track record: the confidence that years of use give to
+Syncthing or CouchDB had to come from somewhere else. Second, without a server there is nobody to
+arbitrate or undo a mistake; every device must reach the same result on its own, and a mistake can
+mean lost photos. Third, the parts are known, but their combination is new: the durability gate,
+device-id rotation, encryption, the eviction rule and key epochs interact, and the published results
+about each part say nothing about the whole. And the proofs did find bugs that tests had missed
+(\cref{sec:checked-bugs}).
+
+The costs are real as well. Gleanash's implementation is maintained by its own project, without
+the years of use behind those systems; the post-quantum libraries it uses have not been
+independently audited (\cref{sec:pqc}); the proofs cover models, and that the code follows them is tested, not
+proved (\cref{sec:notproved}); and the limits of having no server remain (\cref{sec:notexpect}).

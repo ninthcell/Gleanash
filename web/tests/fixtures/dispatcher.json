@@ -1,0 +1,2568 @@
+{
+  "events": [
+    {
+      "ev": "library",
+      "folders": [],
+      "full": true,
+      "items": [],
+      "name": "Recorded",
+      "removed": [],
+      "replaced": [],
+      "rev": 1,
+      "v": 1
+    },
+    {
+      "ev": "sync",
+      "status": {
+        "diverged": false,
+        "error": "",
+        "local_only": 0,
+        "originals_missing": {
+          "bytes": 0,
+          "count": 0,
+          "locked": 0,
+          "locked_receiving": false,
+          "partial": 0
+        },
+        "outvoted": false,
+        "parked": 0,
+        "peers": [],
+        "rekeying": null,
+        "relay": "",
+        "removed_by": null,
+        "role": "archive",
+        "running": false,
+        "sole_archive": false,
+        "syncing": false,
+        "transfers": [],
+        "waiting": false,
+        "wanted": 0
+      },
+      "v": 1
+    },
+    {
+      "ev": "opened",
+      "name": "Recorded",
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [],
+      "full": false,
+      "items": [
+        {
+          "added": 1796095843196,
+          "ext": "png",
+          "file": true,
+          "has_thumb": true,
+          "height": 300,
+          "id": "2ae8iuqpdj77v7",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095843334,
+          "name": "p0",
+          "palette": [
+            [
+              0,
+              78,
+              48
+            ],
+            [
+              0,
+              78,
+              113
+            ],
+            [
+              0,
+              140,
+              48
+            ],
+            [
+              0,
+              140,
+              113
+            ],
+            [
+              0,
+              172,
+              82
+            ],
+            [
+              0,
+              172,
+              173
+            ]
+          ],
+          "pending": false,
+          "size": 3445,
+          "vault": null,
+          "width": 400
+        }
+      ],
+      "name": "Recorded",
+      "removed": [],
+      "replaced": [],
+      "rev": 2,
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [],
+      "full": false,
+      "items": [
+        {
+          "added": 1796095843345,
+          "ext": "png",
+          "file": true,
+          "has_thumb": true,
+          "height": 64,
+          "id": "ggxmmkuk4xrqwc",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095843524,
+          "name": "p1",
+          "palette": [
+            [
+              30,
+              15,
+              47
+            ],
+            [
+              30,
+              80,
+              47
+            ],
+            [
+              30,
+              143,
+              47
+            ],
+            [
+              30,
+              47,
+              16
+            ],
+            [
+              30,
+              111,
+              16
+            ],
+            [
+              30,
+              175,
+              16
+            ]
+          ],
+          "pending": false,
+          "size": 481,
+          "vault": null,
+          "width": 64
+        }
+      ],
+      "name": "Recorded",
+      "removed": [],
+      "replaced": [],
+      "rev": 3,
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [],
+      "full": false,
+      "items": [
+        {
+          "added": 1796095843545,
+          "ext": "png",
+          "file": true,
+          "has_thumb": true,
+          "height": 300,
+          "id": "n8jwwbsd9bxk9c",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095843624,
+          "name": "p2",
+          "palette": [
+            [
+              60,
+              80,
+              175
+            ],
+            [
+              60,
+              80,
+              78
+            ],
+            [
+              60,
+              19,
+              175
+            ],
+            [
+              60,
+              19,
+              78
+            ],
+            [
+              60,
+              47,
+              141
+            ],
+            [
+              60,
+              170,
+              175
+            ]
+          ],
+          "pending": false,
+          "size": 1972,
+          "vault": null,
+          "width": 120
+        }
+      ],
+      "name": "Recorded",
+      "removed": [],
+      "replaced": [],
+      "rev": 4,
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [
+        {
+          "color": "",
+          "created": 1796095843625,
+          "id": "5svg5uy7xutzfa",
+          "locked": false,
+          "name": "Trips",
+          "open": false,
+          "parent": null
+        }
+      ],
+      "full": false,
+      "items": [],
+      "name": "Recorded",
+      "removed": [],
+      "replaced": [],
+      "rev": 5,
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [
+        {
+          "color": "",
+          "created": 1796095843625,
+          "id": "5svg5uy7xutzfa",
+          "locked": false,
+          "name": "Trips",
+          "open": false,
+          "parent": null
+        }
+      ],
+      "full": false,
+      "items": [
+        {
+          "added": 1796095843196,
+          "ext": "png",
+          "file": true,
+          "folders": [
+            "5svg5uy7xutzfa"
+          ],
+          "has_thumb": true,
+          "height": 300,
+          "id": "2ae8iuqpdj77v7",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095843625,
+          "name": "p0",
+          "palette": [
+            [
+              0,
+              78,
+              48
+            ],
+            [
+              0,
+              78,
+              113
+            ],
+            [
+              0,
+              140,
+              48
+            ],
+            [
+              0,
+              140,
+              113
+            ],
+            [
+              0,
+              172,
+              82
+            ],
+            [
+              0,
+              172,
+              173
+            ]
+          ],
+          "pending": false,
+          "size": 3445,
+          "star": 3,
+          "tags": [
+            "sea"
+          ],
+          "vault": null,
+          "width": 400
+        },
+        {
+          "added": 1796095843345,
+          "ext": "png",
+          "file": true,
+          "folders": [
+            "5svg5uy7xutzfa"
+          ],
+          "has_thumb": true,
+          "height": 64,
+          "id": "ggxmmkuk4xrqwc",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095843625,
+          "name": "p1",
+          "palette": [
+            [
+              30,
+              15,
+              47
+            ],
+            [
+              30,
+              80,
+              47
+            ],
+            [
+              30,
+              143,
+              47
+            ],
+            [
+              30,
+              47,
+              16
+            ],
+            [
+              30,
+              111,
+              16
+            ],
+            [
+              30,
+              175,
+              16
+            ]
+          ],
+          "pending": false,
+          "size": 481,
+          "star": 3,
+          "tags": [
+            "sea"
+          ],
+          "vault": null,
+          "width": 64
+        }
+      ],
+      "name": "Recorded",
+      "removed": [],
+      "replaced": [],
+      "rev": 6,
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [
+        {
+          "color": "",
+          "created": 1796095843625,
+          "id": "5svg5uy7xutzfa",
+          "locked": false,
+          "name": "Trips",
+          "open": false,
+          "parent": null
+        }
+      ],
+      "full": false,
+      "items": [
+        {
+          "added": 1796095843545,
+          "deleted": true,
+          "ext": "png",
+          "file": true,
+          "has_thumb": true,
+          "height": 300,
+          "id": "n8jwwbsd9bxk9c",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095843627,
+          "name": "p2",
+          "palette": [
+            [
+              60,
+              80,
+              175
+            ],
+            [
+              60,
+              80,
+              78
+            ],
+            [
+              60,
+              19,
+              175
+            ],
+            [
+              60,
+              19,
+              78
+            ],
+            [
+              60,
+              47,
+              141
+            ],
+            [
+              60,
+              170,
+              175
+            ]
+          ],
+          "pending": false,
+          "size": 1972,
+          "vault": null,
+          "width": 120
+        }
+      ],
+      "name": "Recorded",
+      "removed": [],
+      "replaced": [],
+      "rev": 7,
+      "v": 1
+    },
+    {
+      "ev": "progress",
+      "text": "폴더 잠그는 중…",
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [
+        {
+          "color": "",
+          "created": 1796095843625,
+          "id": "5svg5uy7xutzfa",
+          "locked": true,
+          "name": "Trips",
+          "open": true,
+          "parent": null
+        }
+      ],
+      "full": false,
+      "items": [
+        {
+          "added": 1796095843196,
+          "ext": "png",
+          "file": true,
+          "folders": [
+            "5svg5uy7xutzfa"
+          ],
+          "has_thumb": true,
+          "height": 300,
+          "id": "2ae8iuqpdj77v7",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095843625,
+          "name": "p0",
+          "palette": [
+            [
+              0,
+              78,
+              48
+            ],
+            [
+              0,
+              78,
+              113
+            ],
+            [
+              0,
+              140,
+              48
+            ],
+            [
+              0,
+              140,
+              113
+            ],
+            [
+              0,
+              172,
+              82
+            ],
+            [
+              0,
+              172,
+              173
+            ]
+          ],
+          "pending": false,
+          "size": 3445,
+          "star": 3,
+          "tags": [
+            "sea"
+          ],
+          "vault": "5svg5uy7xutzfa",
+          "width": 400
+        },
+        {
+          "added": 1796095843345,
+          "ext": "png",
+          "file": true,
+          "folders": [
+            "5svg5uy7xutzfa"
+          ],
+          "has_thumb": true,
+          "height": 64,
+          "id": "ggxmmkuk4xrqwc",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095843625,
+          "name": "p1",
+          "palette": [
+            [
+              30,
+              15,
+              47
+            ],
+            [
+              30,
+              80,
+              47
+            ],
+            [
+              30,
+              143,
+              47
+            ],
+            [
+              30,
+              47,
+              16
+            ],
+            [
+              30,
+              111,
+              16
+            ],
+            [
+              30,
+              175,
+              16
+            ]
+          ],
+          "pending": false,
+          "size": 481,
+          "star": 3,
+          "tags": [
+            "sea"
+          ],
+          "vault": "5svg5uy7xutzfa",
+          "width": 64
+        }
+      ],
+      "name": "Recorded",
+      "removed": [],
+      "replaced": [],
+      "rev": 8,
+      "v": 1
+    },
+    {
+      "ev": "progress",
+      "text": "",
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [
+        {
+          "color": "",
+          "created": 1796095843625,
+          "id": "5svg5uy7xutzfa",
+          "locked": true,
+          "name": "Trips",
+          "open": false,
+          "parent": null
+        }
+      ],
+      "full": false,
+      "items": [],
+      "name": "Recorded",
+      "removed": [
+        "2ae8iuqpdj77v7",
+        "ggxmmkuk4xrqwc"
+      ],
+      "replaced": [],
+      "rev": 9,
+      "v": 1
+    },
+    {
+      "ev": "progress",
+      "text": "폴더 여는 중…",
+      "v": 1
+    },
+    {
+      "ev": "progress",
+      "text": "",
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [
+        {
+          "color": "",
+          "created": 1796095843625,
+          "id": "5svg5uy7xutzfa",
+          "locked": true,
+          "name": "Trips",
+          "open": false,
+          "parent": null
+        }
+      ],
+      "full": false,
+      "items": [],
+      "name": "Recorded",
+      "removed": [
+        "n8jwwbsd9bxk9c"
+      ],
+      "replaced": [],
+      "rev": 10,
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [
+        {
+          "color": "",
+          "created": 1796095843625,
+          "id": "5svg5uy7xutzfa",
+          "locked": true,
+          "name": "Trips",
+          "open": false,
+          "parent": null
+        }
+      ],
+      "full": false,
+      "items": [
+        {
+          "added": 1796095843545,
+          "ext": "png",
+          "file": true,
+          "has_thumb": true,
+          "height": 300,
+          "id": "n8jwwbsd9bxk9c",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095848574,
+          "name": "p2",
+          "palette": [
+            [
+              60,
+              80,
+              175
+            ],
+            [
+              60,
+              80,
+              78
+            ],
+            [
+              60,
+              19,
+              175
+            ],
+            [
+              60,
+              19,
+              78
+            ],
+            [
+              60,
+              47,
+              141
+            ],
+            [
+              60,
+              170,
+              175
+            ]
+          ],
+          "pending": false,
+          "size": 1972,
+          "vault": null,
+          "width": 120
+        }
+      ],
+      "name": "Recorded",
+      "removed": [],
+      "replaced": [],
+      "rev": 11,
+      "v": 1
+    },
+    {
+      "ev": "library",
+      "folders": [
+        {
+          "color": "",
+          "created": 1796095843625,
+          "id": "5svg5uy7xutzfa",
+          "locked": true,
+          "name": "Trips",
+          "open": false,
+          "parent": null
+        }
+      ],
+      "full": false,
+      "items": [],
+      "name": "Recorded",
+      "removed": [
+        "n8jwwbsd9bxk9c"
+      ],
+      "replaced": [],
+      "rev": 12,
+      "v": 1
+    }
+  ],
+  "folder": "5svg5uy7xutzfa",
+  "ids": [
+    "2ae8iuqpdj77v7",
+    "ggxmmkuk4xrqwc",
+    "n8jwwbsd9bxk9c"
+  ],
+  "note": "recorded by src/control_tests.rs records_a_session_for_the_web_adapter (GLEANASH_RECORD=<file>)",
+  "pairs": [
+    {
+      "ans": {
+        "id": 1,
+        "ok": true,
+        "result": {
+          "demo": false,
+          "dir": null,
+          "error": "",
+          "items": 0,
+          "loaded": false,
+          "name": "",
+          "state": "closed"
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "status",
+        "id": 1,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "code": "no_library",
+        "error": "no library open",
+        "id": 2,
+        "ok": false,
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 2,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": true,
+          "filters": {},
+          "search": "",
+          "sort": "Added",
+          "view": "all"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 3,
+        "ok": true,
+        "result": {
+          "name": "Recorded"
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "create",
+        "dir": "C:\\tmp\\gl-record\\lib",
+        "id": 3,
+        "name": "Recorded",
+        "password": "password1",
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 4,
+        "ok": true,
+        "result": "5svg5uy7xutzfa",
+        "v": 1
+      },
+      "req": {
+        "cmd": "folder",
+        "id": 4,
+        "name": "Trips",
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 5,
+        "ok": true,
+        "result": null,
+        "v": 1
+      },
+      "req": {
+        "cmd": "edit",
+        "edit": {
+          "add_folders": [
+            "5svg5uy7xutzfa"
+          ],
+          "add_tags": [
+            "sea"
+          ],
+          "star": 3
+        },
+        "id": 5,
+        "ids": [
+          "2ae8iuqpdj77v7",
+          "ggxmmkuk4xrqwc"
+        ],
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 6,
+        "ok": true,
+        "result": null,
+        "v": 1
+      },
+      "req": {
+        "cmd": "edit",
+        "edit": {
+          "trash": true
+        },
+        "id": 6,
+        "ids": [
+          "n8jwwbsd9bxk9c"
+        ],
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 10,
+        "ok": true,
+        "result": {
+          "items": [
+            {
+              "added": 1796095843345,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 64,
+              "id": "ggxmmkuk4xrqwc",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p1",
+              "palette": [
+                [
+                  30,
+                  15,
+                  47
+                ],
+                [
+                  30,
+                  80,
+                  47
+                ],
+                [
+                  30,
+                  143,
+                  47
+                ],
+                [
+                  30,
+                  47,
+                  16
+                ],
+                [
+                  30,
+                  111,
+                  16
+                ],
+                [
+                  30,
+                  175,
+                  16
+                ]
+              ],
+              "pending": false,
+              "size": 481,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 64
+            },
+            {
+              "added": 1796095843196,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 300,
+              "id": "2ae8iuqpdj77v7",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p0",
+              "palette": [
+                [
+                  0,
+                  78,
+                  48
+                ],
+                [
+                  0,
+                  78,
+                  113
+                ],
+                [
+                  0,
+                  140,
+                  48
+                ],
+                [
+                  0,
+                  140,
+                  113
+                ],
+                [
+                  0,
+                  172,
+                  82
+                ],
+                [
+                  0,
+                  172,
+                  173
+                ]
+              ],
+              "pending": false,
+              "size": 3445,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 400
+            }
+          ],
+          "offset": 0,
+          "rev": 7,
+          "total": 2
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 10,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": true,
+          "filters": {},
+          "search": "",
+          "sort": "Added",
+          "view": "all"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 11,
+        "ok": true,
+        "result": {
+          "items": [
+            {
+              "added": 1796095843345,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 64,
+              "id": "ggxmmkuk4xrqwc",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p1",
+              "palette": [
+                [
+                  30,
+                  15,
+                  47
+                ],
+                [
+                  30,
+                  80,
+                  47
+                ],
+                [
+                  30,
+                  143,
+                  47
+                ],
+                [
+                  30,
+                  47,
+                  16
+                ],
+                [
+                  30,
+                  111,
+                  16
+                ],
+                [
+                  30,
+                  175,
+                  16
+                ]
+              ],
+              "pending": false,
+              "size": 481,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 64
+            },
+            {
+              "added": 1796095843196,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 300,
+              "id": "2ae8iuqpdj77v7",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p0",
+              "palette": [
+                [
+                  0,
+                  78,
+                  48
+                ],
+                [
+                  0,
+                  78,
+                  113
+                ],
+                [
+                  0,
+                  140,
+                  48
+                ],
+                [
+                  0,
+                  140,
+                  113
+                ],
+                [
+                  0,
+                  172,
+                  82
+                ],
+                [
+                  0,
+                  172,
+                  173
+                ]
+              ],
+              "pending": false,
+              "size": 3445,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 400
+            }
+          ],
+          "offset": 0,
+          "rev": 7,
+          "total": 2
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 11,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "arg": "5svg5uy7xutzfa",
+          "desc": true,
+          "filters": {},
+          "search": "",
+          "sort": "Added",
+          "view": "folder"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 12,
+        "ok": true,
+        "result": {
+          "items": [
+            {
+              "added": 1796095843545,
+              "deleted": true,
+              "ext": "png",
+              "file": true,
+              "has_thumb": true,
+              "height": 300,
+              "id": "n8jwwbsd9bxk9c",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843627,
+              "name": "p2",
+              "palette": [
+                [
+                  60,
+                  80,
+                  175
+                ],
+                [
+                  60,
+                  80,
+                  78
+                ],
+                [
+                  60,
+                  19,
+                  175
+                ],
+                [
+                  60,
+                  19,
+                  78
+                ],
+                [
+                  60,
+                  47,
+                  141
+                ],
+                [
+                  60,
+                  170,
+                  175
+                ]
+              ],
+              "pending": false,
+              "size": 1972,
+              "vault": null,
+              "width": 120
+            }
+          ],
+          "offset": 0,
+          "rev": 7,
+          "total": 1
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 12,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": true,
+          "filters": {},
+          "search": "",
+          "sort": "Added",
+          "view": "trash"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 13,
+        "ok": true,
+        "result": {
+          "items": [
+            {
+              "added": 1796095843196,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 300,
+              "id": "2ae8iuqpdj77v7",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p0",
+              "palette": [
+                [
+                  0,
+                  78,
+                  48
+                ],
+                [
+                  0,
+                  78,
+                  113
+                ],
+                [
+                  0,
+                  140,
+                  48
+                ],
+                [
+                  0,
+                  140,
+                  113
+                ],
+                [
+                  0,
+                  172,
+                  82
+                ],
+                [
+                  0,
+                  172,
+                  173
+                ]
+              ],
+              "pending": false,
+              "size": 3445,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 400
+            },
+            {
+              "added": 1796095843345,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 64,
+              "id": "ggxmmkuk4xrqwc",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p1",
+              "palette": [
+                [
+                  30,
+                  15,
+                  47
+                ],
+                [
+                  30,
+                  80,
+                  47
+                ],
+                [
+                  30,
+                  143,
+                  47
+                ],
+                [
+                  30,
+                  47,
+                  16
+                ],
+                [
+                  30,
+                  111,
+                  16
+                ],
+                [
+                  30,
+                  175,
+                  16
+                ]
+              ],
+              "pending": false,
+              "size": 481,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 64
+            }
+          ],
+          "offset": 0,
+          "rev": 7,
+          "total": 2
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 13,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": false,
+          "filters": {
+            "kind": "image"
+          },
+          "search": "",
+          "sort": "Name",
+          "view": "all"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 14,
+        "ok": true,
+        "result": {
+          "items": [
+            {
+              "added": 1796095843196,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 300,
+              "id": "2ae8iuqpdj77v7",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p0",
+              "palette": [
+                [
+                  0,
+                  78,
+                  48
+                ],
+                [
+                  0,
+                  78,
+                  113
+                ],
+                [
+                  0,
+                  140,
+                  48
+                ],
+                [
+                  0,
+                  140,
+                  113
+                ],
+                [
+                  0,
+                  172,
+                  82
+                ],
+                [
+                  0,
+                  172,
+                  173
+                ]
+              ],
+              "pending": false,
+              "size": 3445,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 400
+            }
+          ],
+          "offset": 0,
+          "rev": 7,
+          "total": 1
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 14,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "arg": "sea",
+          "desc": true,
+          "filters": {},
+          "search": "p0",
+          "sort": "Added",
+          "view": "tag"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 15,
+        "ok": true,
+        "result": {
+          "items": [
+            {
+              "added": 1796095843345,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 64,
+              "id": "ggxmmkuk4xrqwc",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p1",
+              "palette": [
+                [
+                  30,
+                  15,
+                  47
+                ],
+                [
+                  30,
+                  80,
+                  47
+                ],
+                [
+                  30,
+                  143,
+                  47
+                ],
+                [
+                  30,
+                  47,
+                  16
+                ],
+                [
+                  30,
+                  111,
+                  16
+                ],
+                [
+                  30,
+                  175,
+                  16
+                ]
+              ],
+              "pending": false,
+              "size": 481,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 64
+            },
+            {
+              "added": 1796095843196,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 300,
+              "id": "2ae8iuqpdj77v7",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p0",
+              "palette": [
+                [
+                  0,
+                  78,
+                  48
+                ],
+                [
+                  0,
+                  78,
+                  113
+                ],
+                [
+                  0,
+                  140,
+                  48
+                ],
+                [
+                  0,
+                  140,
+                  113
+                ],
+                [
+                  0,
+                  172,
+                  82
+                ],
+                [
+                  0,
+                  172,
+                  173
+                ]
+              ],
+              "pending": false,
+              "size": 3445,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 400
+            }
+          ],
+          "offset": 0,
+          "rev": 7,
+          "total": 2
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 15,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": true,
+          "filters": {
+            "exts": [
+              "png"
+            ],
+            "min_star": 3,
+            "shapes": [
+              "landscape",
+              "square"
+            ],
+            "tags": [
+              "sea"
+            ]
+          },
+          "search": "",
+          "sort": "Added",
+          "view": "all"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 16,
+        "ok": true,
+        "result": {
+          "items": [],
+          "offset": 0,
+          "rev": 7,
+          "total": 0
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 16,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": true,
+          "filters": {
+            "shapes": [
+              "portrait"
+            ]
+          },
+          "search": "",
+          "sort": "Added",
+          "view": "all"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 17,
+        "ok": true,
+        "result": {
+          "items": [
+            {
+              "added": 1796095843345,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 64,
+              "id": "ggxmmkuk4xrqwc",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p1",
+              "palette": [
+                [
+                  30,
+                  15,
+                  47
+                ],
+                [
+                  30,
+                  80,
+                  47
+                ],
+                [
+                  30,
+                  143,
+                  47
+                ],
+                [
+                  30,
+                  47,
+                  16
+                ],
+                [
+                  30,
+                  111,
+                  16
+                ],
+                [
+                  30,
+                  175,
+                  16
+                ]
+              ],
+              "pending": false,
+              "size": 481,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 64
+            },
+            {
+              "added": 1796095843196,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 300,
+              "id": "2ae8iuqpdj77v7",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p0",
+              "palette": [
+                [
+                  0,
+                  78,
+                  48
+                ],
+                [
+                  0,
+                  78,
+                  113
+                ],
+                [
+                  0,
+                  140,
+                  48
+                ],
+                [
+                  0,
+                  140,
+                  113
+                ],
+                [
+                  0,
+                  172,
+                  82
+                ],
+                [
+                  0,
+                  172,
+                  173
+                ]
+              ],
+              "pending": false,
+              "size": 3445,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 400
+            }
+          ],
+          "offset": 0,
+          "rev": 7,
+          "total": 2
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 17,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": true,
+          "filters": {
+            "folders": [
+              "5svg5uy7xutzfa"
+            ]
+          },
+          "search": "",
+          "sort": "Added",
+          "view": "all"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 18,
+        "ok": true,
+        "result": {
+          "items": [],
+          "offset": 0,
+          "rev": 7,
+          "total": 0
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 18,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": true,
+          "filters": {
+            "min_star": 4
+          },
+          "search": "",
+          "sort": "Added",
+          "view": "all"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 19,
+        "ok": true,
+        "result": {
+          "items": [
+            {
+              "added": 1796095843345,
+              "ext": "png",
+              "file": true,
+              "folders": [
+                "5svg5uy7xutzfa"
+              ],
+              "has_thumb": true,
+              "height": 64,
+              "id": "ggxmmkuk4xrqwc",
+              "local_only": false,
+              "mime": "image/png",
+              "modified": 1796095843625,
+              "name": "p1",
+              "palette": [
+                [
+                  30,
+                  15,
+                  47
+                ],
+                [
+                  30,
+                  80,
+                  47
+                ],
+                [
+                  30,
+                  143,
+                  47
+                ],
+                [
+                  30,
+                  47,
+                  16
+                ],
+                [
+                  30,
+                  111,
+                  16
+                ],
+                [
+                  30,
+                  175,
+                  16
+                ]
+              ],
+              "pending": false,
+              "size": 481,
+              "star": 3,
+              "tags": [
+                "sea"
+              ],
+              "vault": null,
+              "width": 64
+            }
+          ],
+          "offset": 0,
+          "rev": 7,
+          "total": 1
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 19,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": true,
+          "filters": {
+            "shapes": [
+              "square"
+            ],
+            "tags": [
+              "sea"
+            ]
+          },
+          "search": "",
+          "sort": "Added",
+          "view": "all"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 20,
+        "ok": true,
+        "result": {
+          "demo": false,
+          "dir": "C:\\tmp\\gl-record\\lib",
+          "error": "",
+          "items": 3,
+          "loaded": true,
+          "name": "Recorded",
+          "state": "open"
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "status",
+        "id": 20,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 21,
+        "ok": true,
+        "result": {
+          "all": 2,
+          "exts": [
+            [
+              "png",
+              2
+            ]
+          ],
+          "folders": {
+            "5svg5uy7xutzfa": 2
+          },
+          "tags": [
+            [
+              "sea",
+              2
+            ]
+          ],
+          "trash": 1,
+          "uncat": 0,
+          "untagged": 0
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "counts",
+        "id": 21,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 22,
+        "ok": true,
+        "result": [
+          {
+            "color": "",
+            "created": 1796095843625,
+            "id": "5svg5uy7xutzfa",
+            "locked": false,
+            "name": "Trips",
+            "open": false,
+            "parent": null
+          }
+        ],
+        "v": 1
+      },
+      "req": {
+        "cmd": "folders",
+        "id": 22,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 23,
+        "ok": true,
+        "result": {
+          "broken": 0,
+          "device": "w4zynwmhvcz5zi",
+          "dir": "C:\\tmp\\gl-record\\lib",
+          "hidden": 0,
+          "name": "Recorded",
+          "needs_key": [],
+          "siblings": 0,
+          "unlocked": []
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "info",
+        "id": 23,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 24,
+        "ok": true,
+        "result": {
+          "autostart": true,
+          "direct": true,
+          "dpapi": true,
+          "keep_running": true,
+          "lang": "",
+          "relay": "",
+          "remember_key": true,
+          "tunnel_mb": 20,
+          "web_origin": "https://gleanash.pages.dev"
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "settings",
+        "id": 24,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 25,
+        "ok": true,
+        "result": [
+          {
+            "depth": 1,
+            "id": "00ee821fbb3fb8d4914b40c687fe1b26",
+            "introduced_by": null,
+            "name": "RENDERPC",
+            "this": true
+          }
+        ],
+        "v": 1
+      },
+      "req": {
+        "cmd": "members",
+        "id": 25,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 26,
+        "ok": true,
+        "result": {
+          "admits": 0,
+          "device": "w4zynwmhvcz5zi",
+          "epoch": {
+            "n": 0
+          },
+          "following": false,
+          "intents": [],
+          "lingers": [],
+          "me": "00ee821fbb3fb8d4914b40c687fe1b26",
+          "outvoted": false,
+          "rekeying": null,
+          "rekeys": 0,
+          "removed_by": null,
+          "waiting": false
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "member_state",
+        "id": 26,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 27,
+        "ok": true,
+        "result": [
+          {
+            "connected": false,
+            "direct": null,
+            "id": "w4zynwmhvcz5zi",
+            "introduced_by": null,
+            "kind": "desktop",
+            "member": "00ee821fbb3fb8d4914b40c687fe1b26",
+            "name": "RENDERPC",
+            "role": "archive",
+            "sync": null,
+            "this": true
+          }
+        ],
+        "v": 1
+      },
+      "req": {
+        "cmd": "devices",
+        "id": 27,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 28,
+        "ok": true,
+        "result": {
+          "diverged": false,
+          "error": "",
+          "local_only": 0,
+          "originals_missing": {
+            "bytes": 0,
+            "count": 0,
+            "locked": 0,
+            "locked_receiving": false,
+            "partial": 0
+          },
+          "outvoted": false,
+          "parked": 0,
+          "peers": [],
+          "rekeying": null,
+          "relay": "",
+          "removed_by": null,
+          "role": "archive",
+          "running": false,
+          "sole_archive": false,
+          "syncing": false,
+          "transfers": [],
+          "waiting": false,
+          "wanted": 0
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "sync_status",
+        "id": 28,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": "2ae8iuqpdj77v7",
+        "ok": true,
+        "result": {
+          "added": 1796095843196,
+          "ext": "png",
+          "file": true,
+          "folders": [
+            "5svg5uy7xutzfa"
+          ],
+          "has_thumb": true,
+          "height": 300,
+          "id": "2ae8iuqpdj77v7",
+          "local_only": false,
+          "mime": "image/png",
+          "modified": 1796095843625,
+          "name": "p0",
+          "original_here": true,
+          "palette": [
+            [
+              0,
+              78,
+              48
+            ],
+            [
+              0,
+              78,
+              113
+            ],
+            [
+              0,
+              140,
+              48
+            ],
+            [
+              0,
+              140,
+              113
+            ],
+            [
+              0,
+              172,
+              82
+            ],
+            [
+              0,
+              172,
+              173
+            ]
+          ],
+          "pending": false,
+          "preview_here": true,
+          "records": [
+            "2ae8iuqpdj77v7"
+          ],
+          "size": 3445,
+          "star": 3,
+          "tags": [
+            "sea"
+          ],
+          "vault": null,
+          "width": 400
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "item",
+        "id": "2ae8iuqpdj77v7",
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 31,
+        "ok": true,
+        "result": [],
+        "v": 1
+      },
+      "req": {
+        "cascade": true,
+        "cmd": "removal_targets",
+        "id": 31,
+        "member": "00ee821fbb3fb8d4914b40c687fe1b26",
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 32,
+        "ok": true,
+        "result": {
+          "message": "폴더에 비밀번호를 걸었습니다. 안의 그림은 이 폴더의 키로 따로 암호화됩니다"
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "lock",
+        "folder": "5svg5uy7xutzfa",
+        "id": 32,
+        "pw": "folderpw1",
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 33,
+        "ok": true,
+        "result": {
+          "message": ""
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "relock",
+        "folder": "5svg5uy7xutzfa",
+        "id": 33,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "code": "wrong_password",
+        "error": "폴더 비밀번호가 틀렸습니다",
+        "id": 34,
+        "ok": false,
+        "v": 1
+      },
+      "req": {
+        "cmd": "unlock",
+        "folder": "5svg5uy7xutzfa",
+        "id": 34,
+        "pw": "wrong",
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 35,
+        "ok": true,
+        "result": [
+          {
+            "color": "",
+            "created": 1796095843625,
+            "id": "5svg5uy7xutzfa",
+            "locked": true,
+            "name": "Trips",
+            "open": false,
+            "parent": null
+          }
+        ],
+        "v": 1
+      },
+      "req": {
+        "cmd": "folders",
+        "id": 35,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 36,
+        "ok": true,
+        "result": {
+          "items": [],
+          "offset": 0,
+          "rev": 9,
+          "total": 0
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "list",
+        "id": 36,
+        "limit": 1000,
+        "offset": 0,
+        "query": {
+          "desc": true,
+          "filters": {},
+          "search": "",
+          "sort": "Added",
+          "view": "all"
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "code": "unknown_command",
+        "error": "unknown command: nope",
+        "id": 37,
+        "ok": false,
+        "v": 1
+      },
+      "req": {
+        "cmd": "nope",
+        "id": 37,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 40,
+        "ok": true,
+        "result": {
+          "full": null,
+          "read_only": false,
+          "text": "",
+          "unsaved": false
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "space",
+        "id": 40,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 41,
+        "ok": true,
+        "result": {
+          "message": ""
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "batch",
+        "id": 41,
+        "req": {
+          "action": "delete",
+          "ids": [
+            "n8jwwbsd9bxk9c"
+          ]
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 42,
+        "ok": true,
+        "result": [
+          {
+            "at": 1796095848574,
+            "days_left": 30,
+            "id": "n8jwwbsd9bxk9c",
+            "kind": "item",
+            "locked": false,
+            "mime": "image/png",
+            "name": "p2",
+            "original_here": true,
+            "preview_here": true
+          }
+        ],
+        "v": 1
+      },
+      "req": {
+        "cmd": "recently_deleted",
+        "id": 42,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 43,
+        "ok": true,
+        "result": [
+          "n8jwwbsd9bxk9c"
+        ],
+        "v": 1
+      },
+      "req": {
+        "cmd": "restore_deleted",
+        "id": 43,
+        "ids": [
+          "n8jwwbsd9bxk9c"
+        ],
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 44,
+        "ok": true,
+        "result": {
+          "message": ""
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "batch",
+        "id": 44,
+        "req": {
+          "action": "delete",
+          "ids": [
+            "n8jwwbsd9bxk9c"
+          ]
+        },
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 45,
+        "ok": true,
+        "result": 1,
+        "v": 1
+      },
+      "req": {
+        "cmd": "forget_deleted",
+        "id": 45,
+        "ids": [
+          "n8jwwbsd9bxk9c"
+        ],
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 46,
+        "ok": true,
+        "result": {
+          "archive_warning": "원본은 'RENDERPC'에만 보관됩니다. 그 컴퓨터를 잃으면 원본도 잃습니다. 다른 기기를 보관 기기로 정하거나, 그 컴퓨터에서 백업을 설정하세요.",
+          "archives_unseen": [],
+          "dest": "",
+          "due": false,
+          "every": "off",
+          "last": null
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "backup",
+        "id": 46,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 47,
+        "ok": true,
+        "result": {
+          "archive_notice_until": 0,
+          "dest": "C:\\tmp\\gl-record\\usb\\backup",
+          "every": "weekly",
+          "last": null
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "set_backup",
+        "dest": "C:\\tmp\\gl-record\\usb\\backup",
+        "every": "weekly",
+        "id": 47,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 48,
+        "ok": true,
+        "result": {
+          "at": 1796095848582,
+          "bad": [],
+          "checked": 6,
+          "copied": 3,
+          "kept_deleted": 0,
+          "ok": true,
+          "originals_missing": 0,
+          "text": "백업했습니다: 원본 3개를 새로 복사, 6개 확인"
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "backup_now",
+        "id": 48,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 49,
+        "ok": true,
+        "result": {
+          "archive_warning": null,
+          "archives_unseen": [],
+          "dest": "C:\\tmp\\gl-record\\usb\\backup",
+          "due": false,
+          "every": "weekly",
+          "last": {
+            "at": 1796095848582,
+            "bad": [],
+            "checked": 6,
+            "copied": 3,
+            "kept_deleted": 0,
+            "ok": true,
+            "originals_missing": 0,
+            "text": "백업했습니다: 원본 3개를 새로 복사, 6개 확인"
+          }
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "backup",
+        "id": 49,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 50,
+        "ok": true,
+        "result": [],
+        "v": 1
+      },
+      "req": {
+        "cmd": "missing_originals",
+        "id": 50,
+        "v": 1
+      }
+    },
+    {
+      "ans": {
+        "id": 51,
+        "ok": true,
+        "result": {
+          "free": 53687091200
+        },
+        "v": 1
+      },
+      "req": {
+        "cmd": "disk_free",
+        "dir": "C:\\tmp\\gl-record\\lib",
+        "id": 51,
+        "v": 1
+      }
+    }
+  ]
+}

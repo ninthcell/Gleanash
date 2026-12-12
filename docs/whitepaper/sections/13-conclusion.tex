@@ -1,0 +1,26 @@
+\section{Conclusion}\label{sec:conclusion}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Gleanash replaces a server with a few simple rules, applied the same way on every device.
+  \item The rules are proved on models, the code is tied to the models by tests, and the conditions and limits are stated, not hidden.
+\end{itemize}
+\end{keypoints}
+
+Gleanash keeps one scrapbook on many devices without a server by following a small number of
+rules on every device: number every write, send only what the other lacks, never send what is
+not yet on disk, keep concurrent edits as siblings and merge them field by field, let an edit
+beat a concurrent deletion, check every file with its key before relying on it, free a copy of
+an original only on an archive's verified word, and change the scrapbook key when a device is
+disconnected.
+
+Those rules are simple enough to model precisely, and the models are proved in Lean~4. What
+you can expect is therefore stated as promises with conditions (\cref{sec:expect}), not as
+slogans. What you should not expect is listed just as carefully (\cref{sec:notexpect}): the
+limits of having no server, the trust placed in every device that holds the key, and the
+properties that are only tested.
+
+The work of checking also changed the product: the proofs found bugs that tests had not, and
+each was fixed and pinned by a test (\cref{sec:checked-bugs}). None of the ideas is new
+(\cref{sec:related}); the work lies in putting them together and in stating, with proofs and
+conditions, what the result does for the people who use it.

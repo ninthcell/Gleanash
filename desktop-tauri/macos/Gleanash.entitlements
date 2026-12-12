@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    The Mac App Store build's entitlements, nothing else.
+    Left out on purpose: files.downloads.*, assets.pictures.*, application-groups, temporary-exception.*,
+    cs.allow-jit, cs.disable-library-validation, get-task-allow, personal-information.photos-library.
+    `com.apple.application-identifier` ("<TEAMID>.app.gleanash") and `com.apple.developer.team-identifier` ("<TEAMID>")
+    are not here: packaging/build-mac.sh adds both to a copy of this file when MAC_TEAM_ID is set (an ad-hoc signature
+    cannot carry them).
+  -->
+  <key>com.apple.security.app-sandbox</key><true/>
+  <!-- relay WebSocket, STUN, HTTPS (link previews, picture fetch) -->
+  <key>com.apple.security.network.client</key><true/>
+  <!--
+    WebRTC direct path: receiving UDP. Without it `bind` on a UDP socket fails with EPERM and the direct path
+    (and STUN) is dead (measured in the sandbox). The review note says the same.
+  -->
+  <key>com.apple.security.network.server</key><true/>
+  <!-- scrapbook, backup, export, import folders the person picks -->
+  <key>com.apple.security.files.user-selected.read-write</key><true/>
+  <!-- reopening those folders after a restart -->
+  <key>com.apple.security.files.bookmarks.app-scope</key><true/>
+</dict>
+</plist>

@@ -1,0 +1,139 @@
+[package]
+name = "gleanash"
+version = "0.2.1"
+edition = "2021"
+description = "Gleanash - end-to-end encrypted image library for Windows, kept on this computer and synced peer to peer with your other devices (other systems use the web app)"
+
+# The desktop backend used by the Tauri app (session, worker, sync, pairing,
+# membership and command dispatcher).
+[lib]
+name = "gleanash"
+path = "src/lib.rs"
+
+[features]
+# Read the test runs' `GLEANASH_TEST_*` variables in a release-profile build too (debug builds always do).
+test-hooks = []
+
+[workspace]
+members = [".", "shared", "core", "store", "net", "sync", "wasm", "ident", "fileseal", "pqc", "update", "tools/release-sign", "desktop-tauri"]
+default-members = [".", "desktop-tauri"]
+
+[dependencies]
+gleanash-shared = { path = "shared" }
+gleanash-core = { path = "core" }
+gleanash-store = { path = "store" }
+# Live sync (engine + its desktop driver) and pairing.
+gleanash-sync = { path = "sync", features = ["native"] }
+gleanash-net = { path = "net" }
+gleanash-ident = { path = "ident" }
+# The signed update manifest and its checks (docs/DESKTOP_UPDATE.md); src/update.rs.
+gleanash-update = { path = "update" }
+zeroize = "1"
+# The sealed file format of originals and previews (docs/FILE_FORMAT.md).
+gleanash-fileseal = { path = "fileseal" }
+# The pairing link as a QR code (pure Rust, one file, no dependencies).
+qrcodegen = "1.8"
+# Copy / paste of pictures and files (Ctrl+C, Ctrl+V), like Eagle.
+arboard = { version = "3.6", features = ["image-data"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp"] }
+ureq = { version = "3", features = ["json"] }
+# The relay pre-check opens one WebSocket with an `Origin` header (src/relaymove.rs); same build as `gleanash-net`.
+tungstenite = { version = "0.29", default-features = false, features = ["handshake", "native-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "6"
+urlencoding = "2"
+aes-gcm = "0.10"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+hkdf = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"
+# The ledger of the decrypted temp copies (src/plaincopies.rs): content hash.
+blake3 = "1"
+# The computer's language, for the first start.
+sys-locale = "0.3"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+# The archive's metadata entries: deflate, pure Rust.
+flate2 = "1"
+# DPAPI and the shared Windows file helpers.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+# The shell's thumbnail of a video (src/shellthumb.rs): COM (IShellItemImageFactory) and the bitmap it returns;
+# the Recent shortcuts (src/recentlinks.rs): IShellLinkW and IPersistFile; open_path (src/backend.rs): ShellExecuteExW.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+
+# macOS: the pasteboard and NSTemporaryDirectory (src/macclip.rs); security-scoped bookmarks of the reopened folders (src/macbookmark.rs); Finder / default app through NSWorkspace (src/macshell.rs; no `open` child process: the sandbox
+# refuses it), and the quarantine attribute and UF_HIDDEN through libc. All three are already in the build through Tauri.
+# The remembered key in the Keychain (src/keychain.rs): `security-framework` and `core-foundation` are already in the
+# build through native-tls (the same versions); the OSX_10_15 feature is for the data protection keychain flag. IOKit (the
+# device value of the device marker, src/hostid.rs) is declared by hand: it needs no crate.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSData", "NSError", "NSPathUtilities", "NSString", "NSURL", "NSValue"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSPasteboard", "NSPasteboardItem", "NSWorkspace"] }
+security-framework = { version = "3", features = ["OSX_10_15"] }
+core-foundation = "0.10"
+# A video's thumbnail with AVAssetImageGenerator (src/shellthumb.rs): AVFoundation's image generator, the CMTime it takes,
+# and the CGImage it returns drawn into a bitmap. Only these features; objc2-core-foundation, objc2-core-graphics and block2 are already in the build.
+objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVAsset", "AVAssetImageGenerator", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
+objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMTime"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+block2 = "0.6"
+
+[dev-dependencies]
+# Test keys for the update tests (src/update_tests.rs), as update/tests/update.rs makes them.
+gleanash-pqc = { path = "pqc" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+
+# The verification sweep's simulations and model tests (tools/sweep.mjs):
+# optimised, but with the checks of a debug build (integer overflow panics,
+# debug assertions), so the long simulations need to run only once, here.
+# No LTO: test binaries build faster and run about as fast.
+[profile.simcheck]
+inherits = "release"
+lto = false
+strip = false
+overflow-checks = true
+debug-assertions = true
+
+# Key derivation (600,000 PBKDF2 rounds) and AES are slow without optimisation;
+# keep them fast in debug builds too.
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.aes-gcm]
+opt-level = 3
+[profile.dev.package.aes]
+opt-level = 3
+[profile.dev.package.ghash]
+opt-level = 3
+[profile.dev.package.ctr]
+opt-level = 3
+[profile.dev.package.gleanash-fileseal]
+opt-level = 3
+[profile.dev.package.polyval]
+opt-level = 3
+[profile.dev.package.cipher]
+opt-level = 3
+# The password key derivation of tools/release-sign (600,000 PBKDF2 rounds through
+# gleanash-ident::kek) is generic code instantiated in ident and the hash crates.
+[profile.dev.package.gleanash-ident]
+opt-level = 3
+[profile.dev.package.digest]
+opt-level = 3
+[profile.dev.package.block-buffer]
+opt-level = 3
+[profile.dev.package.generic-array]
+opt-level = 3
+[profile.dev.package.crypto-common]
+opt-level = 3

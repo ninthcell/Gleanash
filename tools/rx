@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# tools/rx: see tools/rx.sh (Git Bash) and tools/rx.ps1 (PowerShell).
+exec bash "$(dirname "$0")/rx.sh" "$@"

@@ -1,0 +1,3 @@
+{
+  "afterArchive": "tools/rx drop {name}"
+}

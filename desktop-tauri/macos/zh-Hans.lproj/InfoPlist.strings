@@ -1,0 +1,2 @@
+/* macOS 本地网络权限提示中显示的文字。 */
+"NSLocalNetworkUsageDescription" = "与同一网络中的其他设备直接连接，以更快地同步。";

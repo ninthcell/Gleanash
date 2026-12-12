@@ -1,0 +1,18 @@
+[package]
+name = "gleanash-fileseal"
+version = "0.1.0"
+edition = "2021"
+description = "Gleanash sealed file format: segmented AES-256-GCM (STREAM, docs/FILE_FORMAT.md) for originals and previews, with the legacy one-message format read only. Streaming seal, ranged open, streaming and prefix verification in bounded memory."
+
+[dependencies]
+# Same RustCrypto generation as the app (src/crypto.rs) so nothing is built twice.
+aes-gcm = "0.10"
+hkdf = "0.12"
+sha2 = "0.10"
+getrandom = "0.3"
+
+[dev-dependencies]
+serde_json = "1"
+
+# AES and SHA-256 are slow without optimisation; keep the tests fast in debug builds
+# (the workspace's [profile.dev.package.*] entries cover aes, aes-gcm, ghash, sha2).

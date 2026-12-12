@@ -1,0 +1,52 @@
+\section*{Glossary}\phantomsection\label{sec:glossary}
+\addcontentsline{toc}{section}{Glossary}
+\markboth{Glossary}{Glossary}
+
+\begin{description}[style=nextline,leftmargin=1.6em,itemsep=0.35em,font=\sffamily\bfseries\color{ink}]
+\item[Acknowledgement (ack)] A message saying ``I have applied and saved everything up to this version vector''. Sent to every connected device.
+\item[Archive device] A device that keeps all records and every original and preview. The desktop app (Gleanash) is always one.
+\item[Barred document] A rekey document whose issuer was disconnected by a sibling branch. It is never followed automatically.
+\item[Base] The copy of the records that the issuer of a disconnection carries into the new epoch. Following devices start from it.
+\item[Cache device] A device that keeps all records but only the files it needs. The web app (Gleanash Go) is always one.
+\item[Card] A device's public keys together with the signed introduction by the device that added it.
+\item[Checksum] A 64-bit sum over all versions a device holds. Equal version vectors must give equal checksums.
+\item[Content hash] SHA-256 of an original's bytes, stored inside the sealed record; used to show the same file once.
+\item[Contest] An epoch in which the leading rekey documents bar each other, for example because two devices disconnected each other. No side wins automatically; a device that has not chosen asks its user.
+\item[Cut] The issuer's version vector at the moment of a disconnection: what the new epoch starts from.
+\item[Delta] The records holding versions another device has not seen, sent as one unit.
+\item[Direct connection] A WebRTC data channel between two devices, used when the network allows it.
+\item[Dot (edit number)] The label (device, count) of one write. One dot names one content forever.
+\item[Durability gate] The rule that nothing is announced or sent before it is safely on the device's own disk.
+\item[Epoch (key epoch)] A period with one scrapbook key. Disconnecting a device starts a new epoch.
+\item[Eviction] A cache device deleting its copy of an original to free space.
+\item[File key] A random key per photo, kept inside its sealed record, that seals the photo's original and preview.
+\item[Follow] What a remaining device does after a disconnection: start a fresh copy from the base and re-apply its own edits.
+\item[Full comparison (full reconcile)] Exchange of complete lists of record ids and dots, used when a delta might miss a deletion.
+\item[Hello] The first message on a connection: version vector, checksum, role.
+\item[Hybrid logical clock (HLC)] A stamp made of wall-clock time, a counter and the device id, always larger than the stamps the device has seen in the record.
+\item[Join] The rule that combines two copies of a record: keep what both have and what the other has not seen; drop what the other saw and replaced.
+\item[Lean 4] A proof assistant: a program that checks mathematical proofs step by step.
+\item[Lingering] Staying in the room of an older epoch, exchanging only signed documents, so that late devices can follow.
+\item[Local-first] Software in which the copy on your device is the real one and works offline.
+\item[Locked folder] A folder with its own password; its items are sealed with the folder key.
+\item[Member] A device whose chain of signed introductions reaches the device that created the scrapbook.
+\item[Model] A precise mathematical description of what a part of the program does, used for proofs.
+\item[Mutation test] A test of the tests: a bug is inserted on purpose and some test must fail.
+\item[Own-edit log] Each device's record of the edits it made itself, field by field, used to re-apply them after a disconnection.
+\item[PQC] Post-quantum cryptography: algorithms believed to resist quantum computers (here ML-KEM-1024 and ML-DSA-87).
+\item[ProVerif] A tool that proves security properties of cryptographic protocols against an attacker who controls the network.
+\item[Rank] The order among members used when two rekey documents compete and neither is barred: root first, then fewer introductions, then earlier introduction.
+\item[Refinement test (connection test)] A test that runs the real code at random and checks at every step that it behaves as the model says.
+\item[Rekey document] The signed document that starts a new epoch: new key wrapped for each remaining member, the cut, the removed members.
+\item[Relay] The small internet service where devices of a scrapbook meet; it forwards sealed frames and stores nothing.
+\item[Room] The meeting place of one scrapbook (one epoch) on the relay; its name is derived from the scrapbook key.
+\item[Scrapbook] Your collection in Gleanash: images, videos and links with their tags, folders and notes, kept on all your devices.
+\item[Scrapbook key (DK)] The random key that seals the scrapbook's records. The scrapbook password unwraps it.
+\item[Sibling] One of several versions of a record written concurrently. Siblings are merged when shown.
+\item[Stamp] The time label of a field's edit, from the hybrid logical clock.
+\item[Tomb] A small marker recording that a record was deleted.
+\item[Tunnel] Sending device-to-device frames through the relay when no direct connection exists.
+\item[Vault record] A write-once record describing one folder password as it was set.
+\item[Version] One sealed content of a record. A version never changes.
+\item[Version vector] For each device, the highest edit number held from it: a compact summary of what a device has seen.
+\end{description}

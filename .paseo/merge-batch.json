@@ -1,0 +1,14 @@
+{
+  "check": "tools/rx --get target/sweep \"tools/sweep affected --base $(git merge-base HEAD origin/main)\"",
+  "checkFull": "tools/rx --get target/sweep tools/sweep full",
+  "checkOnly": "tools/rx --get target/sweep \"tools/sweep {tier} --only {suites}\"",
+  "suitesFor": "node tools/sweep.mjs affected --list --base {base} --head {head}",
+  "baseFailing": "node tools/main-full.mjs failing",
+  "flaky": ["web:store_crash", "web:pwa_flow", "rs:app/lib"],
+  "flakyWhy": {
+    "web:store_crash": "browser restarts after kills raced with Edge's own exit (63e4932, 897bb4d: 'Tests retry starting a browser on a profile just closed or killed')",
+    "web:pwa_flow": "same browser-restart race (897bb4d); relay start under load",
+    "rs:app/lib": "live_sync peer-name assertion raced (be686c8); temp library removal (96e2e43)"
+  },
+  "notes": "Output of suitesFor: one fast suite name per line (the suites the changed files can break); a first line FULL means a changed file touches an invariant (AGENTS.md Invariants), so use checkFull instead of check. Exit 2 with a message on stderr: the range could not be read, run everything. `flaky` is read by tools/sweep.mjs too (one retry for these suites; a pass on the retry is reported as flaky); `flakyWhy` is the evidence for each. check needs a shell that expands $(...) (Git Bash, sh) and a checkout that sees origin/main. checkOnly (PB-112): the command for the integration agent to rerun only the suites that failed, in the same tree; the bridge fills {tier} (affected or full, as the first check) and {suites} (the failed names, joined with commas, as in `failing`). `tools/sweep {tier} --only a,b` takes a comma list, picks the named suites whatever the tier's selection (affected too), looks for `rs:` names among the debug test binaries, and exits 2 when a name matches nothing (never a pass of nothing); logs and sweep-result.json are in target/sweep. baseFailing (renderpc): `# commit:` and `# at:` of the latest finished full run on main, then one failed suite name per line; non-zero exit with the reason on stderr when there is no such result."
+}

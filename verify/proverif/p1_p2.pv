@@ -1,0 +1,44 @@
+(* P1 (peer authentication, no replay or reflection) and P2 (the relay's view:
+   no DK, PSK, session key or plaintext; no injected, moved or altered frame).
+   docs/PROTOCOL.md §3, §4, §10.  proverif -lib hs p1_p2.pv *)
+
+free DK: key [private].
+
+(* Sanity (not obligations): the honest runs reach the end. ProVerif answers
+   "not event(...) is false" with a trace when the event is reachable; a
+   "true" here would make the proofs below vacuous. *)
+query a: bitstring, b: bitstring, t: bitstring, k1: key, k2: key; event(RespAccept(a, b, t, k1, k2)).
+query k: key, t: bitstring, n: bitstring, m: bitstring; event(Recv(k, t, n, m)).
+query k: key, t: bitstring, n: bitstring, s: bitstring, o: bitstring, p: bitstring; event(RecvBlob(k, t, n, s, o, p)).
+query k: key, t: bitstring, a: bitstring, u: bitstring, f: bitstring; event(RecvAck(k, t, a, u, f)).
+
+(* P1: an initiator that accepted (mac2) talks to a responder run that holds
+   the PSK, with the same ids, transcript and keys; injective: a replayed RESP
+   makes no second session. *)
+query a: bitstring, b: bitstring, t: bitstring, k1: key, k2: key;
+  inj-event(InitAccept(a, b, t, k1, k2)) ==> inj-event(RespStart(a, b, t, k1, k2)).
+
+(* P1: a responder that accepted (mac3) talks to an initiator run with the
+   same ids, transcript and keys; a replayed INIT is never finished. *)
+query a: bitstring, b: bitstring, t: bitstring, k1: key, k2: key;
+  inj-event(RespAccept(a, b, t, k1, k2)) ==> inj-event(InitFinish(a, b, t, k1, k2)).
+
+(* P2: secrecy of DK, the PSK, both session keys and session plaintext
+   against the relay and the network. *)
+query attacker(DK).
+query attacker(hkdf(DK, l_peer)).
+query attacker(ctrlMsg).
+query secret k_i2r.
+query secret k_r2i.
+
+(* P2: a frame accepted under a session key and tag at a position was sent
+   with exactly that content under that key, tag and position (no injection,
+   no move to another position, session or direction, no alteration). *)
+query k: key, t: bitstring, n: bitstring, m: bitstring;
+  event(Recv(k, t, n, m)) ==> event(Sent(k, t, n, m)).
+query k: key, t: bitstring, n: bitstring, s: bitstring, o: bitstring, p: bitstring;
+  event(RecvBlob(k, t, n, s, o, p)) ==> event(SentBlob(k, t, n, s, o, p)).
+query k: key, t: bitstring, a: bitstring, u: bitstring, f: bitstring;
+  event(RecvAck(k, t, a, u, f)) ==> event(SentAck(k, t, a, u, f)).
+
+process library(DK)

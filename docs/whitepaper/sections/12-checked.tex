@@ -1,0 +1,186 @@
+\section{How we checked}\label{sec:checked}
+
+\begin{keypoints}
+\begin{itemize}
+  \item A \emph{proof} covers every case of a model; a \emph{test} covers the cases it runs, but on the real program. Gleanash uses both and connects them.
+  \item The sync layers are modelled and proved in the Lean~4 proof assistant: 43 files, 1,030 theorems and lemmas, with no gaps (\texttt{sorry}) and no added assumptions (\texttt{axiom}).
+  \item Connection and pairing security is proved with ProVerif, a tool for cryptographic protocols.
+  \item \emph{Refinement tests} run the real code at random and check, at every step, that it does what the model says. Simulations and deliberately injected bugs check the tests themselves.
+  \item The proofs found real bugs. They were fixed; findings that are limits of the design rather than bugs are documented as such.
+\end{itemize}
+\end{keypoints}
+
+\subsection{Proof and test, in plain words}
+
+A \textbf{test} runs the program on some situations and checks the outcome. Thousands of random
+tests are strong evidence, but a rare combination (a power cut at exactly the wrong byte, three
+devices interleaving messages in one particular order) may never come up.
+
+A \textbf{proof} argues about \emph{all} situations at once. To prove something about software, we
+first write a \emph{model}: a precise mathematical description of what the program does
+(``a device's state is \dots; when a delta arrives, the state becomes \dots''). A
+\term{proof assistant} such as Lean~4 \cite{moura2021lean4} then checks every step of the argument
+mechanically; a proof with a gap is rejected. The result: the property holds in the model for any
+number of devices, any order of messages, any power cut the model allows. Nothing is left out by
+accident.
+
+A proof is only about the model. Whether the real Rust and JavaScript code behaves like the model
+is a separate question, and the answer is a test: a \term{refinement test} (or \emph{connection
+test}) runs the real code through random events and checks at every step that each change it makes
+is one the model allows and that the model's rules hold \src{PROVEN\_PROPERTIES, opening section; verify/README}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=0.9cm and 1.2cm]
+  \node[dev,text width=3.6cm] (lean) {\textbf{Lean 4 models}\\ \footnotesize store, merge, engine, files, locks, keys, members};
+  \node[dev,text width=3.6cm,right=2.6cm of lean] (code) {\textbf{Real code}\\ \footnotesize Rust core and sync engine, desktop and web stores};
+  \node[box,fill=okbg,text width=3.4cm,above=0.9cm of lean] (thm) {\textbf{Theorems}\\ hold for every case of the model};
+  \node[box,fill=soft,text width=3.4cm,above=0.9cm of code] (sim) {\textbf{Simulations}\\ many devices, damage, power cuts};
+  \node[box,fill=warnbg,text width=3.4cm,below=0.9cm of code] (mut) {\textbf{Mutation tests}\\ inject a bug: a test must fail};
+  \node[box,fill=soft,text width=3.4cm,below=0.9cm of lean] (pv) {\textbf{ProVerif}\\ handshake, sessions, pairing};
+  \draw[msg] (lean) -- (thm) node[lbl,midway,left]{proved};
+  \draw[msg,<->] (lean) -- node[lbl,above]{refinement tests}node[lbl,below]{every step checked} (code);
+  \draw[msg] (sim) -- (code) node[lbl,midway,right]{run};
+  \draw[msg] (mut) -- (code) node[lbl,midway,right]{check the checks};
+\end{tikzpicture}
+\caption{How assurance is layered. Proofs cover every case of a model; refinement tests tie
+the real code to the models; simulations and mutation tests exercise the code and check that
+the tests would catch a bug.}
+\label{fig:assurance}
+\end{figure}
+
+\subsection{The Lean models}\label{sec:lean}
+
+The Lean development has 43 files and about 22,700 lines, with 1,030 theorems and lemmas,
+built with Lean \texttt{v4.37.0-rc1} and its Mathlib library \src{verify/lean-toolchain}. No proof contains \texttt{sorry} (an unfinished step),
+there is no \texttt{axiom} (a new assumption taken on faith) and no \texttt{native\_decide}; only
+Lean's standard axioms are used \src{verify/README}. The models and proofs are published on
+their own, without the program's code, so anyone can build and check them \cite{gleanash_sync_model}. Each layer of the program has its own model,
+and the table says which tests tie it to the code:
+
+\begin{center}
+\footnotesize
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.7cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{5.8cm}@{}}
+\toprule
+\textbf{Layer} & \textbf{What the model covers} & \textbf{What the refinement test runs} \\
+\midrule
+Storage & which versions a copy holds after any mix of edits, deltas, full comparisons and tomb clean-ups & three real copies through random steps, every invariant checked at every step \\
+Display & per-field merge, tags and folders, the folder tree & the real merge on random histories (one clock an hour behind, clock restarts); every folder map of up to four folders \\
+Device ids and durability & power cuts at any byte, folder copies, restores, browser tabs & real desktop stores with real folders, random copies, restores and cuts. Browser tabs are checked only on fixed histories of browser crashes (with and without Web Locks), not at random \\
+Sync engine & messages, acknowledgements, full comparisons, progress & 3–4 real sync engines on a modelled network; must agree once quiet. For the current engine's progress, a test checks only the observable part of the progress measure and that a quiet engine agrees \\
+Files & copies, confirmations, eviction, the 30 days, the tunnel rule & 4–6 real sync engines with in-memory storage, invariants after every input \\
+Locked folders and keys & what is shown, resealing, passwords, key epochs & the real merge with symbolic sealing; a scrapbook folder reopened without app data; key epochs after a disconnection are checked in one desktop test only, not at random \\
+User-level properties & the promises of \cref{sec:expect} across storage and display & real copies and the real merge \\
+Same file twice & grouping, the trash rule, edits of merged entries & the real grouping compared with the model at every step \\
+Disconnection & epochs, the guard, issuing in two steps, following, branches, secrecy & real copies through random trees of epochs, with forgeries, branch switches and forwarding, checked against the guard's invariants at every step; the counterexamples run as scripted tests. Following (own edits replayed into a fresh copy) and secrecy are asserted by whole-device simulations (300 seeds in the full run; 200 in the sync test), not checked against the model at every step. Issuing in two steps has no random test: one scripted race test and the write hold \\
+\bottomrule
+\end{tabularx}
+\end{center}
+\src{verify/README, table at the top, §1–§10}
+
+The models also contain \emph{counterexamples}: concrete runs showing that a property fails
+without its condition. Examples are \lean{cx_clock_ahead} (a clock far ahead wins with an older
+edit), \lean{needFull_needed} (without the full-comparison check, equal vectors could hide
+different versions) and \lean{catchup_needed} (browser tabs that do not catch up would reuse an
+edit number). They are why the conditions in \cref{sec:expect} matter.
+
+\subsection{ProVerif: connections and pairing}\label{sec:proverif}
+
+The handshake, the session frames and pairing are modelled in ProVerif 2.05
+\cite{blanchet2016proverif}, a tool that explores what an attacker controlling the network can
+learn or forge \src{verify/notes/protocol-pv.md; verify/proverif/}. In that model the relay is
+the attacker. Proved, among others:
+\begin{itemize}
+  \item each side of a completed handshake talked to a genuine peer of the same scrapbook, and
+        replayed messages cannot complete it (P1);
+  \item the scrapbook key, the shared secret, session keys and messages stay secret; a received
+        message, file piece or acknowledgement was sent with exactly that content and position (P2);
+  \item sessions recorded today stay secret if the scrapbook key leaks later (P3);
+  \item pairing never reveals the scrapbook key to someone without the scrapbook password, and a new
+        device never accepts a key other than the scrapbook's (P4). ProVerif also reports the two weak points
+        the design expects: the code can be checked offline against what the relay sees, which
+        costs $2^{60}$ guesses of 200,000 PBKDF2 rounds each within the code's 10 minutes; and someone
+        who saw the code can obtain the password-wrapped key and try passwords offline, so the
+        scrapbook password must be strong;
+  \item sessions stay secret even if the attacker can open any ML-KEM ciphertext from the start, as
+        long as the scrapbook key never leaks (P5).
+\end{itemize}
+Replacing the ML-KEM secret in the key schedule with a public value makes P3 fail, and replacing the
+scrapbook's shared secret with one the attacker knows makes P5 fail, which shows the queries really
+test each input. Earlier formats also had a query for a broken ML-KEM \emph{and} a leaked scrapbook
+key; without the elliptic-curve half it is false, and it was removed (\cref{sec:pqc}). The full verification run includes ProVerif and fails if a
+result changes \src{VERIFY\_FINDINGS Q3}.
+
+\subsection{Refinement tests, simulations and mutation tests}
+
+\textbf{Refinement tests} run the real code against each model. For example, the storage test runs three
+real replicas through random commits, deltas (including stale or wrong views of the other side),
+full comparisons and tomb clean-ups, and checks every invariant of the model at every step; 100
+runs of 300 steps go through 10,586 deltas and 4,539 full comparisons \src{verify/README,
+section on refinement tests}.
+
+\textbf{Simulations} run whole devices: random edits, deletions, folder moves, locked folders, power
+cuts, damaged files, damaged replicas, devices disconnected and coming back. At the end of every run
+all devices must agree, nothing lost, nothing resurrected, every archive must hold every live
+original, and the tunnel rule must have held for every piece \src{ARCHITECTURE §10}. The full
+verification run uses 200 seeds for the core and sync simulations and
+300 for the membership simulation \src{tools/sweep.mjs}.
+
+\textbf{Mutation tests} check the tests. A bug is inserted on purpose (a join that drops a concurrent
+edit, an eviction check that ignores the file key, a guard that looks only at the epoch number)
+and the relevant test must fail; in the recorded runs it did, often on the first random seed
+\src{verify/README §1–§10, mutation results}. When a mutation slipped through, a targeted test was added.
+
+\subsection{Bugs the proofs found}\label{sec:checked-bugs}
+
+Writing the models found real problems in the code; each was reproduced on the real program, fixed,
+and the test that had shown the bug was turned into one that asserts the fix
+\src{VERIFY\_FINDINGS}. A few examples of their character:
+
+\begin{itemize}
+  \item An archive could acknowledge a change before it was on disk; a power cut could then make
+        a phone believe something was safe that the archive had lost.
+  \item The repair for ``equal vectors, different checksums'' could delete healthy data on the
+        undamaged device. It is now a union.
+  \item Copying a scrapbook folder at the wrong moment, then losing power, could let one edit number
+        name two contents. This led to the clean-close rule for device ids.
+  \item A ``verified'' confirmation did not say \emph{which} file key it was for, so a phone could
+        free an original that the archive held under a different key.
+  \item Concurrent folder moves could take an item out of a locked folder's protection, and an item
+        in two locked folders was visible with one key.
+  \item A single forged deletion marker, planted before a disconnection, could stop every device from
+        accepting the new epoch.
+\end{itemize}
+
+Security reviews found problems too, which were then modelled. The most serious: under the earlier
+rule for competing disconnections, a lost device that had created the scrapbook could, after being
+disconnected, issue a new document that took every device onto its own branch, so it could never
+really be disconnected. The Lean model shows that run under the old rule and proves it impossible
+under the current one (\lean{Dominance.Cex.old_rule_follows_removed_root},
+\lean{Dominance.removal_holds}; \cref{sec:rank}) \src{VERIFY\_FINDINGS G10; verify/notes/removal-dominance.md}.
+
+The gap between a model and the code can hide a bug too. In the model, issuing a disconnection
+was one step: the cut and the base were taken at the same instant. The desktop app took the cut,
+signed and saved the document, and only then stopped synchronising and moved to the new epoch.
+A write that arrived or was made in between landed in the base but outside the cut, and every
+device that followed then refused the issuing device. Testing on real devices found it, when
+several devices were disconnected in quick succession. The app now stops synchronising and holds
+its writes from the cut until the move. A new model splits issuing into those two steps. It shows
+the failure when anything happens on the issuing device in between
+(\lean{EpochIssueSplit.Cex.commit_between}, \lean{EpochIssueSplit.Cex.recv_between}), and proves
+that with the hold every run of the two-step system is a run of the one-step model, so the
+guarantees of promise~35 carry over (\lean{EpochIssueSplit.SReach.sim},
+\lean{EpochIssueSplit.split_r2_exclusion}, \lean{EpochIssueSplit.hold_never_screened})
+\src{VERIFY\_FINDINGS G14; verify/README, two-step issue}.
+
+The project keeps the full list, with the status of each item. Not every finding was changed in
+code: some are documented limits (for instance the clock running ahead, and stamp forgery by a
+member before disconnection), and they appear in \cref{sec:notexpect}.
+
+\subsection{What this does not cover}
+
+The proofs are about models, and the link from the models to the code is tested, not proved
+(\cref{sec:notproved}). Some code changes are newer than the model they touch; the project keeps a
+table of these differences and of which theorems they affect \src{verify/README §9}. Real devices and
+networks are checked by hand with a separate checklist. And the proofs assume
+the cryptography holds and the disks keep what was forced to them (\cref{sec:assumptions}).

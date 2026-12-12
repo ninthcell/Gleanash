@@ -1,0 +1,74 @@
+\section{Trash, deletion, and the same file twice}\label{sec:trash}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Moving a photo to the trash is an ordinary edit of one field. It syncs and merges like a rename and can be undone.
+  \item Deleting permanently (or emptying the trash) removes the record. Each device that held it keeps the sealed versions for 30 days in its own ``Recently deleted'' list, from which they can be restored.
+  \item The same file added on two devices, or twice, is shown once. The separate records stay in storage; ``Tidy'' merges them for real only when you ask.
+  \item A photo inside a locked folder is never merged with a copy outside it.
+\end{itemize}
+\end{keypoints}
+
+\subsection{Trash and permanent deletion}
+
+The trash is a field of the photo: the time it was put in the trash, or nothing
+\src{ARCHITECTURE §5.1}. Putting a photo in the trash, or taking it out,
+is therefore an edit like any other, merged by the later-stamp rule.
+
+\term{Permanent deletion}, including emptying the trash and the ``Tidy'' action below,
+deletes the record: its versions are removed and a tomb is written
+\src{ARCHITECTURE §4.1}. As explained in \cref{sec:exchange}, a permanent deletion loses to
+an edit made concurrently on a device that had not yet seen the deletion; the photo then
+reappears as edited. Its files are still there, because files of deleted records are kept
+for 30 days (\cref{sec:grace}).
+
+\subsection{Recently deleted}
+
+When a record dies on a device (it had live versions and now has none, whether the
+deletion was made here or arrived from another device), that device keeps the sealed
+versions it held in a local \term{Recently deleted} list for 30 days. The list is not synchronised: each device keeps only bytes it
+already had, so nothing new is revealed to anyone. It is capped at 20,000 entries or 64~MB
+of sealed data, oldest first out, and the app says when entries were dropped. Folder
+records and photo records are kept; device, member and folder-password records are not.
+
+\emph{Restoring} writes a new version of the record (a normal edit) with the original
+field stamps and the trash field cleared, sealed with the current key. A device can restore
+only what it once received. An item of a locked folder can be restored only after that
+folder has been opened.
+
+\subsection{The same file twice}\label{sec:dedupe}
+
+Two devices may add the same picture without knowing of each other, or you may add a file
+that is already in the scrapbook. Gleanash recognises equal content by a \term{content hash}:
+the SHA-256 of the original file's bytes, stored inside the sealed record
+\src{ARCHITECTURE §5.1, §5.4}.
+
+\begin{itemize}
+  \item \textbf{Shown once.} Photos with the same content hash \emph{and} the same lock scope
+        (the same set of locked folders above them, or none) are shown as one entry.
+        The entry's fields are merged across the copies with the same per-field rules as
+        siblings, so tags and folders of both copies show.
+  \item \textbf{Nothing is rewritten.} The grouping is computed when the scrapbook is shown. Every
+        record stays in storage with its own file, so convergence and the proofs about
+        storage are unaffected.
+  \item \textbf{Edits go to all copies.} Editing a merged entry writes the same edit, with one
+        stamp, to every copy in one step. A device that holds only some of the copies still
+        shows the edit (promise~11).
+  \item \textbf{Trash.} The entry is in the trash only if every copy is, or was taken out only before
+        the latest trash that covered the whole entry, so merging by itself never moves a
+        photo into the trash \src{ARCHITECTURE §5.4}.
+  \item \textbf{Adding a known file} creates no new record: the existing entry gets the new
+        folders and tags, and leaves the trash if it was there. The app says
+        ``already in the scrapbook, merged''.
+  \item \textbf{Tidy} is an explicit action: the merged result is written to one record, one
+        whose original this device holds, and the other records are deleted, in one step. A device
+        that holds none of the originals refuses to tidy, so the copy that stays is one that surely
+        exists. The deleted records' files go after the usual 30 days.
+  \item \textbf{Older photos} without a content hash are hashed in the background by a device
+        that holds the original (an archive), and only then can they be grouped.
+\end{itemize}
+
+A copy inside a locked folder is never merged with a copy outside, nor with one in another
+locked folder: merging would reveal outside the lock that the locked folder contains that
+picture (promise~32). Merging two different \emph{scrapbooks} is not a feature
+(\cref{sec:notexpect}).

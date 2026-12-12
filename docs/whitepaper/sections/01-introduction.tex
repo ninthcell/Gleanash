@@ -1,0 +1,80 @@
+\section{Introduction}\label{sec:intro}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Gleanash keeps one scrapbook on all your devices, with no central server that holds or orders your data.
+  \item This paper explains how the devices come to agree, and lists what is guaranteed, under which conditions.
+  \item \emph{Proved} means: shown mathematically to hold in a model of the program, for every possible case.
+        \emph{Tested} means: checked by running the real program on many cases. Both are used, and the paper always says which.
+\end{itemize}
+\end{keypoints}
+
+Most photo services keep your photos on their servers. Your phone and your computer each
+talk to that server, and the server decides what your collection looks like. That is simple,
+but the company running the server can see your pictures, and when you are offline you
+cannot change anything.
+
+Gleanash takes another route. Your collection of images, videos and links, with their tags,
+folders and notes, is a \term{scrapbook}. There is \emph{no server}. Each of your devices keeps every
+record of the scrapbook (names, tags, folders, and a sealed description of every photo), sealed
+with a key only your devices have, and, depending on its role, either all of the photo files or
+only those it needs. You can browse, search, add, rename, tag and delete while offline. When two of your devices are online at the same time, they
+exchange what changed and end up showing the same scrapbook. The only shared piece of
+infrastructure is a small \term{relay}: a meeting point on the internet that passes sealed
+messages between your devices. It cannot read them and keeps nothing
+\src{ARCHITECTURE §1, §7.1}.
+
+There are two apps. The \textbf{desktop app}, Gleanash for Windows, keeps every original
+photo and video; a scrapbook is created there. The \textbf{web app}, Gleanash Go, which runs
+in any browser and can be installed on a phone, keeps the scrapbook's records and the files it
+needs. Both run the same core program
+\src{AGENTS.md; ARCHITECTURE §1}.
+
+Without a server, devices can disagree for a while: two of them may change the same photo
+while offline, one may delete a photo that another is editing, a computer may lose power
+in the middle of saving. The hard part is to make every device settle on the same,
+sensible result \emph{every time}, without losing anything you did not ask to lose. This
+paper is about how Gleanash does that, and how sure we are that it works.
+
+\subsection{How to read this paper}
+
+\begin{itemize}
+  \item Each section starts with a box of \textbf{key points}. If you read only those boxes,
+        you will have the outline.
+  \item Technical words are explained in plain words the first time they appear, in
+        \emph{italics}. The \hyperref[sec:glossary]{glossary} after the conclusion collects them.
+  \item \Cref{sec:local,sec:records,sec:exchange,sec:merge,sec:trash,sec:files,sec:crypto,sec:members}
+        describe the \textbf{design}. \Cref{sec:expect} lists what you \textbf{can expect},
+        \cref{sec:notexpect} what you \textbf{should not expect}, \cref{sec:checked}
+        \textbf{how it was checked}, and \cref{sec:related} which existing systems and
+        published ideas it builds on.
+  \item Formulas are kept out of the main text. \Cref{app:notation} has the few that matter.
+  \item \Cref{app:evidence} names the Lean theorem behind each promise, and
+        \cref{app:numbers} collects every number used in the paper.
+\end{itemize}
+
+\subsection{Scope and sources}
+
+This paper describes the software as of 10~December~2026. Everything here is taken from
+the project's design documents, its implementation and its Lean proofs; where the design
+documents and the implementation differ, the paper follows the implementation. Those
+sources are not public, so the paper does not cite them; claims for which no source could
+be found were left out.
+\Cref{sec:local,sec:records,sec:exchange,sec:merge,sec:trash,sec:files,sec:crypto,sec:members}
+describe the design as documented and implemented; what is proved about it is in
+\cref{sec:expect}, and what is only tested, or not covered at all, is in \cref{sec:notexpect}.
+
+Words like ``proved'' and ``tested'' are used precisely. \Cref{sec:checked} explains the
+difference, and \cref{sec:expect} states, for each promise, the conditions without which
+it would be false. Those conditions are not small print: for several promises there is a
+concrete situation in which the promise fails once its condition is dropped.
+
+\subsection{Nothing here is a new algorithm}
+
+Gleanash does not claim to invent a new way to synchronise data. Its sync combines ideas
+that are well known from replicated databases, conflict-free replicated data types and
+local-first software: version vectors, sibling versions, state-based merging, anti-entropy,
+last-writer-wins fields and hybrid logical clocks. Its overall shape (devices that sync
+directly, with relays that only forward encrypted traffic) is close to existing apps such as
+Syncthing. \Cref{sec:related} names those systems and the published work each part of the
+design corresponds to.

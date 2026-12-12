@@ -1,0 +1,30 @@
+(* P4 (pairing), variant B: the attacker has the code (it watched the screen,
+   or it is a device the user typed the code into by mistake).
+   docs/PROTOCOL.md §9 ("Whoever has the code ... can receive the bundle and
+   then attack the library password offline").  proverif -lib hs p4b.pv *)
+
+free DK: key [private].
+free password: bitstring [private].
+free code: bitstring [private].
+
+(* Sanity: the leak happens and an honest pairing can still finish. *)
+query attacker(code).
+query k: key; event(NewGotDK(k)).
+
+(* (a) Expected: attack. With the code the attacker completes a pairing
+   itself and receives the wrapped bundle. *)
+query attacker(senc(kek(password), keyToBits(DK))).
+(* (b) Even with the code, DK never reaches the attacker (symbolically: the
+   password is not guessed; the guessing is (d)). *)
+query attacker(DK).
+(* (c) Expected: attack. With the code the attacker can play the offering
+   device to a joiner (or take the one use itself). *)
+query t: bitstring; inj-event(NewGotBundle(t)) ==> inj-event(OfferServed(t)).
+(* (e) Even a fake offering device cannot make a joiner accept another data
+   key: the bundle must be wrapped by the library password. *)
+query k: key; event(NewGotDK(k)) ==> k = DK.
+(* (d) Expected: attack. The bundle verifies password guesses offline; the
+   password must stay strong (§9). *)
+weaksecret password.
+
+process ( out(c, code) | pairing(code, password, DK) )

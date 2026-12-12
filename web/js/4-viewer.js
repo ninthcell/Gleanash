@@ -1,0 +1,649 @@
+// ------------------------------------------------------------------ viewer (swipe, pinch, double tap; on the desktop wheel zoom, drag, arrows, Esc)
+/**
+ * `opts.list`: the viewer walks this list instead of the grid's (`S.list`), which it then leaves alone: the items of a
+ * mood board (8-board.js). Without it a mood board's card opens the board screen, not the viewer.
+ */
+function openViewer(index, opts = {}) {
+  if (index < 0) return;
+  if (!opts.list && S.list[index] && S.list[index].board) return openBoard(S.list[index].id);
+  const seq = opts.list ? { list: opts.list } : S;
+  let idx = index;
+  const v = document.createElement("div");
+  v.className = "viewer";
+  v.setAttribute("role", "dialog");
+  v.setAttribute("aria-modal", "true");
+  // Back, counter and "more" over the photo; the info
+  // sheet opens from "more" or by swiping the photo up.
+  v.innerHTML = `
+    <h2 class="sr-only" id="v-title"></h2>
+    <div class="stage"><div class="track" id="v-track"></div></div>${DESK() ? `<div class="v-drag" id="v-drag"></div>` : ""}
+    <div class="vtop">
+      <button class="rbtn photo st" id="v-back" aria-label="${t("뒤로")}">${ico("back")}</button><span class="sp"></span>
+      <span class="pill photo" id="v-sub"></span><span class="sp"></span>
+      <button class="rbtn photo st" id="v-more" aria-label="${t("더 보기")}">${ico("more")}</button>
+    </div>
+    <button class="pill photo v-orig" id="v-orig" type="button" hidden></button>
+    <div class="v-src" id="v-src"></div>
+    ${DESK() ? `<button class="v-side prev" id="v-prev" aria-label="${t("이전")}">${ico("back")}</button><button class="v-side next" id="v-next" aria-label="${t("다음")}">${ico("chev")}</button><span class="pill photo v-zoom" id="v-zoom" hidden></span>` : ""}`;
+  document.body.appendChild(v);
+  // The viewer covers the toolbar, so its top moves the window instead: the strip above the buttons, and the
+  // row of back, counter and "more" between them. Presses there never reached the photo anyway.
+  if (DESK()) { dragRegion($("#v-drag", v)); dragRegion($(".vtop", v)); }
+  document.body.style.overflow = "hidden";
+  setThemeColorViewer(true);
+  const track = $("#v-track", v), stage = $(".stage", v);
+  let z = { s: 1, x: 0, y: 0 }, base = null;
+
+  // Originals come from the data source: decrypted here into short-lived object
+  // URLs (phone), or streamed from the shell's protocol (desktop); released when leaving.
+  let urls = [], fetches = [];
+  /** An audio file's slide: a note, the name and the length, over the `<audio>` that plays it (no waveform: that would decode the whole file). */
+  const audioHero = (it) => `<div class="aud-hero">${ico("music")}<p class="aud-name"><b>${esc(it.name)}</b></p><p class="aud-sub"><span>${esc((it.ext || "").toUpperCase())}</span><span class="aud-len"></span></p></div>`;
+  /**
+   * A link item: the preview large, under it the title, the site and "원본 링크에서 보기";
+   * without a preview the link card. On an address `embedLink` knows, `.lk-media` has ▶ and is where the player goes
+   * (with or without a preview).
+   */
+  const linkSlide = (it) => {
+    const pend = it.pending ? `<p class="pending-note" data-pending="${esc(DS.pendingState(it.id))}">${DS.pendingState(it.id) === "fetching" ? t("데스크톱이 그림을 받아 오는 중입니다") : t("지금은 주소만 저장했습니다. 그림은 나중에 받아 옵니다")}</p>` : "";
+    const src = sourceLink(it.url, "btn primary st");
+    const play = playHtml(it);
+    if (!it.has_thumb && !play) return `<div class="linkcard">${ico("link")}<p><b>${esc(it.name)}</b></p><p>${esc(it.url)}</p>${pend}${src}</div>`;
+    const site = siteName(it.url);
+    const media = it.has_thumb ? `<img class="lk-img" data-thumb="${esc(it.id)}" alt="" draggable="false">` : ""; // (no preview yet: ▶ alone)
+    return `<div class="lk"><div class="lk-media">${media}${play}</div>
+      <div class="lk-cap"><p class="lk-title"><b>${esc(it.name)}</b></p>${site ? `<p class="lk-site">${esc(site)}</p>` : ""}${it.has_thumb ? "" : pend}${src}</div></div>`;
+  };
+  // ---- the site's embedded player. Nothing is asked of the site until ▶ is pressed; the next `render` (another
+  // slide) and closing the viewer take the iframe out.
+  /** ▶ on a link item whose address has an official embed, or without a network the note; "" otherwise. */
+  const playHtml = (it) => {
+    if (!embedLink(it.url)) return "";
+    return navigator.onLine === false ? `<p class="lk-offline">${t("인터넷에 연결하면 볼 수 있습니다")}</p>`
+      : `<button type="button" class="lk-play" aria-label="${t("재생")}">${ico("play")}</button>`;
+  };
+  /** The player takes the preview's place. Its address is the one `embedLink` built, never the item's own. */
+  const startEmbed = () => {
+    const it = seq.list[idx], e = it && isLink(it) && embedLink(it.url);
+    const box = track.children[1] && track.children[1].querySelector(".lk-media");
+    if (!e || !box || box.querySelector("iframe")) return;
+    const f = document.createElement("iframe");
+    // The page sends no referrer; the player must get the app's origin or YouTube refuses to play (error 153).
+    f.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+    f.setAttribute("allow", "autoplay; encrypted-media; picture-in-picture; fullscreen");
+    f.setAttribute("allowfullscreen", "");
+    f.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"); // (no top navigation)
+    f.title = it.name;
+    f.dataset.canon = e.canonical; // (what a drag out of the player is told by: 7-desktop.js ownEmbedDrop)
+    f.dataset.vid = e.id;
+    f.src = e.site === "x" ? `${e.embed}&theme=${themeNow()}&lang=${LANG === "zh" ? "zh-cn" : LANG}` : e.embed;
+    box.classList.add("playing", e.site === "x" ? "post" : e.shorts ? "tall" : "wide");
+    box.replaceChildren(f);
+  };
+  /** An X post says its height (what widgets.js would listen for; that script is not loaded into this page). */
+  const onEmbedMessage = (ev) => {
+    if (ev.origin !== "https://platform.twitter.com") return;
+    const f = track.querySelector(".lk-media.post iframe");
+    if (!f || ev.source !== f.contentWindow) return;
+    const m = ev.data && ev.data["twttr.embed"];
+    const h = m && m.method === "twttr.private.resize" && m.params && m.params[0] && m.params[0].height;
+    if (typeof h === "number" && h > 0 && h <= 20000) f.style.height = Math.ceil(h) + "px";
+  };
+  /** The network went or came back: ▶ and the note swap (a player already there stays). */
+  const onNetwork = () => {
+    [...track.children].forEach((slide, k) => {
+      const box = slide.querySelector(".lk-media:not(.playing)"), it = seq.list[idx + k - 1];
+      if (!box || !it) return;
+      box.querySelector(".lk-play, .lk-offline")?.remove();
+      box.insertAdjacentHTML("beforeend", playHtml(it));
+    });
+  };
+  window.addEventListener("message", onEmbedMessage);
+  window.addEventListener("online", onNetwork);
+  window.addEventListener("offline", onNetwork);
+  /** What a link item's slide is drawn from: unchanged, it is left alone (a player goes on playing). */
+  const linkKey = (it) => JSON.stringify([it.url, it.name, it.has_thumb, it.fk, it.pending]);
+  let drawn = "";
+  /** The button under any other item that came from a web page (a link item has it on its slide). */
+  const paintSource = (it) => {
+    const box = $("#v-src", v);
+    box.innerHTML = isLink(it) ? "" : sourceLink(it.url, "pill photo st");
+    box.classList.toggle("over-bar", isMedia(it));
+  };
+  const slideHtml = (it) => {
+    if (!it) return "";
+    if (it.board) return `<div class="linkcard">${ico("board")}<p><b>${esc(it.name)}</b></p><p>${esc(t("보드 · {0}", it.board.n))}</p><button class="btn primary" data-board="${esc(it.id)}">${t("보드 열기")}</button></div>`;
+    if (isLink(it)) return linkSlide(it);
+    if (isVideo(it)) return `<video data-orig="${esc(it.id)}" playsinline></video>`;
+    if (isAudio(it)) return `${audioHero(it)}<audio data-orig="${esc(it.id)}" preload="metadata"></audio>`;
+    if ((it.mime || "").startsWith("image/") && !["heic", "heif", "tiff", "tif"].includes(it.ext)) return `<img data-orig="${esc(it.id)}" alt="" draggable="false">`;
+    if (it.has_thumb) return `<img data-thumb="${esc(it.id)}" alt="" draggable="false">`;
+    // The desktop's button opens the file with the default app, or exports a type that would be run, not opened.
+    const label = !DESK() ? t("저장") : openableItem(it) ? t("기본 앱으로 열기") : t("내보내기…");
+    return `<div class="linkcard"><p><b>${esc((it.ext || t("파일")).toUpperCase())}</b></p><p>${esc(it.name)}</p><button class="btn primary" data-save="${esc(it.id)}">${label}</button></div>`;
+  };
+  /**
+   * Play a video that is still arriving from the front received (`DS.streamPartial`): the same URL goes on
+   * when the rest has come, so nothing restarts. When that stream fails (the desktop answers 409/503, the
+   * web 404: the partial file was made again or dropped) the slide goes back to waiting for the whole file
+   * and sets `src` once it is here, as before; no error is shown for it. Returns what viewerFetchOriginal
+   * needs: {onProgress, playing, finished}.
+   */
+  const earlyPlay = (slide, it, el, at, shown) => {
+    const ok = () => at === idx && el.isConnected;
+    let cur = null, busy = false, last = 0, dead = false, fin = false;
+    const strip = (on) => { const b = slide.querySelector(".vstate"); if (b) b.classList.toggle("strip", on); };
+    const fall = () => {
+      el.removeEventListener("error", fall);
+      if (!cur) return;
+      const o = cur;
+      cur = null; dead = true;
+      const k = urls.indexOf(o);
+      if (k >= 0) urls.splice(k, 1);
+      o.done();
+      el.removeAttribute("src");
+      el.load();
+      delete el.dataset.full;
+      strip(false);
+      // The transfer is over already: nothing else will set the source.
+      if (fin && ok()) DS.original(it).then(shown).catch((e) => toast(e.message, "err"));
+    };
+    return {
+      playing: () => !!cur,
+      finished: () => { fin = true; },
+      onProgress(info) {
+        if (cur || busy || dead || !ok()) return;
+        if (!(DESK() ? info.partial : info.total > 0)) return;
+        if (Date.now() - last < 300) return; // the web answers null until the header is here: look again soon
+        last = Date.now();
+        busy = true;
+        DS.streamPartial(it).then((o) => {
+          busy = false;
+          if (!o) return;
+          if (dead || cur || !ok()) return o.done();
+          cur = o;
+          urls.push(o);
+          el.dataset.full = "1";
+          el.addEventListener("error", fall);
+          el.hasVideoTrack = o.videoTrack;
+          el.src = o.url;
+          strip(true);
+        }).catch(() => { busy = false; });
+      },
+    };
+  };
+  // The video (or audio file) on screen is told to the sync engine (`focus_original`): it serves that
+  // original first and keeps the others the user opened coming in the background. Nothing (null) when the slide is
+  // not a video, the viewer is closed or the page is hidden; shown again, the slide on screen is sent again.
+  // The same call on the web and the desktop (`DS.focusOriginal`); a source without it ignores this.
+  let player = null; // the bar of the video on screen (4c-player.js), null on a picture
+  let ui = null; // the desktop: when the controls over the item show (7-desktop.js deskViewerUi)
+  let onScreen = null, focused = null; // the video of the slide shown / what the engine was last told
+  const tellFocus = () => {
+    const id = document.visibilityState === "hidden" ? null : onScreen;
+    if (id === focused) return;
+    focused = id;
+    if (DS.focusOriginal) DS.focusOriginal(id);
+  };
+  const onVisible = () => tellFocus();
+  document.addEventListener("visibilitychange", onVisible);
+  const fill = () => {
+    const shownNow = seq.list[idx];
+    // (a clip plays its original's file: the engine is told that one, once it is known)
+    onScreen = shownNow && isMedia(shownNow) && !shownNow.pending && !shownNow.clip ? shownNow.id : null;
+    tellFocus();
+    urls.forEach((u) => u.done());
+    urls = [];
+    fetches.forEach((f) => f.cancel());
+    fetches = [];
+    if (player) player.destroy();
+    player = null;
+    [...track.children].forEach((slide, k) => {
+      const el = slide.querySelector("[data-orig],[data-thumb]");
+      const bo = slide.querySelector("[data-board]");
+      if (bo) bo.onclick = () => openBoard(bo.dataset.board);
+      const sv = slide.querySelector("[data-save]");
+      if (sv) sv.onclick = () => {
+        const it = entryOf(sv.dataset.save);
+        if (!it) return;
+        if (DESK() && !openableItem(it)) return exportItems([it.id]);
+        (DESK() ? DS.openExternal(it.id) : DS.save(it)).catch((e) => toast(e.message, "err"));
+      };
+      if (!el) return;
+      const eid = el.dataset.orig || el.dataset.thumb;
+      const it = entryOf(eid) || (opts.list && opts.list.find((x) => x.id === eid)); // (a board's item may be in no list the source holds)
+      if (!it) return;
+      // preview first (cached), then the original for the picture on screen
+      if (el.tagName === "IMG") { const u = DS.thumb(it, "v" + it.id); if (u && u.then) u.then((x) => { if (x && !el.dataset.full) el.src = x; }); else if (u) el.src = u; }
+      if (k !== 1 || !el.dataset.orig) return;
+      const at = idx;
+      const aud = el.tagName === "AUDIO";
+      if (aud && !canPlayAudio(it.mime)) return cannotPlay(slide, it); // (not fetched: this browser has no decoder for the type)
+      if (el.tagName === "VIDEO" || aud) {
+        // A clip plays its original's file, the bar held to the clip's span (times from 0 at its start).
+        const hint = enterHint && enterHint.id === it.id ? enterHint : null;
+        enterHint = null;
+        player = playerBar(slide, el, { desk: DESK(), key: it.id, window: it.clip ? { a: it.clip.a, b: it.clip.b } : undefined, start: hint ? hint.start : 0, autoplay: !aud || !!hint,
+          // a phone's video: the top bar and the clip's pill hide and show with the overlay, also when it hides by itself
+          onShown: (on) => { if (player && player.video === el && player.overlay()) v.classList.toggle("chrome-off", !on); } }); // (a video plays as it is shown; audio only when a clip was just made of it)
+        if (ui) player.held(ui.shown());
+        else if (player.overlay()) v.classList.toggle("chrome-off", !player.shown());
+        if (!it.deleted && !it.pending) addClipButton(player, it);
+        // "Cannot play" when the whole file is here and the browser still refuses it.
+        el.addEventListener("error", () => { if (el.isConnected && el.dataset.whole && el.error && (el.error.code === 4 || el.error.code === 3)) cannotPlay(slide, it); });
+      }
+      if (el.tagName === "VIDEO") {
+        // No picture: said when the file has one that this browser cannot decode (no error comes for that).
+        const gone = () => slide.querySelector('.vstate[data-state="nopicture"]')?.remove();
+        el.addEventListener("loadedmetadata", () => { if (!el.videoWidth) noPicture(slide, it, el); });
+        el.addEventListener("resize", () => { if (el.videoWidth) gone(); });
+        el.addEventListener("emptied", gone); // (an early stream that failed: the slide waits again)
+      }
+      if (aud) {
+        // The length under the name (a clip: its own).
+        const len = slide.querySelector(".aud-len");
+        const paintLen = () => { const s = it.clip ? (it.clip.b - it.clip.a) / 1000 : el.duration; if (len && s > 0 && isFinite(s)) len.textContent = "· " + fmtClock(s); };
+        el.addEventListener("loadedmetadata", paintLen);
+        el.addEventListener("durationchange", paintLen);
+        paintLen();
+      }
+      const shown = (o) => {
+        if (!o) return;
+        if (at !== idx || !el.isConnected) return o.done();
+        urls.push(o);
+        el.dataset.full = "1";
+        el.dataset.whole = "1"; // (the file is all here: an error from now on is the file's)
+        el.hasVideoTrack = o.videoTrack;
+        el.src = o.url;
+      };
+      /** The file of `src` (the item itself, or a clip's original) goes on the slide. */
+      const open = (src) => {
+        DS.original(src).then(shown).catch((e) => {
+          if (e.code !== "NotHere") return toast(e.message, "err");
+          // Not on this device: from a peer, with its state on the slide. A video starts playing from the
+          // front received as soon as the transfer says it can.
+          const ev = isMedia(src) && DS.streamPartial ? earlyPlay(slide, src, el, at, shown) : null;
+          const f = viewerFetchOriginal(slide, src, () => at === idx && el.isConnected, ev);
+          fetches.push(f);
+          f.then((o) => { if (ev) ev.finished(); shown(o); }, (e2) => toast(e2.message, "err"));
+        });
+      };
+      if (!it.clip) return open(it);
+      Promise.resolve(DS.originalOf ? DS.originalOf(it) : null).catch(() => null).then((orig) => {
+        if (at !== idx || !el.isConnected) return;
+        if (!orig) return clipGone(slide, it);
+        onScreen = orig.pending ? null : orig.id;
+        tellFocus();
+        open(orig);
+      });
+    });
+  };
+  /**
+   * A video that came up without a picture (MPEG-4 part 2 or MJPEG in MP4 / QuickTime, ProRes, HEVC 4:2:2 …): when
+   * the file has a video track (`videoTrack` of the data source: MP4 / QuickTime only) the slide says that only the
+   * sound plays; the player stays. A file with sound only says nothing.
+   */
+  const noPicture = async (slide, it, el) => {
+    const url = el.src;
+    const has = el.hasVideoTrack ? await el.hasVideoTrack().catch(() => false) : false;
+    if (!has || !el.isConnected || el.src !== url || el.videoWidth || slide.querySelector('.vstate[data-state="nopicture"],.vstate[data-state="unsupported"]')) return;
+    const box = document.createElement("div");
+    box.className = "vstate";
+    box.dataset.state = "nopicture";
+    box.textContent = t("그림을 풀 수 없는 형식이라 소리만 재생합니다") + ` (${(it.ext || "").toUpperCase()})`;
+    slide.appendChild(box);
+  };
+  /** An audio file this browser cannot decode (Safari has no Ogg, say): said on the slide, no bar. */
+  const canPlayAudio = (mime) => { try { return !!document.createElement("audio").canPlayType(mime || ""); } catch (_) { return true; } };
+  const cannotPlay = (slide, it) => {
+    if (player) player.destroy();
+    player = null;
+    slide.querySelector(".vbar")?.remove();
+    slide.querySelectorAll(".vstate").forEach((x) => x.remove());
+    const box = document.createElement("div");
+    box.className = "vstate";
+    box.dataset.state = "unsupported";
+    box.textContent = t("이 기기에서 재생할 수 없는 형식입니다") + ` (${(it.ext || "").toUpperCase()})`;
+    slide.appendChild(box);
+  };
+  /** A clip whose original is gone (deleted): its own preview and a note, no player (the clip itself is C5's: delete it from the library). */
+  const clipGone = (slide, it) => {
+    if (player) player.destroy();
+    player = null;
+    slide.innerHTML = `${isAudio(it) ? audioHero(it) : ""}${it.has_thumb ? `<img data-thumb="${esc(it.id)}" alt="" draggable="false">` : ""}<div class="vstate" data-state="gone">${esc(t("원본이 삭제되어 재생할 수 없습니다"))}</div>`;
+    const im = slide.querySelector("img");
+    if (im) { const u = DS.thumb(it, "v" + it.id); if (u && u.then) u.then((x) => { if (x) im.src = x; }); else if (u) im.src = u; }
+  };
+
+  // ---- clips: "＋클립" makes one from the loop's range and the viewer goes to it
+  let enterHint = null;     // {id, start}: the clip about to open starts there (seconds from its start) and plays
+  let clipBusy = false;
+  const pins = new Map();   // id -> {after, item}: items put next to another one in this viewer's list (they stay there when the list is asked again)
+  const origNames = new Map(); // clip id -> the original's entry, or null when gone (the pill's words)
+  const keepInList = (items) => {
+    const cur = seq.list[idx];
+    const list = items.slice();
+    for (const [id, p] of pins) {
+      const ai = list.findIndex((x) => x.id === p.after);
+      if (ai < 0) continue; // the one it sat next to is not in this list now: it stays where the list has it
+      const at = list.findIndex((x) => x.id === id);
+      const item = at >= 0 ? list[at] : p.item;
+      if (at >= 0) list.splice(at, 1);
+      list.splice(list.findIndex((x) => x.id === p.after) + 1, 0, item);
+    }
+    const ni = cur ? list.findIndex((x) => x.id === cur.id) : -1;
+    if (ni >= 0) idx = ni;
+    return list;
+  };
+  if (!opts.list) S.viewerKeep = keepInList; // (a list of its own is not the grid's: nothing to keep in it)
+  /** Put `item` right after the item on screen in this viewer's list (once) and slide to it. */
+  const slideNextTo = (item) => {
+    const cur = seq.list[idx];
+    pins.set(item.id, { after: cur.id, item });
+    const list = seq.list.filter((x) => x.id !== item.id);
+    const ci = list.findIndex((x) => x.id === cur.id);
+    list.splice(ci + 1, 0, item);
+    seq.list = list;
+    idx = ci;
+    go(1);
+  };
+  const clipErrorText = (e) => t("클립을 만들지 못했습니다") + (e && e.message ? ": " + String(e.message).replace(/^[A-Za-z]+: /, "") : "");
+  const makeClip = async (pl, it, btn) => {
+    const lp = pl.getLoop();
+    if (clipBusy || !lp.on || !lp.narrow) return;
+    clipBusy = true;
+    btn.disabled = true; btn.classList.add("busy"); btn.setAttribute("aria-busy", "true");
+    try {
+      // The span on the original's own timeline (a clip's bar counts from its start). Its first frame is the clip's preview.
+      const a = pl.origin + lp.a, b = pl.origin + lp.b;
+      const url = pl.video.currentSrc || pl.video.src;
+      let prev = null;
+      if (url && !isAudio(it)) { try { prev = await videoPreviewFrom(url, { from: a / 1000, to: b / 1000 }); } catch (_) { prev = null; } }
+      const r = await DS.addClip(it.id, a, b, prev);
+      if (!r || !r.item) throw new Error(t("클립을 찾을 수 없습니다"));
+      if (!seq.list[idx] || seq.list[idx].id !== it.id || !v.isConnected) { toast(t("클립을 추가했습니다"), "ok"); return; } // the viewer has moved on
+      const c = r.item.clip, t0 = pl.video.currentTime * 1000;
+      enterHint = { id: r.item.id, start: c && t0 >= c.a && t0 < c.b ? (t0 - c.a) / 1000 : 0 };
+      slideNextTo(r.item);
+      toast(r.existed ? t("이미 같은 클립이 있습니다") : t("클립을 추가했습니다"), "ok", 6000, { label: t("원본으로"), fn: () => openOriginalOf(r.item) });
+    } catch (e) {
+      toast(clipErrorText(e), "err");
+    } finally {
+      clipBusy = false;
+      btn.disabled = false; btn.classList.remove("busy"); btn.removeAttribute("aria-busy");
+    }
+  };
+  /** The "＋클립" button in the slot of the bar's capsule (shown by the bar while the loop is on and narrower than the whole video). */
+  const addClipButton = (pl, it) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "vb-btn st vb-addclip";
+    b.title = t("클립으로 추가");
+    b.setAttribute("aria-label", t("클립으로 추가"));
+    b.innerHTML = `${ico("clip")}<span class="vb-lbl">${t("＋클립")}</span>`;
+    pl.clip.appendChild(b);
+    pl.press(b, () => makeClip(pl, it, b));
+  };
+  /** Back to the original of a clip: its range is the clip's A and B (S6). */
+  const openOriginalOf = async (clip) => {
+    let orig = null;
+    try { orig = await DS.originalOf(clip); } catch (_) { orig = null; }
+    if (!v.isConnected) return;
+    if (!orig) return toast(t("원본이 삭제되어 열 수 없습니다"), "err");
+    playerPresetLoop(orig.id, clip.clip.a, clip.clip.b);
+    const cur = seq.list[idx];
+    if (!cur) return;
+    if (cur.id === orig.id) return render();                // already on it: open it again with the range
+    if (seq.list[idx - 1] && seq.list[idx - 1].id === orig.id) return go(-1);
+    slideNextTo(orig);
+  };
+  S.viewerOpenOriginal = openOriginalOf; // the info sheet's [원본 열기] (3-sheets.js openClipOriginal)
+  /** The pill under the counter on a clip: "✂ clip · original: name ›" (a tap goes to the original). */
+  const showOrigPill = (it) => {
+    const pill = $("#v-orig", v);
+    pill.hidden = !it.clip;
+    if (!it.clip) return;
+    const words = () => { const o = origNames.get(it.id); return o === undefined ? t("클립") : o ? t("클립 · 원본: {0}", o.name) : t("클립 · 원본이 삭제됨"); };
+    const paint = () => { pill.innerHTML = `${ico("clip")}<span class="vo-t"></span>${origNames.get(it.id) ? ico("chev") : ""}`; pill.querySelector(".vo-t").textContent = words(); pill.disabled = origNames.get(it.id) === null; };
+    paint();
+    if (!origNames.has(it.id)) Promise.resolve(DS.originalOf ? DS.originalOf(it) : null).catch(() => null).then((o) => { origNames.set(it.id, o || null); if (v.isConnected && seq.list[idx] && seq.list[idx].id === it.id) paint(); });
+    pill.onclick = () => openOriginalOf(it);
+  };
+  const render = () => {
+    const it = seq.list[idx];
+    if (!it) return closeTop();
+    track.innerHTML = [idx - 1, idx, idx + 1].map((i) => `<div class="slide">${slideHtml(seq.list[i])}</div>`).join("");
+    track.style.transition = "none";
+    track.style.transform = "translateX(-100%)";
+    v.dataset.id = it.id;
+    $("#v-title", v).textContent = it.name;
+    v.setAttribute("aria-label", it.name);
+    $("#v-sub", v).textContent = `${idx + 1} / ${seq.list.length}`;
+    z = { s: 1, x: 0, y: 0 }; base = null;
+    drawn = linkKey(it);
+    showOrigPill(it);
+    paintSource(it);
+    fill();
+  };
+  /** The picture that zooms (a link item's preview does not). */
+  const curImg = () => track.children[1] && track.children[1].querySelector("img:not(.lk-img)");
+  // The zoomed picture is sized by layout (width and height times the scale, then moved with a plain
+  // translate), not with transform: scale(). A scale transform whose factor is not a whole number made
+  // Android Chrome draw a grid of faint lines along the raster tiles of a big original (checked
+  // on a Galaxy S25 with a 3000x4000 JPEG: 1.37, 2.04 and 3.77 showed the lines, layout sizing did not).
+  const clearZoom = (im) => { const st = im.style; st.transform = st.width = st.height = st.maxWidth = st.maxHeight = st.flex = ""; };
+  /** The picture's box at scale 1, with whatever zoom it has taken off for the moment. */
+  const measure = (im) => {
+    const st = im.style, keep = [st.transform, st.width, st.height, st.maxWidth, st.maxHeight, st.flex];
+    clearZoom(im);
+    const r = im.getBoundingClientRect();
+    [st.transform, st.width, st.height, st.maxWidth, st.maxHeight, st.flex] = keep;
+    return r;
+  };
+  const px = (n) => Math.round(n * 100) / 100 + "px"; // (no 3.8e-06px)
+  const setBox = (im, s, x, y) => {
+    const st = im.style;
+    st.maxWidth = st.maxHeight = "none"; st.flex = "none"; // the box is bigger than the slide: neither the max sizes nor flex-shrink may cut it
+    st.width = px(base.width * s); st.height = px(base.height * s);
+    // the slide centres the bigger box, which moves its corner by half of the growth
+    st.transform = `translate(${px(x + base.width * (s - 1) / 2)},${px(y + base.height * (s - 1) / 2)})`;
+  };
+  const applyZoom = () => {
+    const im = curImg();
+    // (while a double tap animates, the box stays explicit until it is over)
+    if (im) { if (!base || (z.s === 1 && !z.x && !z.y && !im.style.transition)) clearZoom(im); else setBox(im, z.s, z.x, z.y); }
+    const zl = $("#v-zoom", v);
+    if (zl) { // (with the controls hidden the figure still shows for a moment after a change)
+      zl.hidden = z.s === 1; zl.textContent = Math.round(z.s * 100) + "%";
+      zl.classList.add("fresh"); clearTimeout(zl.freshT); zl.freshT = setTimeout(() => zl.classList.remove("fresh"), BOARD_BAR_MS);
+    }
+  };
+  const go = (d) => {
+    const n = idx + d;
+    if (d === 0 || n < 0 || n >= seq.list.length) { track.style.transition = "transform .2s"; track.style.transform = "translateX(-100%)"; return; }
+    track.style.transition = "transform .22s ease-out";
+    track.style.transform = `translateX(${-100 - d * 100}%)`;
+    setTimeout(() => { idx = n; render(); }, 220);
+  };
+  const onKey = (e) => {
+    if (e.target.closest && e.target.closest("input, textarea") || (v.classList.contains("with-info") && e.key !== "Escape")) return;
+    if (DESK() && layers[layers.length - 1].close !== close) return; // a sheet over the viewer has the keys
+    if (e.target.closest && e.target.closest(".vb-scrub") && /^(Arrow|Home$|End$)/.test(e.key)) return; // the focused scrub bar keeps its arrows
+    if (player && player.ratesKey(e)) { e.preventDefault(); e.stopPropagation(); return; } // the open speed strip: Esc closes it first
+    if (DESK() && player && isMedia(seq.list[idx]) && player.key(e)) { e.preventDefault(); e.stopPropagation(); return; } // I / O / L / Backspace / , / . / < / > / Shift+arrows: the loop and the speed (4c-player.js)
+    if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1);
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTop(); }
+    // Space: a video plays / pauses, a picture closes (as before)
+    else if (DESK() && e.key === " ") { e.preventDefault(); e.stopPropagation(); if (!isMedia(seq.list[idx])) closeTop(); else if (player && !e.repeat) player.toggle(); }
+    else if (DESK() && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "0")) { e.preventDefault(); zoomAt(e.key === "0" ? 1 : z.s * (e.key === "-" ? 0.8 : 1.25), innerWidth / 2, innerHeight / 2); }
+    else if (DESK() && e.key === "Delete") { e.preventDefault(); trashHere(); }
+    else if (DESK() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") { e.preventDefault(); const it = seq.list[idx]; if (it) copyItems([it.id]); }
+  };
+  const close = () => { if (player) player.destroy(); player = null; if (ui) ui.destroy(); onScreen = null; tellFocus(); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("message", onEmbedMessage); window.removeEventListener("online", onNetwork); window.removeEventListener("offline", onNetwork); S.onReplaced = null; S.viewerKeep = null; S.viewerOpenOriginal = null; S.viewerInfoClosed = null; setThemeColorViewer(false); if (BOARD) setThemeColorViewer(true); v.remove(); fetches.forEach((f) => f.cancel()); urls.forEach((u) => u.done()); document.body.style.overflow = BOARD ? "hidden" : ""; document.removeEventListener("keydown", onKey, true); if (DESK() && !opts.list) deskViewerClosed(seq.list[idx]); };
+  document.addEventListener("keydown", onKey, true);
+  // The picture on screen merged into an entry with another id: keep showing it under that id.
+  S.onReplaced = (a, b) => {
+    for (let i = 0; i < seq.list.length; i++) if (seq.list[i] && seq.list[i].id === a) { const n = entryOf(b); if (n) seq.list[i] = n; }
+    const it = seq.list[idx];
+    if (it && it.id === b) $("#v-title", v).textContent = it.name;
+  };
+  pushLayer(close, { el: v });
+  if (DESK()) ui = deskViewerUi(v, { player: () => player, covered: () => !!DK.menu || layers[layers.length - 1]?.close !== close });
+  render();
+
+  $("#v-back", v).onclick = () => closeTop();
+  // The info sheet (or the desktop's dialog) closed: the name and the address may have changed.
+  S.viewerInfoClosed = () => {
+    const was = seq.list[idx], it = was && entryOf(was.id);
+    if (!it) return;
+    seq.list[idx] = it;
+    $("#v-title", v).textContent = it.name;
+    // A link item's slide shows its address; another item keeps its slide (a video goes on playing).
+    if (!isLink(it)) paintSource(it); else if (linkKey(it) !== drawn) render();
+  };
+  v.addEventListener("click", (e) => { if (e.target.closest(".lk-play") && track.children[1].contains(e.target)) startEmbed(); });
+  const info = () => {
+    if (v.classList.contains("with-info")) return;
+    openInfo(seq.list[idx], () => { if (S.viewerInfoClosed) S.viewerInfoClosed(); }, v);
+  };
+  v.openInfo = info;
+  // "More": the actions that were in the viewer's bottom bar (the rating is in the info sheet).
+  if (DESK()) { $("#v-prev", v).onclick = () => go(-1); $("#v-next", v).onclick = () => go(1); }
+  $("#v-more", v).onclick = () => {
+    const it = seq.list[idx];
+    if (DESK()) return deskViewerMenu(it, $("#v-more", v), { info, trash: trashHere, original: it.clip ? () => openOriginalOf(it) : null });
+    const sh = openSheet(`<h3>${esc(it.name)}</h3><div class="list">
+      <button class="nav st" id="v-info">${ico("info")}<span class="lbl">${t("정보")}</span></button>
+      ${it.clip ? `<button class="nav st" id="v-orig2">${ico("clip")}<span class="lbl">${t("원본 열기")}</span></button>` : ""}
+      ${it.board ? "" /* a board is no file */ : `<button class="nav st" id="v-share">${ico("share")}<span class="lbl">${it.clip ? esc(clipOutLabel(it, "share")) : t("공유")}</span></button>
+      <button class="nav st" id="v-copy">${ico("copy")}<span class="lbl">${t("복사")}</span></button>`}
+      ${it.ext !== "url" && !it.board ? `<button class="nav st" id="v-save">${ico("download")}<span class="lbl">${it.clip ? esc(clipOutLabel(it, "save")) : t("저장")}</span></button>` : ""}
+      <button class="nav st" id="v-trash">${ico(it.deleted ? "restore" : "trash")}<span class="lbl">${it.deleted ? t("복원") : t("휴지통")}</span></button>
+    </div>`, null, { label: t("더 보기") });
+    const then = (fn) => () => { closeTop(); setTimeout(fn, 280); };
+    $("#v-info", sh).onclick = then(info);
+    const o2 = $("#v-orig2", sh);
+    if (o2) o2.onclick = then(() => openOriginalOf(it));
+    const sr = $("#v-share", sh), cp = $("#v-copy", sh);
+    if (sr) sr.onclick = () => { closeTop(); shareItem(it); };
+    if (cp) cp.onclick = () => { closeTop(); DS.copy([it.id]); };
+    const sv = $("#v-save", sh);
+    if (sv) sv.onclick = () => { closeTop(); saveItem(it); };
+    $("#v-trash", sh).onclick = then(trashHere);
+  };
+  const trashHere = async () => {
+    const it = seq.list[idx];
+    try { await DS.edit([it.id], { trash: !it.deleted }); }
+    catch (e) { return toast(e.message, "err"); }
+    toast(it.deleted ? t("복원했습니다") : t("휴지통으로 옮겼습니다"), "ok");
+    const keep = seq.list.filter((x) => x.id !== it.id);
+    refresh();
+    seq.list = keep;
+    if (!seq.list.length) { closeTop(); return; }
+    idx = Math.min(idx, seq.list.length - 1);
+    render();
+  };
+
+  /** Zoom to scale `s` keeping the point (cx, cy) of the window where it is (wheel, keys). */
+  const zoomAt = (s, cx, cy) => {
+    const im = curImg(); if (!im) return;
+    if (!base) base = measure(im);
+    s = Math.min(16, Math.max(1, s));
+    const px = (cx - base.left - z.x) / z.s, py = (cy - base.top - z.y) / z.s;
+    z = s === 1 ? { s: 1, x: 0, y: 0 } : { s, x: cx - base.left - px * s, y: cy - base.top - py * s };
+    applyZoom();
+  };
+  if (DESK()) {
+    stage.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(z.s * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
+    stage.addEventListener("dblclick", (e) => { if (!e.target.closest("video, audio, a, button, .vbar")) zoomAt(z.s > 1.01 ? 1 : 2.5, e.clientX, e.clientY); });
+  }
+  // gestures
+  const pts = new Map();
+  let g = null, lastTap = 0, tapTimer = null;
+  stage.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("video, audio, a, button, .vbar")) return;
+    stage.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const im = curImg();
+    if (im && !base) base = measure(im);
+    if (pts.size === 1) g = { kind: "one", sx: e.clientX, sy: e.clientY, zx: z.x, zy: z.y, t: Date.now(), moved: false };
+    // A mouse on the picture, not zoomed: a drag takes the item out of the window.
+    if (pts.size === 1 && DESK() && DS.caps.dragOut && e.pointerType === "mouse" && e.button === 0 && z.s <= 1.01 && e.target.tagName === "IMG" && seq.list[idx]) {
+      g.out = seq.list[idx].id;
+      DS.prepareDrag([g.out]);
+    }
+    if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      g = { kind: "pinch", d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: z.s, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, zx: z.x, zy: z.y };
+    }
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId) || !g) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (g.kind === "pinch" && pts.size >= 2 && base) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+      const s = Math.min(8, Math.max(1, g.s * d / g.d));
+      const px = (g.mx - base.left - g.zx) / g.s, py = (g.my - base.top - g.zy) / g.s;
+      z = { s, x: mx - base.left - px * s, y: my - base.top - py * s };
+      applyZoom();
+      return;
+    }
+    if (g.kind !== "one") return;
+    const dx = e.clientX - g.sx, dy = e.clientY - g.sy;
+    if (Math.hypot(dx, dy) > 8) g.moved = true;
+    if (z.s > 1.01) { z.x = g.zx + dx; z.y = g.zy + dy; applyZoom(); return; }
+    if (DESK()) {
+      if (g.out && g.moved) { const id = g.out; g.out = null; systemDrag([id], { stop() { pts.clear(); g = null; } }); }
+      return; // no swipes with a mouse
+    }
+    if (!g.dir && g.moved) g.dir = Math.abs(dx) > Math.abs(dy) ? "h" : "v";
+    if (g.dir === "h") { track.style.transition = "none"; track.style.transform = `translateX(calc(-100% + ${dx}px))`; }
+    if (g.dir === "v" && dy > 0) { track.style.transition = "none"; track.style.transform = `translate(-100%, ${dy}px)`; v.style.opacity = String(Math.max(0.4, 1 - dy / 500)); }
+  });
+  const end = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (!g) return;
+    if (DESK() && g.kind === "one") { if (g.moved) DRAG_OUT.quiet = true; g = null; return; } // mouse: drag pans a zoomed picture or takes it out; no swipes or taps
+    if (g.kind === "pinch") {
+      if (pts.size === 0) { if (z.s < 1.05) { z = { s: 1, x: 0, y: 0 }; applyZoom(); } g = null; }
+      else { const [a] = [...pts.values()]; g = { kind: "one", sx: a.x, sy: a.y, zx: z.x, zy: z.y, t: Date.now(), moved: true }; }
+      return;
+    }
+    const dx = e.clientX - g.sx, dy = e.clientY - g.sy, dt = Date.now() - g.t;
+    if (g.dir === "h") {
+      const w = stage.clientWidth;
+      if (dx < -w * 0.22 || (dx < -40 && dt < 250)) go(1); else if (dx > w * 0.22 || (dx > 40 && dt < 250)) go(-1); else go(0);
+    } else if (g.dir === "v") {
+      v.style.opacity = "";
+      if (dy > 120) closeTop();
+      else { track.style.transition = "transform .2s"; track.style.transform = "translateX(-100%)"; if (dy < -60) info(); }
+    } else if (!g.moved) {
+      const now = Date.now();
+      if (now - lastTap < 280) {
+        clearTimeout(tapTimer); lastTap = 0;
+        if (z.s > 1.01) z = { s: 1, x: 0, y: 0 };
+        else if (base) { const s = 2.5, px = e.clientX - base.left, py = e.clientY - base.top; z = { s, x: px - px * s, y: py - py * s }; }
+        const im = curImg();
+        if (im) {
+          // width and height only animate from a set value: start from the box the picture has now
+          if (base && !im.style.width) { setBox(im, 1, 0, 0); im.offsetWidth; }
+          im.style.transition = "transform .2s, width .2s, height .2s"; applyZoom();
+          setTimeout(() => { im.style.transition = ""; if (z.s === 1 && !z.x && !z.y) clearZoom(im); }, 220);
+        }
+      } else {
+        lastTap = now;
+        tapTimer = setTimeout(() => {
+          // a phone's video: a tap beside the picture shows / hides the video's overlay too, with the top bar
+          if (!player || !player.overlay()) return v.classList.toggle("chrome-off");
+          const show = !player.shown();
+          v.classList.toggle("chrome-off", !show);
+          if (show) player.poke(); else player.hide();
+        }, 290);
+      }
+    }
+    g = null;
+  };
+  stage.addEventListener("pointerup", end);
+  stage.addEventListener("pointercancel", end);
+}

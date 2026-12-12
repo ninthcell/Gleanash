@@ -1,0 +1,21 @@
+\begin{abstract}
+\noindent Gleanash is an end-to-end encrypted scrapbook for images, with no server. Every device
+(a Windows computer, a phone or any browser) keeps a full copy of the scrapbook's records,
+works on its own while offline, and exchanges changes directly with your other devices.
+A small relay connects them, but it only forwards sealed data it cannot read and it stores nothing.
+
+This paper explains, in plain language, how that synchronisation works: how edits are
+numbered, exchanged and merged, how deletions and duplicate files are handled, where the
+original photo files live, how data is encrypted, and how a device is disconnected from a
+scrapbook. It then states what you can rely on: forty promises that are \emph{proved}
+mathematically in the Lean~4 proof assistant, each with the conditions under which it holds.
+It is just as explicit about what is \emph{not} promised: properties that are only tested,
+and limits that follow from having no server.
+
+Finally it explains how the claims were checked (machine-checked proofs, a protocol
+verifier, tests that tie the real code to the proofs, large randomised simulations and
+deliberately injected bugs) and the difference between a proof and a test. It claims no
+new algorithm: a separate section names the closest existing systems and the published
+ideas each part of the design corresponds to. The appendices list, for each promise, the
+Lean theorems that prove it, and collect the numbers used.
+\end{abstract}

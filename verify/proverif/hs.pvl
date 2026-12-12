@@ -1,0 +1,243 @@
+(* Gleanash peer handshake, session frames and pairing: shared declarations,
+   format v4 (docs/PQC_DESIGN.md): an ephemeral ML-KEM-1024 exchange
+   through the HPKE (RFC 9180) psk-mode key schedule, export-only; no ECDH.
+   docs/PROTOCOL.md §2.1 (room, PSK), §2.3 (peer id), §2.4 (pairing room),
+   §3 (handshake), §4 (session frames), §9 (pairing). The code is the truth:
+   pqc/src/handshake.rs (frames, transcript, key schedule), net/src/keys.rs,
+   frame.rs, engine.rs, pairing.rs.
+   Run: ./run.sh <proverif>  or  proverif -lib hs <file>.pv
+   (results, mapping and what is left out: verify/notes/protocol-pv.md). *)
+
+type key.
+type nonce.
+
+free c: channel.
+
+(* ---------------------------------------------------------------- primitives *)
+
+(* ML-KEM-1024 as an abstract KEM: the initiator's ephemeral key `s` (a
+   seed), its encapsulation key ek(s); the responder encapsulates with fresh
+   coins m: ciphertext encct(ek, m), shared secret encss(ek, m). Only the
+   holder of `s` decapsulates. (A wrong ciphertext gives ML-KEM's implicit
+   rejection value in the code; here decapsulation fails: either way the RESP
+   MAC does not check.) *)
+type kseed.
+fun ek(kseed): bitstring.
+fun encct(bitstring, nonce): bitstring.
+fun encss(bitstring, nonce): bitstring.
+reduc forall s: kseed, m: nonce; decap(s, encct(ek(s), m)) = encss(ek(s), m).
+
+(* HKDF and HMAC as one-way functions (HKDF-SHA384, HMAC-SHA384) *)
+fun hkdf(key, bitstring): key.                          (* HKDF-Expand / HPKE Export; also the room / PSK derivations *)
+fun mac(key, bitstring): bitstring.                     (* HMAC-SHA384: INIT tag (PSK), RESP / FIN (confirmation keys) *)
+fun smac(key, bitstring): key.                          (* psk_hs = HMAC-SHA384(PSK, "gleanash v4 session psk" ‖ th1), never sent *)
+fun hpks(key, bitstring, bitstring): key.               (* HPKE KeySchedule(mode_psk, ss, info, psk = psk_hs, psk_id): the exporter secret;
+                                                           its outputs are hkdf(exp, (label, th2)) = Export(label ‖ th2) *)
+fun room16(key): bitstring.                             (* hex(k[0..16]): the relay-visible room id *)
+fun trunc12(bitstring): bitstring.                      (* peer id = b64url(HMAC(..)[0..12]) *)
+fun h1(bitstring, bitstring, bitstring, nonce, bitstring): bitstring.   (* th1 = SHA384("gleanash hs1 v4" ‖ room16 ‖ lp(id_i) ‖ lp(id_r) ‖ sid_i ‖ ek_i) *)
+fun h2(bitstring, nonce, bitstring): bitstring.         (* th2 = SHA384("gleanash hs2 v4" ‖ th1 ‖ sid_r ‖ enc) *)
+fun tagOf(bitstring): bitstring.                        (* tag = th2[0..4] *)
+fun keyToBits(key): bitstring [typeConverter].
+
+(* AES-256-GCM: key, nonce, aad, plaintext. Opens only with the same key,
+   nonce and aad. The BLOB GMAC is this with an empty plaintext. *)
+fun aenc(key, bitstring, bitstring, bitstring): bitstring.
+reduc forall k: key, n: bitstring, a: bitstring, m: bitstring;
+  adec(k, n, a, aenc(k, n, a, m)) = m.
+
+(* Labels: distinct constants = distinct strings *)
+const l_room: bitstring.   (* "gleanash v4 room" *)
+const l_peer: bitstring.   (* "gleanash v4 peer" *)
+const l_devtag: bitstring. (* "gleanash devtag:" *)
+const l_i2r: bitstring.    (* "gleanash v4 i2r" *)
+const l_r2i: bitstring.    (* "gleanash v4 r2i" *)
+const l_ci: bitstring.     (* "gleanash v4 conf i" *)
+const l_cr: bitstring.     (* "gleanash v4 conf r" *)
+const l_proom: bitstring.  (* "gleanash v4 pair room" *)
+const l_ppsk: bitstring.   (* "gleanash v4 pair psk" *)
+
+(* Frame headers (frame.rs): kind byte, nonce prefix, public counters *)
+const kData: bitstring.    (* 0x10 *)
+const kBlob: bitstring.    (* 0x11 *)
+const kAck: bitstring.     (* 0x12 *)
+const pStream: bitstring.  (* nonce prefix 00000001 (DATA and BLOB) *)
+const pAck: bitstring.     (* nonce prefix 00000002 (ACK) *)
+const seq0: bitstring.     (* seq 0: the `open` (§6.1) *)
+const seq1: bitstring.     (* seq 1: a blob chunk (DATA and BLOB share the seq space) *)
+const actr0: bitstring.    (* first ACK counter *)
+const stream0: bitstring.
+const off0: bitstring.
+const upto1: bitstring.    (* ACK body upto(8) ‖ flags(1) *)
+const flags0: bitstring.
+
+(* The control message every session sends first (`open`, §6.1: device id,
+   kind, prev): what P2 and P3 keep secret. *)
+free ctrlMsg: bitstring [private].
+
+(* ---------------------------------------------------------------- events *)
+
+event InitAccept(bitstring, bitstring, bitstring, key, key).   (* id_i, id_r, th2, k_i2r, k_r2i *)
+event InitFinish(bitstring, bitstring, bitstring, key, key).
+event RespStart(bitstring, bitstring, bitstring, key, key).
+event RespAccept(bitstring, bitstring, bitstring, key, key).
+event Sent(key, bitstring, bitstring, bitstring).              (* DATA: key, tag, seq, plaintext *)
+event Recv(key, bitstring, bitstring, bitstring).
+event SentBlob(key, bitstring, bitstring, bitstring, bitstring, bitstring).  (* key, tag, seq, stream, offset, payload *)
+event RecvBlob(key, bitstring, bitstring, bitstring, bitstring, bitstring).
+event SentAck(key, bitstring, bitstring, bitstring, bitstring).              (* key, tag, actr, upto, flags *)
+event RecvAck(key, bitstring, bitstring, bitstring, bitstring).
+
+(* ---------------------------------------------------------------- session frames *)
+
+(* One direction's traffic after the handshake (frame.rs `seal_*`): the `open`
+   as DATA seq 0, one blob chunk as BLOB seq 1 (payload public: it is already
+   sealed with the item's file key), one ACK. *)
+let sendFrames(k: key, tag: bitstring) =
+  event Sent(k, tag, seq0, ctrlMsg);
+  out(c, (kData, tag, seq0, aenc(k, (pStream, seq0), (kData, tag, seq0), ctrlMsg)));
+  new payload: bitstring;
+  event SentBlob(k, tag, seq1, stream0, off0, payload);
+  out(c, (kBlob, tag, seq1, stream0, off0,
+          aenc(k, (pStream, seq1), (kBlob, tag, seq1, stream0, off0, payload), kBlob), payload));
+  event SentAck(k, tag, actr0, upto1, flags0);
+  out(c, (kAck, tag, actr0, aenc(k, (pAck, actr0), (kAck, tag, actr0), (upto1, flags0)))).
+
+(* The other direction's frames as the receiver opens them (frame.rs `open`,
+   `open_ack`): the tag must be this session's; seq / actr come from the
+   header in the clear (the attacker chooses them). *)
+let recvFrames(k: key, tag: bitstring) =
+  ( in(c, (=kData, =tag, n: bitstring, e: bitstring));
+    let m = adec(k, (pStream, n), (kData, tag, n), e) in
+    event Recv(k, tag, n, m) )
+  | ( in(c, (=kBlob, =tag, n: bitstring, st: bitstring, off: bitstring, gm: bitstring, p: bitstring));
+      if adec(k, (pStream, n), (kBlob, tag, n, st, off, p), gm) = kBlob then
+      event RecvBlob(k, tag, n, st, off, p) )
+  | ( in(c, (=kAck, =tag, a: bitstring, e: bitstring));
+      let (u: bitstring, f: bitstring) = adec(k, (pAck, a), (kAck, tag, a), e) in
+      event RecvAck(k, tag, a, u, f) ).
+
+(* ---------------------------------------------------------------- handshake *)
+
+(* Initiator with relay id id_i (§3.2, handshake.rs `initiate`, `finish`).
+   The relay (the attacker) names the peer. *)
+let initiator(psk: key, room: bitstring, id_i: bitstring) =
+  in(c, id_r: bitstring);
+  if id_r <> id_i then
+  new sid_i: nonce; new s: kseed;
+  let ek_i = ek(s) in
+  let th1 = h1(room, id_i, id_r, sid_i, ek_i) in
+  out(c, (id_i, id_r, sid_i, ek_i, mac(psk, th1)));                        (* INIT *)
+  in(c, (=sid_i, sid_r: nonce, ct: bitstring, m2: bitstring));             (* RESP *)
+  let ss = decap(s, ct) in
+  let th2 = h2(th1, sid_r, ct) in
+  let prk = hpks(smac(psk, th1), ss, (th1, sid_r)) in
+  if m2 = mac(hkdf(prk, (l_cr, th2)), th2) then
+  (* The session keys exist only for an accepted RESP (handshake.rs `finish`
+     derives them first but drops them on BadMac); binding them before the
+     check would make `query secret k_i2r` cover keys of rejected runs with
+     the attacker's ct, which nobody ever uses. *)
+  let k_i2r = hkdf(prk, (l_i2r, th2)) in
+  let k_r2i = hkdf(prk, (l_r2i, th2)) in
+  event InitAccept(id_i, id_r, th2, k_i2r, k_r2i);
+  event InitFinish(id_i, id_r, th2, k_i2r, k_r2i);
+  out(c, (sid_i, sid_r, mac(hkdf(prk, (l_ci, th2)), th2)));                (* FIN *)
+  ( sendFrames(k_i2r, tagOf(th2)) | recvFrames(k_r2i, tagOf(th2)) ).
+
+(* Responder with relay id id_r; INIT's sender id as the relay states it
+   (handshake.rs `respond`, `confirm`). *)
+let responder(psk: key, room: bitstring, id_r: bitstring) =
+  in(c, (id_i: bitstring, =id_r, sid_i: nonce, ek_i: bitstring, m1: bitstring));
+  if id_i <> id_r then
+  let th1 = h1(room, id_i, id_r, sid_i, ek_i) in
+  if m1 = mac(psk, th1) then
+  new sid_r: nonce; new mm: nonce;
+  let ct = encct(ek_i, mm) in
+  let th2 = h2(th1, sid_r, ct) in
+  let prk = hpks(smac(psk, th1), encss(ek_i, mm), (th1, sid_r)) in
+  let k_i2r = hkdf(prk, (l_i2r, th2)) in
+  let k_r2i = hkdf(prk, (l_r2i, th2)) in
+  event RespStart(id_i, id_r, th2, k_i2r, k_r2i);
+  out(c, (sid_i, sid_r, ct, mac(hkdf(prk, (l_cr, th2)), th2)));            (* RESP *)
+  in(c, (=sid_i, =sid_r, m3: bitstring));                                  (* FIN *)
+  if m3 = mac(hkdf(prk, (l_ci, th2)), th2) then
+  event RespAccept(id_i, id_r, th2, k_i2r, k_r2i);
+  ( sendFrames(k_r2i, tagOf(th2)) | recvFrames(k_i2r, tagOf(th2)) ).
+
+(* Every device of the library: any number of devices, each with any number
+   of sessions in both roles (H8: every PSK holder is honest). The relay sees
+   the room and the device's real peer id (§2.3), but the ids in the
+   handshake are whatever the relay asserts: the attacker picks them. *)
+let library(dk: key) =
+  let psk = hkdf(dk, l_peer) in
+  let room = room16(hkdf(dk, l_room)) in
+  out(c, room);
+  !( new dev: bitstring;
+     out(c, trunc12(mac(psk, (l_devtag, dev))));
+     ( !(in(c, id: bitstring); initiator(psk, room, id))
+     | !(in(c, id: bitstring); responder(psk, room, id)) ) ).
+
+(* ---------------------------------------------------------------- pairing (§9) *)
+
+fun pbkdf(bitstring): key.                     (* K = PBKDF2-HMAC-SHA384(code, "gleanash pair v4", 200000) *)
+fun kek(bitstring): key.                       (* HKDF-SHA384(PBKDF2-HMAC-SHA384(password, salt, iter)): wraps DK *)
+fun senc(key, bitstring): bitstring.           (* wrapped_dk (AES-GCM under the KEK) *)
+reduc forall k: key, m: bitstring; sdec(k, senc(k, m)) = m.
+const helloMsg: bitstring.                     (* {"t":"pair_hello",...} *)
+
+event OfferServed(bitstring).                  (* th2 of the session served *)
+event NewGotBundle(bitstring).
+event NewGotDK(key).
+
+(* The offering device: responder in the pairing room, one session (§9 "One
+   use"), serves the first authenticated pair_hello with pair_bundle: DK
+   still wrapped by the library password. *)
+let offer(ppsk: key, proom: bitstring, id_r: bitstring, wrapped: bitstring) =
+  in(c, (id_i: bitstring, =id_r, sid_i: nonce, ek_i: bitstring, m1: bitstring));
+  if id_i <> id_r then
+  let th1 = h1(proom, id_i, id_r, sid_i, ek_i) in
+  if m1 = mac(ppsk, th1) then
+  new sid_r: nonce; new mm: nonce;
+  let ct = encct(ek_i, mm) in
+  let th2 = h2(th1, sid_r, ct) in
+  let prk = hpks(smac(ppsk, th1), encss(ek_i, mm), (th1, sid_r)) in
+  let tag = tagOf(th2) in
+  out(c, (sid_i, sid_r, ct, mac(hkdf(prk, (l_cr, th2)), th2)));
+  in(c, (=sid_i, =sid_r, m3: bitstring));
+  if m3 = mac(hkdf(prk, (l_ci, th2)), th2) then
+  in(c, (=kData, =tag, n1: bitstring, e1: bitstring));
+  if adec(hkdf(prk, (l_i2r, th2)), (pStream, n1), (kData, tag, n1), e1) = helloMsg then  (* pair_hello *)
+  event OfferServed(th2);
+  out(c, (kData, tag, seq0, aenc(hkdf(prk, (l_r2i, th2)), (pStream, seq0), (kData, tag, seq0), wrapped))).  (* pair_bundle *)
+
+(* The new device: initiator; then asks the user for the password. *)
+let joiner(ppsk: key, proom: bitstring, id_i: bitstring, pw: bitstring) =
+  in(c, id_r: bitstring);
+  if id_r <> id_i then
+  new sid_i: nonce; new s: kseed;
+  let ek_i = ek(s) in
+  let th1 = h1(proom, id_i, id_r, sid_i, ek_i) in
+  out(c, (id_i, id_r, sid_i, ek_i, mac(ppsk, th1)));
+  in(c, (=sid_i, sid_r: nonce, ct: bitstring, m2: bitstring));
+  let ss = decap(s, ct) in
+  let th2 = h2(th1, sid_r, ct) in
+  let prk = hpks(smac(ppsk, th1), ss, (th1, sid_r)) in
+  let tag = tagOf(th2) in
+  if m2 = mac(hkdf(prk, (l_cr, th2)), th2) then
+  out(c, (sid_i, sid_r, mac(hkdf(prk, (l_ci, th2)), th2)));
+  out(c, (kData, tag, seq0, aenc(hkdf(prk, (l_i2r, th2)), (pStream, seq0), (kData, tag, seq0), helloMsg)));
+  in(c, (=kData, =tag, n2: bitstring, e2: bitstring));
+  let b = adec(hkdf(prk, (l_r2i, th2)), (pStream, n2), (kData, tag, n2), e2) in
+  event NewGotBundle(th2);
+  let keyToBits(dk) = sdec(kek(pw), b) in
+  event NewGotDK(dk).
+
+(* One pairing: the code's room and PSK (keys.rs `from_pairing_code`), the
+   relay sees the room, one offer, any number of devices typing the code. *)
+let pairing(code: bitstring, pw: bitstring, dk: key) =
+  let kc = pbkdf(code) in
+  let ppsk = hkdf(kc, l_ppsk) in
+  let proom = room16(hkdf(kc, l_proom)) in
+  out(c, proom);
+  ( (in(c, id: bitstring); offer(ppsk, proom, id, senc(kek(pw), keyToBits(dk))))
+  | !(in(c, id: bitstring); joiner(ppsk, proom, id, pw)) ).

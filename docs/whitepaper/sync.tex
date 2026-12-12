@@ -1,0 +1,143 @@
+% Gleanash sync white paper.
+% Build: see docs/whitepaper/README.md. Engine: XeTeX through Tectonic.
+\documentclass[11pt,a4paper]{article}
+
+% ---------------------------------------------------------------- fonts
+\usepackage{amsmath}
+\usepackage{fontspec}
+\usepackage{unicode-math}
+\setmainfont{texgyrepagella}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,ItalicFont=*-italic,BoldItalicFont=*-bolditalic,Scale=MatchLowercase]
+\setmonofont{lmmonolt10}[Extension=.otf,UprightFont=*-regular,BoldFont=*-bold,Scale=MatchLowercase]
+\setmathfont{texgyrepagella-math.otf}
+
+% ---------------------------------------------------------------- layout
+\usepackage[a4paper,margin=2.5cm,headheight=14pt]{geometry}
+\usepackage{microtype}
+\usepackage[parfill]{parskip}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{array,booktabs,tabularx,longtable}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,backgrounds,shapes.geometric,decorations.pathreplacing}
+\usepackage[skins,breakable]{tcolorbox}
+\usepackage{url}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+\usepackage[nameinlink,capitalise,noabbrev]{cleveref}
+
+\definecolor{ink}{HTML}{1F3A5F}
+\definecolor{accent}{HTML}{2F6DB5}
+\definecolor{soft}{HTML}{EEF3FA}
+\definecolor{warnbg}{HTML}{FDF3E7}
+\definecolor{warn}{HTML}{B5651D}
+\definecolor{okbg}{HTML}{EDF7EE}
+\definecolor{ok}{HTML}{2E7D32}
+\definecolor{grey}{HTML}{6B7280}
+
+\hypersetup{colorlinks=true,linkcolor=ink,urlcolor=accent,citecolor=ink,
+  pdftitle={Gleanash Sync: Design and Guarantees},pdfauthor={The Gleanash project},
+  pdfsubject={How Gleanash devices synchronise a scrapbook without a server, and what is proved about it}}
+\setlength{\emergencystretch}{2.5em}
+
+\titleformat{\section}{\sffamily\Large\bfseries\color{ink}}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\sffamily\large\bfseries\color{ink}}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\sffamily\normalsize\bfseries\color{ink}}{\thesubsubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{1.6em}{0.6em}
+\titlespacing*{\subsection}{0pt}{1.2em}{0.4em}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\sffamily\small\color{grey}Gleanash sync: design and guarantees}
+\fancyhead[R]{\sffamily\small\color{grey}\nouppercase{\leftmark}}
+\fancyfoot[C]{\sffamily\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+
+\setlist{itemsep=0.25em,topsep=0.3em}
+\captionsetup{font=small,labelfont={bf,sf},format=plain}
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.15}
+
+% ---------------------------------------------------------------- boxes
+\newtcolorbox{keypoints}{enhanced,breakable,colback=soft,colframe=accent,
+  boxrule=0pt,leftrule=3pt,arc=0pt,outer arc=0pt,left=8pt,right=8pt,top=5pt,bottom=5pt,
+  fonttitle=\sffamily\bfseries\small,coltitle=ink,colbacktitle=soft,
+  title={Key points of this section},attach title to upper={\par\smallskip},
+  before skip=0.4em,after skip=0.9em}
+\newtcolorbox{limitbox}[1][]{enhanced,breakable,colback=warnbg,colframe=warn,
+  boxrule=0pt,leftrule=3pt,arc=0pt,outer arc=0pt,left=8pt,right=8pt,top=5pt,bottom=5pt,
+  fonttitle=\sffamily\bfseries\small,coltitle=warn,colbacktitle=warnbg,
+  title={#1},attach title to upper={\par\smallskip},before skip=0.5em,after skip=0.8em}
+\newtcolorbox{notebox}[1][]{enhanced,colback=okbg,colframe=ok,
+  boxrule=0pt,leftrule=3pt,arc=0pt,outer arc=0pt,left=8pt,right=8pt,top=5pt,bottom=5pt,
+  fonttitle=\sffamily\bfseries\small,coltitle=ok,colbacktitle=okbg,
+  title={#1},attach title to upper={\par\smallskip},before skip=0.5em,after skip=0.8em}
+
+% ---------------------------------------------------------------- macros
+% Lean names, file paths and code: typewriter, breakable at _ . /
+\def\UrlBreaks{\do\_\do\.\do\/\do\-}
+\DeclareUrlCommand\lean{\urlstyle{tt}}
+\DeclareUrlCommand\file{\urlstyle{tt}}
+\DeclareUrlCommand\code{\urlstyle{tt}}
+\newcommand{\term}[1]{\emph{#1}}             % a term where it is first explained
+% \src{...}: where a statement comes from in the (non-public) design documents and code.
+% Kept in the source for maintainers; prints nothing, so the PDF cites no code or repository.
+\newcommand{\src}[1]{\unskip}
+
+% A promise: number, the promise, then optional lines for its conditions,
+% exceptions, scope and what it does not cover.
+\newenvironment{promises}{\begin{description}[style=nextline,leftmargin=2.2em,labelwidth=2em,itemsep=0.55em,font=\sffamily\bfseries\color{ink}]}{\end{description}}
+\newcommand{\cond}[1]{\par\hspace*{0pt}{\small\color{warn}\sffamily Provided that:} {\small #1}}
+\newcommand{\except}[1]{\par\hspace*{0pt}{\small\color{warn}\sffamily Exception:} {\small #1}}
+\newcommand{\pnote}[1]{\par\hspace*{0pt}{\small\color{warn}\sffamily Note:} {\small #1}}
+\newcommand{\pscope}[1]{\par\hspace*{0pt}{\small\color{warn}\sffamily Scope:} {\small #1}}
+\newcommand{\nocover}[1]{\par\hspace*{0pt}{\small\color{warn}\sffamily Does not cover:} {\small #1}}
+% TikZ styles
+\tikzset{
+  dev/.style={draw=ink,fill=soft,rounded corners=3pt,thick,align=center,font=\sffamily\small,inner sep=5pt},
+  box/.style={draw=grey,rounded corners=2pt,align=center,font=\sffamily\footnotesize,inner sep=3pt},
+  msg/.style={-{Latex[length=2.2mm]},thick,accent},
+  lbl/.style={font=\sffamily\footnotesize,align=center},
+  dotn/.style={circle,draw=ink,fill=white,inner sep=1.2pt,font=\sffamily\scriptsize},
+}
+
+\title{\sffamily\bfseries\color{ink}Gleanash Sync:\\[0.2em]\Large Design and Guarantees\\[0.4em]
+  \normalsize\mdseries\color{black}How your devices keep one scrapbook without a server,\\
+  and what you can, and cannot, expect from it}
+\author{\sffamily The Gleanash project}
+\date{\sffamily December 2026\\[0.2em]\small\color{grey}Describes the software as of 9 December 2026}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+\input{sections/00-abstract}
+
+\tableofcontents
+\clearpage
+
+\input{sections/01-introduction}
+\input{sections/02-local-first}
+\input{sections/03-records}
+\input{sections/04-exchange}
+\input{sections/05-merge}
+\input{sections/06-trash-dedupe}
+\input{sections/07-files}
+\input{sections/08-encryption}
+\input{sections/09-members}
+\input{sections/10-expect}
+\input{sections/11-not-expect}
+\input{sections/12-checked}
+\input{sections/12b-related}
+\input{sections/13-conclusion}
+\input{sections/14-glossary}
+
+\appendix
+\input{sections/a-notation}
+\input{sections/b-evidence}
+\input{sections/c-numbers}
+
+\input{sections/references}
+\end{document}

@@ -1,0 +1,13 @@
+# 고친 규칙과 정리의 전제: 코드 대조
+
+`README.md` §9의 "아직 다른" 줄을, `docs/VERIFY_FINDINGS.md`의 수정이 구현한 규칙마다 정리의 전제와 맞춰 본 것이다. "일치"는 코드 읽기로 정리의 전제가 코드에서 성립한다는 판단이고, Lean으로 다시 세운 것은 정리 이름을 적었다.
+
+| 규칙 | 정리와 전제 | 코드 | 판정 |
+|---|---|---|---|
+| A1 내구 벡터 | `SReach.ack_applied`(옛 모델: ack ≤ 지금 벡터). 지금 코드의 모델 `Engine2`: hello·ack는 `dv`(마지막 flush의 벡터)를 싣고 `dv ≤ V`(`SReach2.ha`) | `Replica::hello_vector`(`core/src/store.rs` 663: `durable_v`, 자기 항목은 `durable`까지), `acks_due`(`machine.rs` 1485: `h.v.dominates(need)`일 때만) | 일치. Y5("ack는 디스크에 있는 것만")는 코드에서 성립하고 `model_engine`이 매 걸음 확인. Lean의 "전송 중인 ack ≤ 보낸 쪽의 지금 `dv`"는 따로 세우지 않았다(`dv`가 줄지 않으므로 보낼 때의 `dv` 이하인 것은 `Engine2`의 정의에서 바로 나옴) |
+| A1과 `Blobs`의 가정 "보관 기기의 벡터는 줄지 않는다" | `Blobs.lean`의 `safe_v` 논증 | `learn_archive`(712): hello·ack의 벡터(= 내구 벡터)와 delta `vs`의 보관 기기 자기 항목만 합친다. 보관 기기가 광고하는 것은 fsync된 것뿐이라 전원 차단 뒤에도 그 아래로 내려가지 않는다 | 일치, **한 예외**: 보관 기기를 더 오래된 사본으로 복원하면(깨끗이 닫힌 사본이면 id도 유지, `cleanRule`) 남의 dot에 대한 벡터가 줄고 캐시의 `safe_v`는 그대로다. 문서의 한계로 적을 것(코드 변경 없음; F2의 예외 1) |
+| A6+A12+A11 확인은 누가·어느 키로, 무름, `vouched` | `BlobsKey.keyed_evict_safe`, `keyed_no_loss`: 확인한 기기가 그 키의 온전한 사본을 가짐 | `may_evict`(468): 키 일치 ∧ `¬ vouched`. 무름: 역할이 내려간 hello(1050), 비구성원(503). `vouch`: 보관 기기가 확인할 때 고정. 첫 확인 전에는 `archived` 표시만 바로 저장하고 고정은 나중에 저장한다. 역할이 내려가면(`SetRole`, 또는 시작할 때 표시가 남아 있으면) 가진 살아 있는 원본을 모두 고정하고 바로 저장한다 | 일치. `cex_role_switch`(두 보관 기기가 서로 확인한 뒤 둘 다 캐시가 됨)는 코드에서 막힌다: 각자 자기가 확인한 원본을 `vouched`에 두어 `may_evict`가 거짓이다(역할을 내린 hello가 닿기 전의 틈도). **Lean으로는 세우지 않았다**: `BlobsKey`에 "누가 확인했나"와 역할 변경·`vouched`를 더하는 확장이 필요(남은 일) |
+| A8+A13 `local_writes` (+G6) | `f2_records`(항목 레코드의 살아 있는 버전만) | `recompute_local_only`(1885): `Σ_{id ∈ mine}(자기 dot 수 − safe_v[id]) + pending_edits` | **다시 세움**: `F2Full.f2_full` — 그 수가 0이고 `safe_v`가 도달 가능한 보관 기기 상태의 벡터 이하이면, 이 기기의 모든 쓰기(삭제·항목 아닌 레코드 포함)가 그 상태에 반영되어 있고(들고 있거나, 흔적이 있는 쓰기로 대체됨) 되살아나지 않으며, 기다리는 기록 항목이 없다. 남은 예외: 보관 기기의 복원(위), 앱 데이터와 함께 `mine`을 잃음(옛 id를 세지 않음), 나중에 끊긴 보관 기기(G7) |
+| A9 깨끗이 닫힘 표시 | `cleanRule`, `u1_clean` | `Store::open`(store/src/lib.rs): 표식의 `clean`이 있을 때만 id 유지, 열자마자 내구적으로 지움; `Store::shut` | 일치(§9). 연결 테스트 `identity_model`이 `IDENTITY_UNCLEAN=1`에서도 통과 |
+| A7 합집합 수리 | `Y4.again_drops`(옛 가지) | `got_listing`(1642): 같은 벡터면 `repair_union`; `restore_lost`(core store.rs 1011)는 더하기만 | `again` 가지는 코드에 없다(보내는 곳 없음, 받으면 합집합). **Lean**: `Engine2.lost_empty`(정직한 시스템에서 가져올 것 없음, 아무것도 지우지 않음). "손상된 쪽에 되돌린다"는 손상 상태가 모델 밖이라 증명하지 않았다(`restore_lost`의 연결 테스트 `second_mismatch_in_a_session_is_repaired_too`) |
+| C1–C3 | `Locks.v1_strong`, `shown_iff`, `above_spec` | `Tree::above`, `locks_of`, `access` | 일치. `core/tests/vault_model.rs`의 `classify`가 새 규칙이고 매 단계 "보이면 위의 모든 잠금이 열림"을 확인한다 — 연결 테스트가 덮는다 |

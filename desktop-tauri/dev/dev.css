@@ -1,0 +1,72 @@
+/* Diagnostic page of the Tauri shell. */
+:root {
+  --font: system-ui, 'Segoe UI Variable Text', 'Segoe UI', 'Malgun Gothic', sans-serif;
+  --ink-rgb: 30,34,40;
+  --ink: #1e2228;
+  --muted: #4b515b;
+  --accent: #3d4450;
+  --on-accent: #fff;
+  --base: #eef0f2;
+  --solid: #f7f8f9;
+  --sel: rgba(var(--ink-rgb), .12);
+  --line: rgba(var(--ink-rgb), .12);
+  --fill: rgba(var(--ink-rgb), .06);
+  --bg: linear-gradient(160deg, #eef0f2 0%, #dfe2e6 55%, #cfd3d9 100%);
+  --glass: rgba(255,255,255,.5);
+  --glass-edge: rgba(255,255,255,.7);
+  --blur: blur(28px) saturate(1.6);
+  --shadow: 0 10px 30px rgba(20,25,35,.14), 0 1px 2px rgba(20,25,35,.08);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: var(--bg); color: var(--ink); font: 14px/1.4 var(--font); user-select: none; }
+svg { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+button, input, textarea { font: inherit; color: inherit; }
+input, textarea { user-select: text; }
+
+/* Caption: the drag area and the window buttons (46x32, drawn here). */
+#caption { position: fixed; left: 0; top: 0; right: 0; height: 32px; display: flex; align-items: center; z-index: 20; }
+#caption .title { padding-left: 14px; font-size: 12px; color: var(--muted); flex: 1; height: 100%; display: flex; align-items: center; }
+#caption .wb { width: 46px; height: 32px; border: 0; padding: 0; background: transparent; display: grid; place-items: center; }
+#caption .wb:hover { background: var(--sel); }
+#caption .wb.close:hover { background: #c42b1c; color: #fff; }
+#caption .wb.on { color: var(--accent); background: var(--fill); }
+#caption .wb svg { stroke-width: 1; }
+
+/* Floating panels */
+.glass { background: var(--glass); backdrop-filter: var(--blur); border: 1px solid var(--glass-edge); box-shadow: var(--shadow); border-radius: 18px; }
+#side { position: fixed; left: 8px; top: 40px; bottom: 8px; width: 268px; padding: 12px 10px; overflow-y: auto; z-index: 5; }
+#info { position: fixed; right: 12px; top: 40px; bottom: 12px; width: 300px; padding: 12px; overflow-y: auto; z-index: 5; }
+h3 { margin: 10px 4px 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: none; }
+.row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+.btn { height: 30px; border: 1px solid var(--line); border-radius: 999px; background: var(--solid); padding: 0 12px; cursor: default; }
+.btn:hover { background: #fff; }
+.btn.main { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+.field { width: 100%; height: 30px; border: 1px solid var(--line); border-radius: 9px; background: var(--fill); padding: 0 8px; outline: none; }
+.field:focus { border-color: var(--accent); background: #fff; }
+textarea.field { height: 70px; padding: 6px 8px; resize: vertical; }
+.small { font-size: 12px; color: var(--muted); }
+.status { padding: 8px 10px; border-radius: 999px; background: var(--fill); font-size: 12px; min-height: 30px; }
+#log { font: 11px/1.35 Consolas, monospace; background: var(--fill); border-radius: 9px; padding: 6px; height: 160px; overflow-y: auto; white-space: pre-wrap; word-break: break-all; user-select: text; }
+.chip { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 999px; background: rgba(var(--ink-rgb), .08); margin: 2px; font-size: 12px; }
+.chip button { border: 0; background: transparent; padding: 0; width: 14px; }
+.ime { font-size: 12px; background: var(--fill); border-radius: 12px; padding: 8px 10px; color: var(--ink); }
+.ime ol { margin: 4px 0 0 0; padding-left: 18px; }
+
+/* The grid: only the cells near the viewport are in the DOM. */
+#main { position: fixed; left: 284px; right: 320px; top: 32px; bottom: 0; }
+#toolbar { height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 8px; }
+#grid { position: absolute; left: 0; right: 0; top: 44px; bottom: 0; overflow-y: auto; }
+#grid .sizer { position: relative; }
+.cell { position: absolute; border-radius: 12px; overflow: hidden; background: rgba(var(--ink-rgb), .07); }
+.cell img { width: 100%; height: 100%; object-fit: cover; display: block; -webkit-user-drag: none; }
+.cell.sel { box-shadow: 0 0 0 2px var(--base), 0 0 0 5px var(--accent); }
+.cell .nm { position: absolute; left: 0; right: 0; bottom: 0; padding: 2px 6px; font-size: 11px; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.45)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#drop { position: fixed; inset: 32px 0 0 0; border: 3px dashed var(--accent); border-radius: 18px; display: none; z-index: 30; pointer-events: none; }
+
+/* Viewer */
+#viewer { position: fixed; inset: 32px 0 0 0; background: rgba(20,22,26,.92); z-index: 15; display: none; align-items: center; justify-content: center; }
+#viewer.on { display: flex; }
+#viewer img, #viewer video { max-width: 96%; max-height: 92%; }
+#viewer .x { position: absolute; right: 16px; top: 12px; }
+#pv { width: 100%; height: 150px; object-fit: contain; border-radius: 12px; background: var(--fill); }

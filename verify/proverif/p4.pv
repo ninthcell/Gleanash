@@ -1,0 +1,28 @@
+(* P4 (pairing), variant A: the code stays secret.
+   docs/PROTOCOL.md §2.4, §9; net/src/pairing.rs.  proverif -lib hs p4.pv
+   Variant B (the attacker has the code: it watched the screen) is p4b.pv.
+   The processes are `pairing`, `offer`, `joiner` in hs.pvl. *)
+
+free DK: key [private].
+free password: bitstring [private].
+free code: bitstring [private].
+
+(* Sanity: the honest pairing reaches the end (expected: false, reachable). *)
+query k: key; event(NewGotDK(k)).
+
+(* (a) Without the code, the wrapped bundle never reaches the attacker. *)
+query attacker(senc(kek(password), keyToBits(DK))).
+(* (b) DK never reaches the attacker. *)
+query attacker(DK).
+(* (c) A new device that got a bundle got it from a served offer, one session per offer. *)
+query t: bitstring; inj-event(NewGotBundle(t)) ==> inj-event(OfferServed(t)).
+(* (e) A new device that unwrapped a data key got the library's. *)
+query k: key; event(NewGotDK(k)) ==> k = DK.
+(* (d) Offline guessing. Expected: an attack on `code` (the relay-visible
+   pairing room, or an observed INIT's mac1, verifies a guess; the defence is
+   the cost, H3: 2^60 × 200000 PBKDF2 within the 10-minute life of the offer).
+   Without the code the password is not guessable. *)
+weaksecret code.
+weaksecret password.
+
+process pairing(code, password, DK)

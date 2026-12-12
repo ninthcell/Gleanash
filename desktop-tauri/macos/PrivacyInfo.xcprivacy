@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    Collected data: none. Tracking: none. Required reason APIs: the four categories below,
+    each with only the reason that is true for Gleanash.
+    Checked against the imported symbols of the universal executable by `nm -u`.
+  -->
+  <key>NSPrivacyTracking</key><false/>
+  <key>NSPrivacyTrackingDomains</key><array/>
+  <key>NSPrivacyCollectedDataTypes</key><array/>
+  <key>NSPrivacyAccessedAPITypes</key>
+  <array>
+    <!-- stat/fstat/lstat: Rust std `fs::metadata` (the library's files and the app's own container). -->
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key>
+      <array>
+        <string>C617.1</string><!-- inside the app container -->
+        <string>3B52.1</string><!-- files and folders the person gave the app (folder import, scrapbook, backup, export) -->
+      </array>
+    </dict>
+    <!-- statvfs (store/src/space.rs): the free space of a folder is shown to the person (create / import / "disk full"). -->
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key>
+      <array>
+        <string>85F4.1</string>
+      </array>
+    </dict>
+    <!-- Rust std `Instant` and the async runtime's clock: elapsed time between two events inside the app, never sent anywhere. -->
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key>
+      <array>
+        <string>35F9.1</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

@@ -1,0 +1,124 @@
+\section{Records, versions and edit numbers}\label{sec:records}
+
+\begin{keypoints}
+\begin{itemize}
+  \item A scrapbook is a set of \emph{records}: one per photo, folder, folder password, device, and one for the scrapbook itself.
+  \item Each saved change creates a sealed \emph{version} of a record, labelled with an \emph{edit number} (a \emph{dot}): the device that wrote it and that device's running count.
+  \item A device summarises everything it has seen in a \emph{version vector}: for each device, the highest count it has.
+  \item An edit number must name exactly one content, forever. Much of the design protects that rule.
+  \item A device sends its own changes, and tells others what it holds, only once that is safely on its disk.
+\end{itemize}
+\end{keypoints}
+
+\subsection{Records and versions}
+
+Everything in a scrapbook is a \term{record} \src{ARCHITECTURE §3 ``Records'', §4.1}. A
+photo or video is an \emph{item} record; there are also folder records, \emph{vault}
+records (one per folder password that was ever set), device records, member records, and
+one record for the scrapbook as a whole (its name and its password bundle). The app gives photos,
+folders and folder passwords ids of 14 lowercase letters and digits; a device record is named after
+its device id, which may also contain underscores (at most 64 characters).
+
+A record's content is stored as a sealed \term{version}: the record's fields, encrypted
+with a key that only the scrapbook's devices have. A version never changes; if you rename a
+photo, the device writes a new version that \emph{replaces} the old one. Deleting a record
+removes its versions and leaves a small marker, a \term{tomb}, recording the deletion
+\src{ARCHITECTURE §4.1}.
+
+Usually a record has one current version. If two devices change the same record while
+they cannot see each other, the record ends up with two versions side by side, called
+\term{siblings}. Siblings are not a conflict that you must resolve: every device merges
+them in the same way when it shows the record (\cref{sec:merge}), and the next edit of
+that record replaces all siblings with one new version \src{ARCHITECTURE §1 rule 3, §5}.
+
+\subsection{Edit numbers (dots) and version vectors}
+
+Every device counts its own writes: 1, 2, 3, \dots{} without gaps. A write is labelled by
+the pair (device, count), called a \term{dot} \src{ARCHITECTURE §4.1}. The dot of a version
+says who wrote it and when, in that device's own order. The same dot means the same bytes
+on every device.
+
+A device summarises what it has with a \term{version vector}: a short list ``from device A
+I have everything up to 7, from device B up to 3, \dots''. Reading the vector, another device
+knows exactly what you are missing, without comparing the whole scrapbook
+(\cref{fig:dots}). Version vectors are a classic tool of distributed systems
+\cite{parker1983,preguica2012dvv}; in Gleanash each device keeps one vector for its whole copy of the scrapbook.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1.15cm,y=1cm]
+  % timelines
+  \node[dev,anchor=east] (A) at (-0.3,1.6) {Laptop A};
+  \node[dev,anchor=east] (B) at (-0.3,0) {Phone B};
+  \draw[thick,grey,-{Latex}] (0,1.6) -- (11,1.6);
+  \draw[thick,grey,-{Latex}] (0,0) -- (11,0);
+  \node[dotn] (a1) at (1,1.6) {A1};
+  \node[dotn] (a2) at (3,1.6) {A2};
+  \node[dotn] (b1) at (2.2,0) {B1};
+  \node[lbl,above=2pt of a1] {rename\\ photo $p$};
+  \node[lbl,above=2pt of a2] {tag\\ photo $q$};
+  \node[lbl,below=2pt of b1] {star\\ photo $p$};
+  \node[lbl,fill=soft,rounded corners=2pt] at (4.6,2.45) {vector\\ \{A:2\}};
+  \node[lbl,fill=soft,rounded corners=2pt] at (4.6,-0.85) {vector\\ \{B:1\}};
+  % sync
+  \draw[msg] (5.6,1.6) -- node[lbl,left,pos=0.5]{A1, A2} (6.4,0);
+  \draw[msg] (5.6,0) -- node[lbl,right,pos=0.5]{B1} (6.4,1.6);
+  \node[lbl] at (6,0.8) {\phantom{x}};
+  \node[lbl,fill=okbg,rounded corners=2pt] at (8.3,2.45) {vector \{A:2, B:1\}};
+  \node[lbl,fill=okbg,rounded corners=2pt] at (8.3,-0.85) {vector \{A:2, B:1\}};
+  \node[lbl,text width=3.6cm] at (8.9,0.8) {Equal vectors: both hold the same versions.};
+\end{tikzpicture}
+\caption{Dots and version vectors. Each device numbers its own writes. After exchanging
+what the other lacks, both devices have the same vector, and therefore the same versions
+of every record (proved: \texttt{converge}). Photo $p$ now has two siblings, A's rename and
+B's star, which are merged when shown (\cref{sec:merge}).}
+\label{fig:dots}
+\end{figure}
+
+\subsection{One dot, one content: device ids}
+
+The whole system relies on one rule: \textbf{a dot names one content forever}
+\src{AGENTS.md invariant 1; ARCHITECTURE §4.7}. If two different versions ever carried
+the same dot, devices would believe they have the same thing when they do not, and one of
+the two edits would silently disappear. That cannot be repaired after the fact.
+
+The dangerous cases are copies and rollbacks of a device's storage: a scrapbook folder
+copied to another computer, an old backup restored, a computer that lost power before
+its last writes reached the disk. A copy that continued counting under the same device id
+would issue dots that the original also issues, with different contents. So the device id
+is not permanent. The desktop app keeps a small \term{device marker} outside the scrapbook
+folder, and keeps the device id at open \emph{only} if the marker says the previous session
+ended with a clean close under that same id. After a crash, a power cut, a copy or a
+restore, the scrapbook continues under a new device id
+\src{ARCHITECTURE §4.7; VERIFY\_FINDINGS A9}. The cost is small: one more entry (about 30
+bytes) in each version vector per unclean stop. The proofs found that the earlier, weaker
+rule could reuse a dot (\cref{sec:checked-bugs}); the current rule is proved to keep dots
+unique (promise~21).
+
+In the browser, storage cannot be copied like a folder, so no marker is kept. When the
+browser's storage is wiped, the device simply becomes a new device. Device ids also rotate
+if another device shows that it has seen more of this device's dots than this device
+remembers, and when the relay reports the same id connected twice \src{ARCHITECTURE §4.7}.
+
+\subsection{Nothing leaves before it is on disk}\label{sec:gate}
+
+A change that another device has seen must never be lost by a power cut on the device
+that made it: otherwise that device would reuse the dot for something else. Gleanash
+enforces this with a \term{durability gate} \src{ARCHITECTURE §4.6; AGENTS.md invariant 2}:
+a device sends its own changes only once they are safely written to its own disk, and the version
+vector it announces or acknowledges counts only what is on that disk. A change received from another
+device may be passed on before it is on this device's disk: the device that made it had it on its own
+disk before sending it, so a power cut here makes nobody reuse its dot.
+
+\begin{itemize}
+  \item The \textbf{desktop} writes each change to a journal at once and forces the journal
+        to disk (\emph{fsync}) every 0.4 seconds, or immediately when another device is waiting
+        \src{ARCHITECTURE §6.1; store/src/lib.rs}. Until then, the change is visible on this
+        computer but not sent anywhere.
+  \item The \textbf{browser} writes each change in one IndexedDB transaction with strict
+        durability before anything of the same step goes out \src{ARCHITECTURE §6.2}.
+\end{itemize}
+
+So a power cut can only lose changes that no other device has seen (on the desktop, at
+most the last 0.4 seconds of local changes). The journal is designed so that a cut at any
+byte leaves a clean prefix of whole changes (promise~18).

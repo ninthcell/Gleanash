@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# The verification sweep (tools/sweep.mjs): tools/sweep fast|full [options]
+exec node "$(dirname "$0")/sweep.mjs" "$@"

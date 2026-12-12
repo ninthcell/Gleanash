@@ -1,0 +1,114 @@
+\section{The big picture: local first}\label{sec:local}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Every device holds a full copy of the scrapbook's records. Changes are saved on the device at once; nothing waits for the network.
+  \item Devices exchange changes directly when they are online at the same time: over a direct connection when one can be opened, otherwise through the relay.
+  \item The relay forwards sealed messages. It cannot read them and stores nothing.
+  \item The desktop app is always an \emph{archive} device (it keeps every original); the web app, on phones and in browsers, is always a \emph{cache} device (it keeps what it needs).
+\end{itemize}
+\end{keypoints}
+
+The design has three goals \src{ARCHITECTURE, preamble}:
+\begin{enumerate}
+  \item \textbf{Nobody but your own devices sees your pictures.} Everything is encrypted on
+        the device before it is written to disk or sent.
+  \item \textbf{Every device holds all of the scrapbook's records and works on its own}, offline
+        included. Photo files are kept in full on \emph{archive} devices and as needed on
+        \emph{cache} devices (\cref{sec:roles}). No device or server decides the order of writes.
+  \item \textbf{Devices that are online at the same time converge}: they receive only what
+        changed, and they can check that their copies are identical.
+\end{enumerate}
+
+This style is often called \term{local-first} software \cite{kleppmann2019local}: the copy
+on your device is the real one, not a cache of a copy somewhere else.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[node distance=1.2cm]
+  \node[dev,minimum width=4.2cm,minimum height=2.1cm] (pc) {\textbf{Desktop app} (Windows)\\[2pt]
+     \footnotesize all records, every original\\\footnotesize role: \emph{archive}};
+  \node[dev,minimum width=4.2cm,minimum height=2.1cm,right=5.2cm of pc] (ph) {\textbf{Web app} (phone, browser)\\[2pt]
+     \footnotesize all records, files it needs\\\footnotesize role: \emph{cache}};
+  \node[box,fill=white,minimum width=3.6cm,minimum height=1.5cm] (relay) at ($(pc)!0.5!(ph)+(0,2.6)$)
+     {\textbf{Relay}\\ forwards sealed frames\\ stores and reads nothing};
+  \draw[msg,<->] (pc.north) |- node[lbl,pos=0.75,above]{sealed tunnel} (relay.west);
+  \draw[msg,<->] (ph.north) |- node[lbl,pos=0.75,above]{sealed tunnel} (relay.east);
+  \draw[msg,<->,dashed,ink] (pc.east) -- node[lbl,above]{direct connection (WebRTC)} node[lbl,below]{when the network allows it} (ph.west);
+  \node[box,draw=none,below=0.35cm of pc,text width=4.4cm] {\footnotesize keys stay on the device};
+  \node[box,draw=none,below=0.35cm of ph,text width=4.4cm] {\footnotesize keys stay on the device};
+\end{tikzpicture}
+\caption{Two devices of one scrapbook. Each keeps a full copy of the records. They talk
+over a direct connection when one can be opened, and otherwise through the relay, which
+sees only sealed frames. \src{ARCHITECTURE §1}}
+\label{fig:overview}
+\end{figure}
+
+\subsection{The relay}
+
+The relay is a small program on Cloudflare's network \src{ARCHITECTURE §7.1; relay/}. The
+devices of one scrapbook meet in a \term{room} whose name is derived from the scrapbook key,
+so the relay learns a random-looking room id but not which scrapbook it is. Inside the room,
+devices authenticate each other end to end (\cref{sec:crypto}) and then either open a
+\term{direct connection} (a WebRTC data channel, which also works across many home
+routers) or keep using the relay as a \term{tunnel}. The relay announces who is present
+and forwards frames. It does not store them and does not log them. A room admits at most 16
+devices at once, and the relay limits the traffic of a room per day; the app says when a room is
+full or its daily limit is reached. The limits are listed in \cref{app:numbers}
+\src{ARCHITECTURE §7.1}.
+
+Which relay a scrapbook uses is part of the scrapbook's own synchronised settings. A scrapbook can
+therefore move to another relay, including one you run yourself, and every device follows; a
+desktop keeps listening on the old relay for up to 90 days, so devices that were off can still
+find the way \src{ARCHITECTURE §7.1}.
+
+What the relay and the network can still see is metadata: the room id, pseudonymous peer
+ids, IP addresses, connection times, and the sizes and timing of frames
+\src{ARCHITECTURE §3, ``What stays readable without the key''}.
+
+\subsection{Two kinds of devices}\label{sec:roles}
+
+Every device keeps all of the scrapbook's \emph{records}: names, tags, folders, ratings,
+notes, and for each photo a small sealed description of its file. The \emph{files}
+themselves (originals and previews) are bigger, so devices have a \term{role}
+\src{ARCHITECTURE §8.4–8.5}:
+
+\begin{itemize}
+  \item An \textbf{archive} device keeps every original and every preview. The desktop app,
+        Gleanash, is always an archive.
+  \item A \textbf{cache} device keeps the previews it shows, the originals you open, and the
+        originals added on it until an archive has confirmed it holds them. The web app,
+        Gleanash Go, is always a cache.
+\end{itemize}
+
+The platform fixes the role; no screen picks or changes it. A scrapbook is created in the
+desktop app; the web app connects to an existing one \src{ARCHITECTURE §8.5}.
+
+On a shared or public computer, the web app can connect in a temporary mode that keeps the keys,
+the records and the files in memory only. Closing or reloading the tab ends it, and the other
+devices list it as a temporary device that can be disconnected.
+
+\begin{notebox}[What a cache device can do offline]
+\begin{itemize}
+  \item Browse, search and edit every item: all records are on the device.
+  \item Show the previews and the originals it holds; it keeps recent previews and opened
+        originals up to a size limit, dropping the least recently used first, and keeps the
+        originals added on it until an archive confirms them.
+  \item For an original it does not hold, say which devices have it; the original arrives when
+        one of them is online.
+\end{itemize}
+\end{notebox}
+\src{ARCHITECTURE §6.2, §8.4}
+
+\Cref{sec:files} explains how files move between them and when a cache may free space.
+
+\begin{limitbox}[A consequence of having no server]
+Two devices exchange changes only while both are running and online at the same time. A
+photo added on a phone that is closed before any other device came online exists only on
+that phone until they meet. The app shows such photos as ``only on this device''
+and never deletes them to save space \src{ARCHITECTURE §12}. The mark goes away when the phone
+learns that an archive device holds the photo, from the archive itself or from another device
+that heard it from the archive (\cref{sec:onlyhere}); either way some device that met the archive
+must be running at the same time as the phone. This is why the desktop app
+stays in the notification area by default and can start with Windows.
+\end{limitbox}

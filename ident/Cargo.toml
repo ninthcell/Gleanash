@@ -1,0 +1,17 @@
+[package]
+name = "gleanash-ident"
+version = "0.1.0"
+edition = "2021"
+description = "Gleanash device identities and key-epoch cryptography (format v4): ML-DSA-87 signing keys and ML-KEM-1024 recipient keys, certificates and rekey signatures, HPKE key wraps, forward links and the password-wrapped key ring. Native only; the browser does the same with core.wasm (web/js/0-crypto.js), pinned by tests/vectors.json."
+
+[dependencies]
+gleanash-core = { path = "../core" }
+gleanash-pqc = { path = "../pqc" }
+# The RustCrypto generation already in the tree (net/, src/crypto.rs).
+aes-gcm = "0.10"
+hkdf = "0.12"
+sha2 = "0.10"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+getrandom = "0.3"
+zeroize = "1"
+serde_json = "1"

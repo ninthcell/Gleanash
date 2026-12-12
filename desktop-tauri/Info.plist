@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!--
+    The Mac build's extra Info.plist keys, merged into the generated Info.plist: by the Tauri
+    bundler (it merges an `Info.plist` next to tauri.conf.json) and by packaging/build-mac.sh (PlistBuddy merge).
+    Name, identifier, version, executable, icon and LSMinimumSystemVersion come from tauri.macos.conf.json / the
+    script, not from here.
+  -->
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <!-- With the four <lang>.lproj/InfoPlist.strings (the folders are bundle resources: tauri.macos.conf.json). -->
+  <key>CFBundleLocalizations</key>
+  <array><string>en</string><string>ko</string><string>ja</string><string>zh-Hans</string></array>
+  <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 Ninthcell Studio. All rights reserved.</string>
+  <key>NSHighResolutionCapable</key><true/>
+  <!-- Shown by the local network permission prompt; the fallback text, each language's is in <lang>.lproj/InfoPlist.strings. -->
+  <key>NSLocalNetworkUsageDescription</key><string>Connects directly to your other devices on the same network to sync faster.</string>
+
+  <!--
+    Export compliance: the app uses standard, non-proprietary algorithms but its
+    encryption is not exempt, so App Store Connect asks the export compliance questions; answer "standard algorithms,
+    not proprietary" and add the French declaration when distributing in France.
+    MAC_USES_NON_EXEMPT_ENCRYPTION in packaging/build-mac.sh still overrides it.
+  -->
+  <key>ITSAppUsesNonExemptEncryption</key><true/>
+</dict>
+</plist>

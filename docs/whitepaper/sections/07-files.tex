@@ -1,0 +1,213 @@
+\section{The original files}\label{sec:files}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Records go to every device. Originals go to every \emph{archive} device and, on a cache device, only where needed.
+  \item Every received file is checked with the photo's key before anything relies on it. A damaged copy is not kept.
+  \item A cache device deletes its copy of an original only after an archive confirmed it holds an intact copy under the same file key, and only while that archive was seen recently (within 7 days) or two archives confirmed it.
+  \item Files of deleted photos are kept for 30 days on each device.
+  \item Through the relay, only files up to 10~MiB travel; bigger originals wait for a direct connection.
+\end{itemize}
+\end{keypoints}
+
+Records are small; photo and video files are not. A phone or a browser often cannot hold every
+original of a scrapbook: a browser limits how much a site may store, a web app synchronises only
+while it is open, and large originals do not travel through the relay (\cref{sec:tunnel}). That
+is why only \emph{archive} devices are asked to keep every file, and \emph{cache} devices keep
+what they need (\cref{sec:roles}) \src{ARCHITECTURE §8.4–8.5}.
+
+\subsection{How files are stored}
+
+Each photo record holds a random 32-byte \term{file key}. The original and its preview are
+stored and sent as \term{segmented sealed files}: a short header, then 64~KiB pieces
+(\emph{segments}) each encrypted and authenticated with AES-256-GCM. The construction is
+STREAM \cite{hoang2015stream,hoang2015streamfull}; \cref{app:notation} gives it in full
+\src{FILE\_FORMAT §2–§4}.
+\begin{itemize}
+  \item \textbf{One key per file.} Each file gets its own key, derived with HKDF-SHA384 from the
+        file key, a random salt stored in the file's header, and a label naming the photo and
+        whether the file is the original or the preview. So the original and the preview never
+        share a key, although they come from the same file key, and a segment cannot be moved
+        from one file to another.
+  \item \textbf{Position and end in the nonce.} Each segment's nonce is a random prefix from the
+        header, the segment's number, and a flag that is set only on the last segment. Within a
+        file no nonce repeats, and a segment that is moved, repeated, cut off or added after the
+        end no longer opens.
+  \item \textbf{What a partial read checks.} A viewer decrypts only the segments it needs, so a
+        long video plays without decrypting the whole file. A partial read authenticates only
+        those segments; it cannot tell that a file was cut short or extended. That is caught by the
+        \emph{whole-file check} (every segment, in order, with the end flag only on the last),
+        which every received file passes before it is kept or reported as verified
+        (\cref{sec:filecheck}). A video can start playing while it is still arriving: the player
+        gets only segments that have already been authenticated. Fetching later parts of a video
+        ahead of the rest, for example to seek, is done only over a direct connection, so the
+        relay does not see where in a video you are \src{PROTOCOL §12.5}.
+\end{itemize}
+In the Lean model of sealed files, a file opens exactly when it is the honest sealing of its
+content, and a truncated, extended or rearranged file does not open, assuming each segment is
+sealed by a sound authenticated cipher \src{verify/SyncModel/Segments.lean}
+(\lean{Segments.open_sound}, \lean{Segments.truncated_fails}, \lean{Segments.extended_fails},
+\lean{Segments.foreign_fails}). A device always writes a file \emph{before} the record that
+refers to it \src{ARCHITECTURE §6.1}.
+
+\subsection{Who fetches what}
+
+An archive fetches every original and every preview it lacks. A cache device fetches
+previews for what is on screen and originals when you open them \src{ARCHITECTURE §8.4}.
+A phone tells each archive which originals exist only on the phone (\term{offer}); the archive
+fetches those first. This is how a phone's new pictures reach the desktop
+(\cref{fig:files}). Downloads resume where they stopped, also after a power cut, and only
+from bytes that were saved and verified \src{ARCHITECTURE §6.1}.
+
+\label{sec:fetchorder}An archive that is still filling in a large backlog serves new arrivals
+first. Files that appeared since its last scan (the scan runs about once a second) and originals a phone
+has offered move to the front of its queue, as long as one scan finds at most 64 new files; a larger
+find, such as a first synchronisation or a big import, is a backlog itself and queues behind. Older
+back-fill keeps its place behind new arrivals and is not dropped. Within the back-fill, a desktop archive asks first
+for the originals of items it can read, and only then for those in locked folders it has not
+opened, so what you can see fills in first \src{sync/src/machine.rs}. These change only the order of requests, not
+which copies are kept or when a cache may free one \src{verify/notes/blobs.md, queue order}.
+In one measurement, an archive with a back-fill backlog of 3,000 items received a new item
+through the relay tunnel; the devices and a local relay ran on one development machine with no
+competing load, twelve trials. Before this ordering, the new item's preview and original took
+from 1.0 to about 40 seconds to arrive, depending on where the queue stood; with it, every trial took between 0.99 and 1.08 seconds. Over a
+direct connection the times went from 0.94–2.85 to 0.73–1.03 seconds. The remaining second is a
+deliberate short wait that batches changes before they are fetched.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.86cm,y=-0.82cm]
+  \node[dev] (P) at (0,0) {Phone (cache)};
+  \node[dev] (D) at (9,0) {Desktop (archive)};
+  \draw[thick,grey] (0,0.6) -- (0,9.4);
+  \draw[thick,grey] (9,0.6) -- (9,9.4);
+  \node[lbl,anchor=east,text width=3.0cm,align=right] at (-0.3,1.2) {adds a photo: file, then record; ``only on this device''};
+  \draw[msg] (0,2.0) -- node[lbl,above,sloped]{record (in a delta)} (9,2.4);
+  \draw[msg] (0,3.0) -- node[lbl,above,sloped]{offer: these originals are only here} (9,3.4);
+  \draw[msg] (9,4.0) -- node[lbl,above,sloped]{want original} (0,4.4);
+  \draw[msg] (0,5.0) -- node[lbl,above,sloped]{file pieces (direct, or tunnel if $\le$ 10 MiB)} (9,5.6);
+  \node[lbl,anchor=west,text width=3.2cm] at (9.3,6.3) {saves to disk, opens every piece with the photo's file key};
+  \draw[msg] (9,7.1) -- node[lbl,above,sloped]{have: verified, for file key $k$} (0,7.6);
+  \node[lbl,anchor=east,text width=3.2cm,align=right] at (-0.3,8.6) {may free the space later: archive confirmed key $k$ and was seen within 7 days};
+\end{tikzpicture}
+\caption{A photo added on a phone reaches the desktop. The phone frees its copy only after
+the archive has confirmed an intact copy under the record's file key, and only while that
+archive has been seen recently. \src{ARCHITECTURE §8.4}}
+\label{fig:files}
+\end{figure}
+
+\subsection{Every file is checked}\label{sec:filecheck}
+
+When all bytes of a file have arrived, the device saves them and opens the file with the
+photo's current file key, piece by piece, before putting it in place
+\src{ARCHITECTURE §3 ``Files'', §8.4}. A file that does not open (damaged on the way, at the
+sender, or because two devices filled the same address-only item at once) is not kept, and
+is fetched again, from another holder first. A device that cannot check (the photo is in a
+locked folder it has not opened, or the record has not arrived yet) stores the file as
+``stored, unverified'' and checks it again later. Only a copy that was actually opened is
+acknowledged as \emph{verified}.
+
+\subsection{When a cache may free space}\label{sec:evict}
+
+The rule that protects originals is stated once, in the sync engine, and used by both
+apps \src{AGENTS.md invariant 6; ARCHITECTURE §8.4}:
+
+\begin{notebox}[The eviction rule]
+A cache device may delete its copy of an original only if an archive device acknowledged
+its own copy as \emph{verified}, for the same file key that the photo's record names now,
+\textbf{and} that archive was seen recently: a connection with it now or within the last
+7 days by this device's own clock, or a second archive (a different member) acknowledged
+it for the same key. An archive never deletes an original to make space.
+\end{notebox}
+
+Acknowledgements are withdrawn when the device that gave them stops being an archive or
+is disconnected from the scrapbook \src{VERIFY\_FINDINGS A6, A12}. The key-matching part of the
+rule is proved (promise~23). The 7-day part exists because a cache cannot tell a dead archive
+from one that is switched off; it was added after simulations of a lost archive
+computer, and it is covered by tests rather than by the Lean model
+\src{OBLIGATIONS N2}.
+
+\paragraph{What the rule does not cover.} A verified acknowledgement says that the archive's
+copy was intact when the archive checked it. It says nothing about that disk afterwards. Once a
+cache has freed its copy, a scrapbook with a single archive keeps the original in one place: on
+that archive's disk, and in whatever backups of it the person made. If the disk fails after the
+confirmation, even minutes after it, the original survives only in such a backup, or, for a
+photo added from a phone, in the phone's own photo app if it is still there. The cache does not
+keep a second copy to cover this: it would have to hold every original it ever added, gigabytes a
+year on a phone, and filling the browser's share of the disk makes the next risk worse. Instead the app says on its devices page, on every device,
+when a scrapbook has only one archive, and, while that computer has no successful backup from the
+past week, reminds the person to set one up there \src{5g-safety.js}. Keeping copies beyond the
+archives is the person's backup; synchronisation does not make them (\cref{sec:notexpect}).
+
+\paragraph{Before an archive has it.} An original added in the web app is, until an archive has
+confirmed it, only in that browser's storage. A browser may delete a site's stored data when the
+disk runs short unless the site's storage is marked persistent, and a person can clear it at any
+time. The app asks for persistent storage, shows whether it got it where the browser reports
+this reliably (Safari's answer cannot be relied on), and warns with growing emphasis while
+originals stay only on that device; it cannot prevent the deletion. If the deletion happens, adding
+the same file again fills in the missing original.
+
+\subsection{``Only on this device''}\label{sec:onlyhere}
+
+Each device counts what would be lost if it were lost now: its own writes (additions,
+edits, deletions, folders, names) that no archive has shown it holds, its originals that
+no archive has confirmed, and, after a disconnection, its own edits still waiting to be
+re-applied \src{ARCHITECTURE §8.5; VERIFY\_FINDINGS A13, G6}. When the count is zero, losing
+this device loses nothing (promise~24, with its conditions). The web app's logout warning
+names all of these.
+
+\paragraph{Passed on by other devices.} An archive acknowledges a file to the devices
+connected when it receives it, and later only to a device that offers it the same file. A phone that was off at that moment would otherwise keep showing
+``only on this device'' until it meets the archive itself, even when another device saw the
+acknowledgement. So when two devices that are not archives meet, each asks the other which
+archives acknowledged its own unconfirmed originals, and how far the archives' records reach.
+The other answers with what archives told it directly and with what it was told in the same way,
+so the news travels on through any chain of devices that meet \src{PROTOCOL §12.1}. A device keeps only answers about devices that its own records show as archive
+devices and current members, in the current key epoch, and only for the photos it asked about.
+
+What is passed on changes only what the device \emph{shows}. It never counts towards the
+eviction rule of \cref{sec:evict}: the phone keeps its copy, and keeps offering it, until an
+archive acknowledges it directly. The Lean model proves that, as long as devices pass on only
+what they were told, an empty ``only on this device'' still means that an archive holds
+everything (promise~24), and that the eviction rule holds even if a device lies about
+what an archive told it (\lean{f1_evict_safe_heard}). Such a lie can only make the mark disappear
+early; the copy stays (\lean{cex_lying_relay}). The model does not cover a member that lies about its
+own copy, a false ``verified'' confirmation of its own: that can make a cache free its copy
+(\cref{sec:notexpect}).
+
+\subsection{Thirty days for files of deleted photos}\label{sec:grace}
+
+When a photo is deleted, its files are not removed at once. A device deletes them only
+after the photo has been dead \emph{on that device} for 30 days without interruption, judged at the
+periodic clean-up (every 10 minutes on the desktop), after first saving all pending changes. The
+moment the photo comes back on the device, its count is cleared, and it starts afresh at the next
+deletion \src{ARCHITECTURE §6.1; VERIFY\_FINDINGS A10, A14}. So an edit that revives the photo
+finds its files on a device if the edit \emph{arrives there} within 30 days of the photo's death
+there (promise~27). What counts is when the edit arrives, not when it was made: a computer that
+stayed switched off for more than 30 days after the deletion may clear the files at a clean-up
+soon after it starts, before it has received an edit made meanwhile on another device.
+
+\subsection{The relay tunnel and its size limit}\label{sec:tunnel}
+
+Big transfers should use direct connections, not the relay. The rule, enforced by both the
+sender and the receiver \src{ARCHITECTURE §8.4; core/src/wire.rs \texttt{RELAY\_BLOB\_CAP}}:
+
+\begin{center}
+\small
+\begin{tabularx}{0.95\linewidth}{@{}X>{\centering\arraybackslash}p{2.2cm}>{\centering\arraybackslash}p{3.5cm}@{}}
+\toprule
+\textbf{File} & \textbf{Direct} & \textbf{Relay tunnel} \\
+\midrule
+preview & yes & yes, if its sealed size is $\le$ 10~MiB \\
+original you opened, sealed size $\le$ 10~MiB & yes & yes \\
+original only on a cache device, $\le$ 10~MiB & yes & yes \\
+any original of 10~MiB or more, or sealed size over 10~MiB & yes & \textbf{no}: waits for a direct connection \\
+other originals (archive-to-archive back-fill) & yes & no: waits for a direct connection \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The relay enforces the same limit independently: it drops any file frame whose position
+and length go past 10~MiB and closes that connection, without learning which photo it was
+\src{ARCHITECTURE §8.4}. There is no override, also not for a file you open; the viewer then
+says it is waiting for a direct connection.

@@ -1,0 +1,223 @@
+\section{What you can expect}\label{sec:expect}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Below are 40 promises about Gleanash's behaviour. Each is \emph{proved} in Lean~4 on a mathematical model of the program, for any number of devices, any order of messages, any interruptions and power cuts the model allows (13a is proved for two devices).
+  \item Each promise is stated with its conditions. Without its condition, a promise may be false, and for several of them a concrete counterexample is known.
+  \item That the real code behaves like the model is checked by tests, not proved (\cref{sec:checked}).
+\end{itemize}
+\end{keypoints}
+
+The names of the Lean theorems behind each promise are in \cref{app:evidence}.
+
+Promises about \emph{items} are about records, which every device holds in full. Promises
+23–27 are about photo files, which a device holds in full or in part depending on its role
+(\cref{sec:roles}).
+
+\subsection{Assumptions under every promise}\label{sec:assumptions}
+
+\src{PROVEN\_PROPERTIES, opening section; OBLIGATIONS §0}
+\begin{itemize}
+  \item \textbf{Cryptography is not broken.} AES-GCM and the signatures are treated as
+        perfect symbols; the proofs say nothing about the strength of the actual algorithms.
+  \item \textbf{Device clocks are roughly right.} An edit from a device whose clock runs far
+        ahead counts as later even if it is older (promise~7). For promise~35, the clocks of
+        remaining devices are within 10 minutes of each other.
+  \item \textbf{Disks keep what was written.} Data that was forced to disk survives a power
+        cut; damage is detected separately and reported.
+  \item \textbf{Members are honest until they are disconnected}, except where a promise says
+        otherwise (34–39 consider a disconnected device that keeps writing and forging).
+\end{itemize}
+The secrecy of connections and pairing is proved with a different tool, ProVerif, and is
+described in \cref{sec:proverif} rather than here.
+
+\subsection{What you did not delete does not disappear}
+
+\begin{promises}
+\item[1.] \textbf{An item nobody deleted does not disappear.} If no device deleted an item,
+  every device that once received it still has it, whatever the number of devices, the order
+  of synchronisation, devices switched off for a long time, or broken and resumed connections.
+  \pnote{``deleting'' includes a user's permanent deletion, emptying the trash, tidying duplicates, and logging out.}
+  \except{after a device is disconnected, exactly one kind of item can disappear: one created by the disconnected device that the device issuing the disconnection had not received. The complete list of such cases is proved. A remaining device carries such an item into the new epoch only if it had received it at least 10 minutes before the disconnection, by its own clock, and still holds that version unchanged when it follows. An edit made there in between, even a single star, replaces the version: the item is then not carried, and the edit waits for a record that never arrives. A device that follows long after the disconnection may carry less, because its notes of what it held when grow coarser with age (\cref{sec:members}). The carrying is proved in the Lean model for what a device held before the disconnection, where every device reads one shared clock (\lean{Cex.delivered_carried}); the 10-minute margin for real clocks is the condition of promise~35.}
+  \src{VERIFY\_FINDINGS G16; Epochs.Cex.delivered\_lost, Epochs.Cex.delivered\_carried, Epochs.r2\_exclusion}
+\item[2.] \textbf{Deleted things do not come back by themselves.} What was deleted or overwritten
+  does not return when an old device reconnects.
+\item[3.] \textbf{An item edited while another device deletes it survives.} If one device deletes
+  an item while another, not yet aware of the deletion, edits it, the item stays. The edit wins over the deletion.
+\item[4.] \textbf{Adding a device deletes nothing.} When an empty device joins, both devices end
+  with exactly the existing device's content. When two devices of the same scrapbook that both hold
+  content exchange for the first time, the only things that go are those the other side had
+  already edited or deleted.
+\item[5.] \textbf{Synchronisation invents nothing.} Every item shown was really added by someone
+  on some device. Synchronisation creates no new item and no new content.
+\item[6.] \textbf{The same file does not show twice, and merging loses no item.} If two devices add
+  the same file separately, it is shown as one entry, and none of the merged records is lost: they
+  all stay inside the entry.
+  \cond{both copies have their content hash (new additions get it at once; older ones are hashed by a device that holds the original), and both copies are in the same lock scope (promise~32).}
+\end{promises}
+
+\subsection{Your edits are not overwritten carelessly}
+
+\begin{promises}
+\item[7.] \textbf{A value you wrote disappears only if the same field has a later edit.} A value you
+  set in a field such as name, rating, note or address changes only when someone edits the
+  \emph{same field} later. Edits of other fields, concurrent or not, do not hide it. This is also
+  proved for the storage and display layers combined in one model.
+  \cond{device clocks are roughly right: ``later'' is the order of stamps from the devices' clocks. A device whose clock runs far ahead can win with an edit that was actually earlier; Lean contains this counterexample (\lean{cx_clock_ahead}).}
+\item[8.] \textbf{Your edit beats everything you were looking at.} An edit made on top of the values
+  shown on screen does not lose to any older value that made up that screen.
+\item[9.] \textbf{Old data from another device does not overwrite your edit.} An old version that
+  arrives late does not change the value shown.
+\item[10.] \textbf{Tags and folder membership follow the same rule.} A tag added (or a folder joined)
+  disappears only if there is a later removal, and a removed one comes back only with a later
+  addition. ``Later'' means the larger stamp, as for fields, also when an addition and a removal
+  were made concurrently, without either device seeing the other's edit.
+\item[11.] \textbf{Edits to a merged entry show as made.} Editing an entry that merges several records
+  of the same file shows the edit even on a device that holds only some of those records.
+\end{promises}
+
+\subsection{Devices reach the same screen}
+
+\begin{promises}
+\item[12.] \textbf{Devices that received the same things show the same screen}, whatever the order in
+  which they received or merged them. Merging the same thing again changes nothing.
+\item[13.] \textbf{When synchronisation has stopped, all connected devices are equal.} When no
+  connection has anything left to do, any two connected devices have the same state, however
+  many devices there are and however messages were interleaved before. Synchronisation never
+  gets stuck in a wrong state. If the connections link all devices, all devices are equal.
+\item[13a.] \textbf{Synchronisation finishes.} When two devices are connected and editing stops, they
+  reach the same state in a finite number of steps, without messages going back and forth forever.
+  \cond{the two devices stay connected, and every step that either of them can take is eventually taken (no step waits for ever while others run).}
+  \pscope{the proof covers two connected devices (other devices not exchanging with these two at the same time). That it also finishes when three or more devices exchange at once is checked by tests, not proved: real sync engines of 3–4 devices are run at random and must stop and agree every time.}
+\item[14.] \textbf{Devices that never met directly also converge.} If A meets only B and B meets only C, all
+  three become equal. One device acting as a hub is enough.
+\item[15.] \textbf{A device that was off for a long time converges when it comes back}, through a full
+  comparison, even if the others have cleaned up old deletion markers meanwhile. Every device's
+  edits remain and nothing that was overwritten returns.
+\item[16.] \textbf{The ``copies differ'' warning appears only for a real problem.} Between correctly
+  working devices it never appears, and no needless repair happens. If it appears, the copies
+  really have diverged.
+\end{promises}
+
+\subsection{Power cuts}
+
+\begin{promises}
+\item[17.] \textbf{An edit announced to another device survives a power cut.} Once a device has told
+  another that it has an edit, it still has that edit after a power cut, because it does not
+  announce anything before it is safely on disk.
+\item[18.] \textbf{Saving is never left half done.} Wherever the journal is cut, reopening restores
+  every whole unit up to the cut. A batch of changes received from another device is either
+  fully applied or not at all.
+\item[19.] \textbf{If an item is there, its file is on disk.} If an item added on this device is still
+  shown, its original file is intact on disk, also after a power cut.
+\item[20.] \textbf{Resumed downloads never build on corrupted data.} When a large download is resumed,
+  the part already received is byte-for-byte what the sender sent.
+\item[21.] \textbf{Copying the folder or restoring a backup does not tangle the records.} However power
+  cuts, forced exits, copies of the scrapbook folder, restored backups and opening on another
+  computer are combined, two different edits never spread to other devices under the same edit
+  number. (If they did, synchronisation would lose one of them.)
+  \cond{the app's own data on the device is not restored together with the scrapbook. A whole-disk image, a virtual machine snapshot or a browser profile from a backup restores both, and then one edit number can get two contents (\cref{sec:notexpect}).}
+\item[22.] \textbf{Several browser tabs do not issue the same edit number.} Tabs that open the same
+  scrapbook write one at a time, each catching up with the others' writes first.
+  \cond{in browsers that support Web Locks.}
+\end{promises}
+
+\subsection{Original files}
+
+\begin{promises}
+\item[23.] \textbf{A device deletes its copy of an original only when another device holds a verified
+  copy.} When a cache device frees space by deleting an original, an archive device holds a copy
+  of it, under the file key the photo's record names, that it actually opened and checked.
+  \except{when two devices fill in the same item at once with different file keys, the proof gives less: the archive holds that copy \emph{or} the key the cache relied on has since lost to the other fill. Then the record names the other key, and a copy under that key is kept on some device (\lean{keyed_no_loss}).}
+  \nocover{losing that archive device afterwards, or damage to its disk afterwards.}
+\item[24.] \textbf{If ``only on this device'' is zero, losing this device loses nothing.} Every
+  addition, edit and deletion made on this device is held by an archive device.
+  \cond{one archive's copy contains everything the archives have shown this device, as when there is one archive or the archives have synchronised with each other. With two archives that have not yet synchronised with each other, it is proved for the versions of items (\lean{f2_records_heard}), not for deletions, folders or names.}
+  \except{not if that archive device was later rolled back to an older backup, or later disconnected,
+  or if another device passed on an archive's confirmation that the archive never gave (a lying
+  member device; the copy on this device is kept all the same).}
+\item[25.] \textbf{An archive device eventually receives each original.} If it is connected, along
+  allowed paths, to a device that has the original, it receives it in finite time. The only cases
+  where it stops without it are cases whose reason is shown on screen.
+\item[26.] \textbf{Large originals are not sent through the relay unless requested.}
+  (The implemented rule, \cref{sec:tunnel}, is stricter: no original over the size limit goes through
+  the relay at all; that stricter rule is enforced and tested, while the proof covers the statement above.)
+\item[27.] \textbf{Files of a deleted item stay for 30 days.} A device removes an original from its disk
+  only when the item has been deleted on that device, without interruption, for 30 days. If the item
+  comes back on that device within that time, restored there or revived by an edit that has arrived
+  there, the file is still there.
+  \pnote{the 30 days run on each device. An edit made elsewhere counts on a device only once it has arrived there (\cref{sec:grace}).}
+\end{promises}
+
+\subsection{Locked folders and passwords}
+
+\begin{promises}
+\item[28.] \textbf{An item in a locked folder is shown only on devices that opened every lock above
+  it.} For a locked folder inside a locked folder, both must be open. This holds even if another
+  device concurrently moves folders or changes locks.
+\item[29.] \textbf{No item becomes unopenable for good.} An item locked with a folder password can
+  always be opened by someone who knows that folder's password as it was then, however unlocking,
+  folder deletion and password changes overlap across devices.
+\item[30.] \textbf{Changing the scrapbook password does not lock you out.} Even if two devices change it
+  at the same time, the scrapbook never ends up opened by no password. Once the change has spread,
+  the latest password works on every device.
+  \except{if the app is killed at the very moment of a password change, there is a short window in which only the old password works; within that window the old password does open the scrapbook.}
+\item[31.] \textbf{The scrapbook folder and the password are enough.} On a new computer without the app's
+  settings, the scrapbook folder and its password open the scrapbook, with the same content as on the
+  original computer. This also holds for a scrapbook whose key epoch changed several times through
+  disconnections.
+\item[32.] \textbf{Copies of the same file inside and outside a locked folder are not merged.} A copy
+  in a locked folder is never merged with a copy outside it, which would leak the lock. The screen
+  of a device that has not opened the locked folder does not depend on whether a copy exists inside it.
+\item[33.] \textbf{The folder structure is always a proper tree.} Even if two devices move folders into
+  each other at the same time, no folder ends up inside itself; every folder appears exactly once,
+  and the result does not depend on the order of synchronisation. It is also proved that the
+  app's actual tree-building loop terminates and produces this result.
+\end{promises}
+
+\subsection{Disconnecting a device}
+
+\begin{promises}
+\item[34.] \textbf{A disconnected device cannot read what is written afterwards.} Even holding every old
+  key and overhearing every message, it cannot decrypt what is written after the disconnection.
+  \cond{the writing device already knows of the disconnection. The promise holds from the moment each device learns of it; what a device writes before it knows can be read by the disconnected device.}
+\item[35.] \textbf{What a disconnected device writes afterwards never enters the remaining devices},
+  even if it imitates another device's records or tries to pass them through a device that does
+  not yet know of the disconnection. Remaining devices in the same epoch never refuse each other's
+  writes.
+  \cond{the clocks of the remaining devices are within 10 minutes of each other. A device that follows
+  carries items it had received 10 minutes before the disconnection by its own clock (promise~1). It counts
+  the disconnection from the time stamped on it or from when the device first received it, whichever is
+  earlier, so a fast clock on the issuing device alone does not matter; but if that clock runs more than
+  10 minutes fast and the follower also hears of the disconnection more than 10 minutes late, something the
+  disconnected device wrote just after it could be carried too. Nor is anything carried that the
+  disconnected device re-offered, as if it were an older version, after that time.}
+  \pnote{the app issues a disconnection in two steps: it takes the cut, then moves to the new
+  epoch. This promise is also proved for that two-step issue, under the rule the app follows: the
+  issuing device takes in and writes nothing between the two steps (\cref{sec:checked-bugs}).}
+\item[36.] \textbf{Edits of remaining devices are not lost in a disconnection.} Edits that the
+  disconnection's base did not include are re-applied in the new epoch. If one is lost, it is
+  because the same field has a later edit.
+  \except{if the disconnection's base had already deleted the record that the edit changed, the edit is dropped; nothing in the new epoch can bring that record back. If the record is neither in the base nor one this device created (such as a photo of the disconnected device that was not carried, promise~1), the edit is not applied either: there is nothing to apply it to, and it waits (\lean{Follow.never_held_waits}). If the record was deleted later, in the new epoch, the edit is not dropped but waits: when another device's concurrent edit brings the record back, the edit is re-applied on top of it. That waiting is done by the code and checked by tests, not proved.}
+\item[37.] \textbf{The remaining devices reach the same conclusion, and a disconnected device cannot
+  overturn it.} Even if several devices disconnect others at once, honest devices that can reach
+  each other end on the same branch with the same state. If a disconnected device issues a new
+  rekey document with its old keys, devices that know of the disconnection do not move to it. When
+  two devices disconnect each other, rank does not decide: a device already on one side stays there,
+  and a device on neither side waits until its user chooses. A device that the winning side
+  disconnected is not brought back by an earlier admission on a losing branch.
+  \cond{devices that answered a mutual disconnection differently stay on different branches.}
+  \nocover{a device disconnected only on a losing branch, which is still a member on the winning
+  branch and can, as a member, change the outcome; and devices that do not yet know of a
+  disconnection, which cannot be protected in the meantime (\cref{sec:notexpect}).}
+  \pscope{the case of an earlier admission on a losing branch is proved in the model of the
+  previous choosing rule (rank only); under the current rule it is checked by tests.}
+\item[38.] \textbf{A device switched on late follows automatically.} A device that was off during a
+  disconnection moves to the new state when it meets one remaining device within the set period.
+  \pscope{proved in the model of the previous choosing rule (rank only).}
+  \pnote{if the disconnection was mutual (a contest), the device asks its user which side to follow before it moves (\cref{sec:rank}).}
+\item[39.] \textbf{A device not introduced cannot become a member.} Without a signed introduction
+  chained to an existing member, a device does not become a member, and a disconnected device does
+  not remain one.
+  \cond{signatures cannot be forged.}
+\end{promises}

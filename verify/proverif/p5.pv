@@ -1,0 +1,21 @@
+(* P5 (a broken ML-KEM alone is not enough): the attacker can open any
+   ML-KEM ciphertext (an implementation flaw, or the lattice assumption
+   falling) from the start, but DK (and so the PSK) never leaks. The control
+   messages and session keys stay secret: the HPKE psk-mode key schedule
+   also takes the PSK input psk_hs, which only a holder of the library's PSK
+   computes. What format v4 gave up against v3 (docs/PQC_DESIGN.md,
+   the hybrid-versus-v4 tables): a broken ML-KEM *and* a leaked DK together open recorded
+   sessions; v3's P6 needed the P-384 ECDH broken as well.
+   Mutation check (not kept): drop psk_hs from `hpks` and these queries are
+   false.  proverif -lib hs p5.pv *)
+
+reduc forall p: bitstring, m: nonce; kembreak(encct(p, m)) = encss(p, m).
+
+free DK: key [private].
+
+query attacker(DK).
+query attacker(ctrlMsg).
+query secret k_i2r.
+query secret k_r2i.
+
+process library(DK)

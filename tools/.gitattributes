@@ -1,0 +1,2 @@
+# Scripts here run in Git Bash on both machines: keep LF even with core.autocrlf.
+* text eol=lf

@@ -1,0 +1,137 @@
+\section{Encryption at rest and in transit}\label{sec:crypto}
+
+\begin{keypoints}
+\begin{itemize}
+  \item A random \emph{scrapbook key} seals every record. Your scrapbook password does not encrypt data directly; it unlocks the scrapbook key.
+  \item Each photo has its own file key, kept inside its sealed record.
+  \item A locked folder has its own password. Photos in it can be read only on devices where every locked folder above them has been opened.
+  \item Connections between devices use a fresh key per session, made from a post-quantum key exchange (ML-KEM).
+  \item A forgotten scrapbook password cannot be recovered.
+\end{itemize}
+\end{keypoints}
+
+\subsection{Keys on disk}
+
+When a scrapbook is created, the device makes a random 32-byte \term{scrapbook key} (DK)
+\src{ARCHITECTURE §3 ``Keys''; src/crypto.rs}. Your scrapbook password is stretched with
+PBKDF2-HMAC-SHA384 (600,000 rounds, random salt) and HKDF-SHA384 into a key that wraps DK;
+the wrapped key is the \term{password bundle}. The bundle is stored in the scrapbook folder,
+in the browser, and in the synchronised scrapbook record. Changing the password writes a new
+bundle around the same DK; nothing is re-encrypted. There is no password verifier and no
+recovery: \textbf{a forgotten password is a lost scrapbook} \src{ARCHITECTURE §3}.
+
+Every version is sealed with AES-256-GCM. The associated data binds a version to its
+record id and kind, so a version cannot be moved to another record without failing to open
+\src{ARCHITECTURE §3 ``Records''}. The checksum and the version vectors are not encrypted
+and are not a security measure; integrity comes from the encryption.
+
+What remains readable without the key: on the relay, the metadata listed in
+\cref{sec:local}; in a scrapbook folder or browser storage, record ids and kinds, dots and
+vectors, which items are sealed under which folder password, the number of siblings, and
+sizes and file times. A device that has the key also sees the history kept inside records:
+removed tags and folder memberships with their stamps, each carrying a time and a device id
+\src{ARCHITECTURE §3, §12}.
+
+One thing leaves the sealed form on purpose. When you open an original in another program, copy
+it or drag it out of the desktop app, the app writes a temporary decrypted copy for that program.
+It deletes the copy after a short time (for an opened original, 15 minutes without use), and when
+the window or the scrapbook closes. Deleting is not a secure erase, and Windows may keep traces of
+its own (for example in the page file or the clipboard history) that the app cannot remove.
+
+\subsection{Locked folders}\label{sec:locked}
+
+A locked folder has its own password, stretched with PBKDF2-HMAC-SHA384 into a folder key.
+Setting or changing it writes a new \emph{vault} record, which is never changed or deleted,
+and reseals the folder's items under the new key in the same step
+\src{ARCHITECTURE §3 ``Folder passwords'', §5.3}. A device without the folder key keeps and
+forwards the sealed versions unchanged.
+
+An item is shown only if \textbf{every} locked folder above it (following the stored parent
+links) is open on this device \src{VERIFY\_FINDINGS C1–C3}. Because vault records are never
+deleted, an item sealed by a device that had not yet seen an unlock, a deletion or a
+password change can always be opened later with the password that was valid then, and is
+then resealed under the current key (promise~29).
+
+\subsection{Connections between devices}
+
+The scrapbook key also yields the room name and a shared secret (\emph{PSK}) that proves
+membership of the scrapbook \src{ARCHITECTURE §3 ``Room, PSK''; PROTOCOL §2–§3}. A connection
+starts with a three-message \term{handshake} authenticated by that secret. Session keys
+come from fresh ephemeral key exchanges, so recording traffic today does not help after a
+key leaks later (\emph{forward secrecy}). Messages are then encrypted with AES-256-GCM. File
+pieces, which are already sealed, are not encrypted again but authenticated with the session
+key \src{ARCHITECTURE §7.2}. Direct connections exchange their setup inside the encrypted
+session, so the direct path is authenticated too.
+
+\textbf{Adding a device} (\emph{pairing}) needs two things: a 12-symbol code shown by an existing
+device (60 bits, valid for 10 minutes, usable once, also as a QR code) and the scrapbook
+password \src{ARCHITECTURE §7.3}. The code (stretched with 200,000 rounds of PBKDF2) opens a
+temporary pairing room; the password unwraps the scrapbook key. The code proves you are near
+an existing device; the password proves you may read the scrapbook. The code alone never makes a
+device a member: the new device records itself as a member only after it has opened the scrapbook
+with the password. The scrapbook keys a new device receives are sealed under the password;
+nothing sent with the code opens them without it.
+After a device has been disconnected, and until the scrapbook password is set again, the device
+that shows the code first asks its user for the password and sends the keys sealed under it, for
+that code only \src{PROTOCOL §9.4; VERIFY\_FINDINGS G11}.
+
+\textbf{Reconnecting} a device that keeps its own storage (one that was away too long, or a computer
+restored from a backup) needs the code and a proof that the device holds the scrapbook's
+first key (the one from before any disconnection), not the password. A device that was disconnected is always refused. Once any
+device has been disconnected, a device the code's device does not know as a member (such as a
+restored computer with a new identity) is accepted only with a code shown with ``connect an
+unknown device'' switched on \src{PROTOCOL §9.4}.
+
+\textbf{A disconnected device and a code.} A disconnected device that still has its old keys and
+sees a valid code gets nothing from it, except in three cases \src{PROTOCOL §9.4}: its user knows the
+scrapbook password and it has not been changed since (the code and the password add a new device, as
+for anyone; the app therefore suggests changing the password); the code is shown by a device that has
+not yet heard of the disconnection (that device introduces a new identity into the old epoch, and a
+remaining device that meets it there admits it); or the code was shown with ``connect an unknown
+device'' switched on (a new identity cannot be told from a restored computer's). In the last two
+cases no password is needed.
+
+\subsection{Format v4: standard post-quantum cryptography}\label{sec:pqc}
+
+A future quantum computer could derive elliptic-curve private keys from public keys,
+including from traffic recorded today. Gleanash therefore uses only post-quantum public-key
+algorithms: ML-KEM-1024 \cite{fips203} for key exchange and ML-DSA-87 \cite{fips204} for
+signatures, each called through a standard interface rather than combined in a construction of
+Gleanash's own \src{PQC\_DESIGN}:
+\begin{itemize}
+  \item \textbf{Sessions} use a fresh ML-KEM-1024 key pair per connection attempt. Its shared
+        secret and the scrapbook's shared secret go through the key schedule of HPKE
+        \cite{rfc9180} (its mode with a pre-shared key), and the session keys are exported from
+        it. In the ProVerif model, a session stays secret if the scrapbook key leaks later
+        (P3), and also if the attacker can open any ML-KEM ciphertext but never learns the
+        scrapbook key (P5) (\cref{sec:proverif}). This is a result in a symbolic model, which
+        treats each primitive as ideal or broken; it says nothing about the strength of the
+        real algorithms.
+  \item \textbf{Device signatures} are ML-DSA-87 signatures. This is a standard algorithm used as
+        specified and is checked with the standard's test vectors.
+  \item \textbf{Keys wrapped for one device} are sealed with HPKE in its basic mode, with
+        ML-KEM-1024, HKDF-SHA384 and AES-256-GCM. The Lean proofs about disconnection assume
+        that a wrapped key opens only with the recipient's private key; they do not prove HPKE.
+\end{itemize}
+\src{PQC\_DESIGN §2–§4; verify/notes/protocol-pv.md}
+Hashes and key derivations use SHA-384 and HKDF-SHA384; data stays AES-256-GCM.
+
+Earlier formats combined each post-quantum algorithm with an elliptic-curve one (P-384), so that an
+attacker had to break both. Format v4 drops that combination: for a personal photo library it
+added more design, code and review than it was worth \src{PQC\_DESIGN overview, why v3 changed}. What is given up
+is the fallback when one post-quantum algorithm alone is broken. If ML-KEM were broken, a device
+that was disconnected could open the new scrapbook key wrapped for the remaining devices, and someone
+who recorded sessions and later obtains the scrapbook key could read them; if ML-DSA were broken,
+introductions and rekey documents could be forged. The elliptic-curve half used to prevent each of
+these (\cref{sec:notexpect}). The reason the earlier formats kept that half, implementations that had not
+been independently checked, is addressed instead by using ML-KEM and ML-DSA implementations whose
+functional correctness is machine-checked \cite{libcrux} \src{PQC\_SOURCES §5}.
+
+The algorithms and parameters (AES-256, SHA-384, ML-KEM-1024, ML-DSA-87) are among those the
+NSA lists for its Commercial National Security Algorithm Suite~2.0, which does not require
+combining them with classical algorithms \cite{nsa_cnsa2}. That is a
+statement about the choice of algorithms only: the product is not a certified implementation,
+and it is not evaluated for use in national security systems \src{PQC\_DESIGN, overview}. The
+cost is paid when connecting (about 3.4~KB per handshake, and 11.8~KB for each device identity
+card, sent once per session), not on the path that carries photos
+\src{PQC\_DESIGN size table}.

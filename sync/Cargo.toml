@@ -1,0 +1,38 @@
+[package]
+name = "gleanash-sync"
+version = "0.1.0"
+edition = "2021"
+description = "Gleanash sync engine: a sans-I/O state machine (hello / delta / ack / full reconcile, forwarding, rotation, blobs, fetch_url) driven by the desktop (feature `native`) and, as WASM, by the PWA."
+
+[features]
+default = []
+# Native driver: one thread owning a gleanash-store Store and a gleanash-net Net.
+native = ["dep:gleanash-store", "dep:gleanash-net"]
+
+[dependencies]
+gleanash-core = { path = "../core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+gleanash-store = { path = "../store", optional = true }
+gleanash-net = { path = "../net", optional = true }
+
+[[test]]
+name = "live"
+required-features = ["native"]
+
+[[test]]
+name = "bench"
+required-features = ["native"]
+
+[[test]]
+name = "first_frame"
+required-features = ["native"]
+
+[dev-dependencies]
+# The example syncpeer opens item records with the library key to name the
+# file key it checked files against (blob_have.fk).
+aes-gcm = "0.10"
+# Scenario 4 of tests/live.rs: real segmented files, checked segment by segment on arrival.
+gleanash-fileseal = { path = "../fileseal" }
+# The in-process relay of the old-room test (src/native.rs).
+tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }

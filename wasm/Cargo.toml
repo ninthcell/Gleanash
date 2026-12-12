@@ -1,0 +1,36 @@
+[package]
+name = "gleanash-wasm"
+version = "0.1.0"
+edition = "2021"
+description = "Gleanash core for the web app: a plain C ABI (JSON in, JSON out) over gleanash-core, built for wasm32-unknown-unknown with nothing but cargo. Web Crypto stays in JavaScript; no key bytes ever reach this module."
+
+[lib]
+# cdylib: the .wasm for the browser (web/build.mjs); rlib: native tests call `call` directly.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gleanash-core = { path = "../core" }
+# The sync state machine (default features: no I/O), driven by web/js/1c-sync.js.
+gleanash-sync = { path = "../sync" }
+# PQC format v4 primitives shared with the desktop (ML-DSA-87 signatures, HPKE wraps, handshake).
+gleanash-pqc = { path = "../pqc" }
+# Wiping secrets.
+zeroize = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Cross-implementation tests only (tests/parity.rs): the desktop's own
+# src/crypto.rs is compiled into the test as is, so these are its dependencies
+# (same versions as the root crate).
+[dev-dependencies]
+gleanash-store = { path = "../store" }
+# §13 identities and key epochs (desktop side of the member parity tests).
+gleanash-ident = { path = "../ident" }
+# src/crypto.rs seals and opens files with it.
+gleanash-fileseal = { path = "../fileseal" }
+aes-gcm = "0.10"
+pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
+hkdf = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+getrandom = "0.3"

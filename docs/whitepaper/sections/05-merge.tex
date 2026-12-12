@@ -1,0 +1,106 @@
+\section{Merging edits, field by field}\label{sec:merge}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Concurrent edits are never refused. They become sibling versions, and every device merges siblings in the same way when it shows them.
+  \item Each field (name, rating, note, address, trash) is merged separately: \textbf{the later edit of the same field wins}. Edits of different fields never hide each other.
+  \item ``Later'' is decided by a \emph{hybrid logical clock}: the device's clock, corrected so that an edit always counts as later than what its device had seen of that photo.
+  \item Tags and folder memberships are merged per tag and per folder by the same rule: the later of the latest add and the latest remove wins, even when they were made concurrently.
+  \item An edit wins over a concurrent deletion of the whole photo.
+\end{itemize}
+\end{keypoints}
+
+\subsection{Per-field merge}
+
+Merging happens on the decrypted siblings, when the scrapbook is shown, and it is a pure
+function of the set of siblings: every device that holds the same siblings shows the same
+result \src{ARCHITECTURE §5}. Each field carries a \term{stamp}, the time of the edit that
+set it. For a photo the rules are \src{ARCHITECTURE §5.1}:
+
+\begin{center}
+\small
+\begin{tabularx}{0.95\linewidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}X@{}}
+\toprule
+\textbf{Field} & \textbf{Rule} \\
+\midrule
+name, rating, note, web address, trash & the sibling with the larger stamp for that field wins \\
+tags, folder membership & per tag (per folder): present if its latest add is at least as late as its latest remove, so a tie keeps it \\
+file description (size, type, file key, \dots) & one stamp for the whole group, set when the file is added (and when it is filled in or its content hash is computed) \\
+record deleted vs.\ concurrent edit & the edit stays, and the photo reappears as edited (\cref{sec:exchange}) \\
+several photos edited in one action & merged photo by photo; there is no all-or-nothing across photos \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+So if you rename a photo on your laptop while your phone gives it five stars, both changes
+survive. If both devices rename it, the later rename wins, on every device
+(\cref{fig:merge}). Folders, the scrapbook record and device records follow the same
+per-field rule \src{ARCHITECTURE §5.2}.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[box,fill=soft,text width=3.9cm,align=left] (s1) at (0,2.2) {\textbf{Laptop's version}\\
+    name: \emph{Beach} \hfill\textcolor{grey}{10:02}\\ rating: 3 \hfill\textcolor{grey}{09:00}\\ tags: +summer \hfill\textcolor{grey}{10:02}};
+  \node[box,fill=soft,text width=3.9cm,align=left] (s2) at (0,0) {\textbf{Phone's version}\\
+    name: \emph{Sea} \hfill\textcolor{grey}{10:05}\\ rating: 5 \hfill\textcolor{grey}{10:04}\\ tags: +family \hfill\textcolor{grey}{10:04}};
+  \node[box,fill=okbg,text width=4.4cm,align=left] (m) at (7,1.1) {\textbf{Shown on every device}\\
+    name: \emph{Sea} \hfill\textcolor{grey}{later stamp}\\ rating: 5 \hfill\textcolor{grey}{later stamp}\\ tags: summer, family \hfill\textcolor{grey}{per tag}};
+  \draw[msg] (s1.east) -- (m.west);
+  \draw[msg] (s2.east) -- (m.west);
+  \node[lbl,text width=3cm] at (3.55,2.75) {merge\\ field by field};
+\end{tikzpicture}
+\caption{Two devices edited the same photo while apart, so it has two siblings. Each field
+is decided on its own, by the later stamp; tags are merged per tag. Nothing is asked of
+the user, and every device shows the same result. Times are illustrative.}
+\label{fig:merge}
+\end{figure}
+
+\subsection{What ``later'' means: the hybrid logical clock}\label{sec:hlc}
+
+Stamps come from a \term{hybrid logical clock} \cite{kulkarni2014hlc}: the wall-clock time
+in milliseconds, a counter, and the device id, compared in that order
+\src{ARCHITECTURE §4.8; core/src/hlc.rs}. A new stamp is always made larger than every stamp
+in the record being edited. So a device whose clock runs \emph{behind} still orders its edit
+after everything it saw, which is what you expect: ``my edit wins over what I was looking
+at'' (promise~8). When time and counter are equal, the device id at the end of the stamp
+decides.
+
+\begin{limitbox}[A clock that runs far ahead]
+A device whose clock runs far \emph{ahead} makes stamps that look later than they are. Its
+edits, even old ones, win every contest for the same field, and it drags the others'
+clocks forward \src{ARCHITECTURE §12; VERIFY\_FINDINGS D5}. The Lean development contains
+this case as an explicit counterexample (\lean{cx_clock_ahead}). Keep device clocks set
+automatically.
+\end{limitbox}
+
+\subsection{Folders}
+
+A folder that points to a parent that no longer exists is shown at the top. If two devices
+concurrently move folder A into B and B into A, the folders would form a loop; the folder in
+the loop whose ``parent'' field was set last is shown at the top instead, and the user is
+told once \src{ARCHITECTURE §5.2}. This rule only changes where a folder is \emph{shown}; it
+never takes a folder out of a lock (\cref{sec:locked}). The folder tree is proved to be a
+proper tree in every case (promise~33).
+
+\subsection{Writes without a user edit}
+
+Merging writes nothing: a merged view is computed each time and only your next edit seals
+a new version. Two kinds of writes are made without an edit, and each stops by itself once it
+has been made:
+\begin{itemize}
+  \item \textbf{Facts about a file.} A device that holds an original computes its content hash
+        (\cref{sec:dedupe}) and writes it into the photo's file description, only while the record
+        has none and still names the same file key; the desktop likewise adds missing colour
+        weights. Both only fill in what is missing, so they do not fire again once written
+        \src{ARCHITECTURE §5.1, §5.4}.
+  \item \textbf{Resealing for a locked folder.} When every sibling can be read and some sibling
+        is sealed with another key than the one its folder now requires, the device seals the
+        merged result under the required key \src{ARCHITECTURE §5.3}. The result satisfies the
+        condition, so it cannot fire again on that device.
+\end{itemize}
+Every other tidy-up waits for a user edit, because two devices ``tidying'' the same conflict at
+once would create new siblings forever \src{AGENTS.md invariant 3}. That includes one case of
+the locks: an item moved out of a locked folder while another device's concurrent edit sealed it
+under that folder's key stays sealed under that key, readable where that folder is open, until
+someone edits it \src{ARCHITECTURE §5.3}.

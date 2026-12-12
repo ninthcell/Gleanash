@@ -1,0 +1,234 @@
+\section{Members and disconnecting a device}\label{sec:members}
+
+\begin{keypoints}
+\begin{itemize}
+  \item Every device has its own identity keys. A device becomes a \emph{member} only through a signed introduction by an existing member, in a chain that reaches the device that created the scrapbook.
+  \item \emph{Disconnecting} a device starts a new \emph{key epoch}: a new scrapbook key that only the remaining members receive, and a new room.
+  \item The remaining devices \emph{follow} automatically: they start a fresh copy from the disconnecting device's state and re-apply their own edits that had not been synchronised yet.
+  \item Devices that were switched off catch up later through the old room, where remaining devices keep passing on the signed document for 180 days.
+  \item A disconnection comes before rank: a disconnected device cannot pull the others onto a branch of its own. If two devices disconnect each other, nothing decides automatically; devices already on a side stay, and others ask their user.
+\end{itemize}
+\end{keypoints}
+
+A lost or sold phone, or a person who no longer shares the scrapbook, should stop receiving
+new photos. Because all devices share one scrapbook key, that requires a new key. This
+section summarises the design \src{PROTOCOL §9.4, §12.7}.
+
+\subsection{Identities and introductions}
+
+Each device has two key pairs: one for signing (ML-DSA-87) and one
+for receiving wrapped keys (ML-KEM-1024) \src{PQC\_DESIGN §4}.
+Private keys never leave the device. When you add a device, the new device first sends its
+public keys; the existing device signs an introduction for them (a \term{card}) and
+returns it with the scrapbook key sealed under the scrapbook password (\cref{sec:crypto}). The
+device that created the scrapbook is the
+\term{root}; a new scrapbook's id is bound to the root's signing key. A device is a member only
+if its chain of signed introductions reaches the root (promise~39).
+
+\subsection{Disconnecting: a new key epoch}
+
+You pick a device and confirm. By default, the devices it introduced are disconnected with
+it; you can untick that. Your device (the \term{issuer}) then:
+\begin{enumerate}
+  \item makes a new scrapbook key and wraps it separately for each remaining member;
+  \item signs a \term{rekey document}: the old and new \term{epoch}, the remaining and removed
+        members, the wrapped keys, and the \term{cut}, its own version vector at that moment;
+  \item keeps its own copy as the \term{base} of the new epoch and moves to the new epoch's
+        room, whose name and secret come from the new key. From the moment it takes the cut until
+        it has moved, it stops synchronising and holds its own writes, so the base holds exactly
+        what the cut describes \src{VERIFY\_FINDINGS G14};
+  \item stays in the old room too, to hand the document to devices that have not seen it.
+\end{enumerate}
+
+The disconnected device can see the document but finds no key wrapped for itself. It cannot
+read anything written afterwards and cannot connect to the new room. Writes it makes later
+are refused by everyone.
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=0.84cm,y=0.9cm]
+  % rooms
+  \fill[soft] (0,2.2) rectangle (14,5.1);
+  \fill[okbg] (0,0) rectangle (14,1.8);
+  \node[lbl,anchor=east,align=right] at (-0.15,3.65) {\textbf{room of epoch 0} (old key)};
+  \node[lbl,anchor=east,align=right] at (-0.15,0.9) {\textbf{room of epoch 1} (new key)};
+  % tablet: stays in epoch 0
+  \draw[thick,warn] (0.2,4.6) -- (13.8,4.6);
+  \node[lbl,anchor=south west,text=warn] at (0.2,4.6) {tablet (being disconnected)};
+  \node[lbl,anchor=south east,text=warn] at (13.8,4.6) {keeps what it had; no key for epoch 1};
+  % laptop: issues the rekey, moves, lingers
+  \draw[thick,ink] (0.2,3.8) -- (3.5,3.8);
+  \node[lbl,anchor=south west] at (0.2,3.8) {laptop};
+  \node[dotn,fill=ink,text=white] (r) at (3.5,3.8) {R};
+  \node[lbl,anchor=south west] at (3.7,3.85) {issues the rekey (cut = its vector)};
+  \draw[thick,ink,-{Latex}] (r) .. controls (4.3,3.8) and (4.2,0.5) .. (5.2,0.5) -- (13.8,0.5);
+  \node[lbl,anchor=north west] at (5.3,0.45) {laptop: the base of epoch 1};
+  \draw[thick,ink,dashed] (3.7,3.8) -- (12.3,3.8);
+  \node[lbl,anchor=north west] at (5.0,3.75) {laptop lingers: documents only};
+  % phone: off, then follows
+  \draw[thick,grey,densely dotted] (0.2,2.8) -- (10.8,2.8);
+  \node[lbl,anchor=south west,text=grey] at (0.2,2.8) {phone (switched off)};
+  \node[dotn] (f) at (10.8,2.8) {F};
+  \draw[msg] (10.3,3.8) -- (f);
+  \node[lbl,anchor=west] at (10.75,3.4) {document};
+  \draw[thick,accent,-{Latex}] (f) .. controls (11.5,2.8) and (11.3,1.15) .. (12.2,1.15) -- (13.8,1.15);
+  \node[lbl,anchor=north east] at (13.8,1.08) {phone follows: base, then its own edits};
+\end{tikzpicture}
+\caption{Disconnecting a tablet. The laptop issues a rekey and moves to the new room. The
+phone, off at the time, later meets the laptop in the old room, receives the signed
+document there, and follows. The tablet keeps what it already had but cannot read or join
+anything newer.}
+\label{fig:epochs}
+\end{figure}
+
+\subsection{Following}
+
+A device that receives a valid rekey document naming it checks the signature, the chain of
+introductions and its own wrapped key, then \term{follows} \src{PROTOCOL §12.7}:
+\begin{enumerate}
+  \item it starts a fresh copy of the records under a new device id of the new epoch,
+        keeping its files;
+  \item it receives the base from the new room;
+  \item it re-applies what its old copy held at least 10 minutes before the disconnection, by
+        its own clock, still holds unchanged, and the base lacks: for example a photo the
+        disconnected device had synchronised to it but not to the issuer. To know what it held when,
+        each device notes its version vector with the time whenever changes arrive, and notes the
+        versions that a repair of a mismatch brought back, which are not carried if they came back
+        after that time. The time of the disconnection is the earlier of the one stamped on it and
+        the one at which this device first received it. Older notes are thinned out (about one kept
+        per sixteenth of their age), so a device that follows long after the disconnection may go by
+        an older note and carry less;
+  \item it re-applies its \term{own-edit log}, the edits it made itself, field by field with
+        their original stamps, on top of the base, sealed with the new key;
+  \item it moves its own device entry (its name and its role, such as \emph{archive}) from its old
+        device id to the new one, so the device keeps its name and role after following.
+\end{enumerate}
+\src{ARCHITECTURE §9.1; VERIFY\_FINDINGS G9}
+
+Why a fresh copy? Before following, a device may have met the removed device in the old
+room, and there is no way to tell which of the things it received were made after the
+disconnection, possibly under someone else's name. Starting from ``the issuer's state plus
+what is written in the new epoch'' is the simplest way to let nothing else in. The one exception
+is what the device held before the disconnection, which it can tell by the time it received it:
+a write the disconnected device makes afterwards arrives later. What it carries is the version it holds when it follows. If that
+version was replaced in the meantime, by an edit as small as a star, the disconnected device's version
+is not carried, and the replacing edit, made on a record the new epoch does not have, waits for that
+record without end. So an item that reached a remaining device in time can still be lost this way
+(promise~1) \src{core/src/member/carry.rs adopt}.
+
+Why a log of \emph{own} edits, kept apart from the copy? Because a device's own versions are
+routinely replaced by other devices' later versions that contain them. If the device that
+held the combined version is the one disconnected, the edit would vanish. The log is
+written in the same disk step as the edit itself, so it holds exactly the edits that were
+saved \src{AGENTS.md invariant 4}. Three cases are deliberate: an edit to a record that the
+base had already deleted is dropped; an edit to a record deleted \emph{after} the cut waits,
+because a concurrent edit elsewhere may still bring the record back; and an edit to a record that is
+neither in the base nor created by this device (such as a photo of the disconnected device that was
+not carried) has nothing to apply to and waits too \src{VERIFY\_FINDINGS Q5; Follow.never\_held\_waits}.
+
+\subsection{Devices that were off}
+
+Phones are usually off. So remaining devices also stay, for 180 days, in the rooms of their
+last 3 older epochs, where they exchange only signed documents, never records or files
+\src{PROTOCOL §12.7; src/member.rs}. The one exception is a device that left a branch for another
+one: it keeps a frozen copy of the branch it left and, in that branch's room, hands its records (never
+files) to devices that move to that branch later, so the branch's base is not lost. A device that wakes up later meets one of them there and
+follows (promise~38). A browser lingers only while the app is open, so in practice this is
+the desktop's job. After that period, a device that finds no one
+can be reconnected with a code: it keeps its local storage and follows (a disconnected device is
+refused; \cref{sec:crypto} gives the rules).
+
+\subsection{Two disconnections at once}\label{sec:rank}
+
+Two devices may each issue a rekey document from the same epoch, producing two
+\emph{branches}. Because documents are passed on in the old room, every device eventually sees
+both. Documents carry no trustworthy time, so a document issued ``at the same time'' and one
+issued much later from an old epoch look the same; the rules below treat them alike.
+
+\begin{itemize}
+  \item \textbf{A disconnection comes before rank.} If one branch disconnected the device that
+        issued the other branch's document (in that document or in a later one below it), the
+        other document is \term{barred}. A barred document is never followed automatically,
+        whatever its issuer's rank, and it stays barred whatever documents arrive later. So a lost
+        device cannot pull the others onto its own branch by issuing a document after it was
+        disconnected, even if it was the device that created the scrapbook.
+  \item \textbf{No barring: rank decides.} When two devices disconnect \emph{different} devices
+        (A disconnects X while B disconnects Y), nothing is barred and rank decides: the root
+        first, then by how few introductions separate a device from the root, then by the times of
+        the introductions along its chain, compared from the root down, then by device id; of two
+        documents with the same issuer, the one with the smaller fingerprint wins
+        \src{core/src/member/mod.rs seniority}. A device listed as remaining in
+        both branches follows the higher-ranked issuer, moving over with its own edits; the losing
+        issuer moves over too and \emph{issues its intended disconnection again}.
+  \item \textbf{Two devices disconnected each other: a contest.} Then the documents bar each other
+        and rank does not decide, because a lost device that answers back and two people who
+        really disconnected each other look the same. Devices already on one branch stay there and
+        are told. A device on neither branch (one that was switched off) stops and asks the user
+        which side to follow; until it answers it exchanges documents but no records in that epoch.
+        A user can also switch sides later.
+  \item \textbf{A disconnected device cannot change the outcome.} A device disconnected on the
+        winning branch can issue more documents, but the result is either that the winning
+        document keeps winning or that the epoch becomes a contest, which only raises the
+        question; it never makes another document win.
+  \item \textbf{Admissions do not overturn this.} An admission under a barred or losing document
+        does not pull a device there. A device that had been admitted on a losing branch and was
+        disconnected by the winning document is on the losing side. A device left on a losing
+        branch that the winning document does not know waits and is asked to reconnect from
+        another device, rather than staying there unnoticed.
+  \item \textbf{Coming back.} A disconnected device cannot come back with ``reconnect''; its data
+        must be erased and it must be added again as a new device. A device that no document
+        names at all, such as a computer restored from a backup with a new identity, is not treated
+        as disconnected: it waits and is offered to reconnect, and nobody admits it automatically.
+\end{itemize}
+\src{VERIFY\_FINDINGS G10, G12, G13, Q6; verify/notes/removal-dominance.md}
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \node[box,fill=soft] (e0) at (0,0) {epoch 0\\ laptop, phone, tablet};
+  \node[box,fill=warnbg] (x) at (6.2,1.0) {epoch 1, branch X\\ issued by laptop: removes tablet};
+  \node[box,fill=warnbg] (y) at (6.2,-1.0) {epoch 1, branch Y\\ issued by tablet: removes laptop};
+  \draw[msg] (e0.east) -- (x.west);
+  \draw[msg] (e0.east) -- (y.west);
+  \draw[thick,warn,<->] (x.south) -- node[lbl,right,text=warn]{bar each other} (y.north);
+  \node[lbl,anchor=west,text width=4.0cm] at (9.0,1.0) {laptop stays on X};
+  \node[lbl,anchor=west,text width=4.0cm] at (9.0,-1.0) {tablet stays on Y};
+  \node[lbl,anchor=north,text width=8cm] at (6.2,-2.0) {phone, switched off at the time: \textbf{asks the user} which side to follow};
+\end{tikzpicture}
+\caption{A mutual disconnection is a contest. Each document disconnected the other's issuer,
+so both are barred and rank does not decide. Devices already on a branch stay; a device on
+neither asks its user. Had only the laptop disconnected the tablet, the tablet could not have
+pulled anyone onto a branch of its own (promise~37). Data written on the branch a device left
+is refused on the branch it joined.}
+\label{fig:branches}
+\end{figure}
+
+Every version and every device id carries the label of its epoch: the number and an 80-bit
+fingerprint of the epoch's document. A device accepts a write only if its label belongs to
+its own path of epochs and, for an earlier epoch, the cut of that epoch covers it; anything
+else makes the whole delta be refused \src{PROTOCOL §12.7; VERIFY\_FINDINGS G1–G4}. That is how
+a write from a sibling branch, or from the removed device after the cut, is kept out
+(promise~35).
+
+\subsection{What disconnection does and does not do}
+
+\begin{center}
+\small
+\begin{tabularx}{0.95\linewidth}{@{}>{\raggedright\arraybackslash}p{5.4cm}X@{}}
+\toprule
+\textbf{About the disconnected device} & \textbf{Outcome} \\
+\midrule
+what it already received & stays on it; it has the old keys. It is only told it was disconnected and offered to erase it. \\
+records and photos written afterwards & it cannot read them (new key, wrapped only for the remaining members), from the moment the writing device knows of the disconnection \\
+connecting to the others & not possible: the new room and secret come from the new key \\
+what it writes afterwards & never enters the scrapbook. Its changes that nobody received before the disconnection are \textbf{lost}. \\
+rejoining & only by erasing its data and being added again as a new device \\
+its user knows the scrapbook or folder passwords & a password alone does not let anyone in (a pairing code is also needed), but the app suggests changing both passwords; new items in a locked folder are protected only after the folder password changes \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+The design assumes members are honest until they are disconnected. A lost device, or a person who
+simply stops sharing, is fully covered. A member who prepares an attack \emph{before}
+being disconnected cannot read new data, but some interference remains possible; see
+\cref{sec:notexpect} \src{OBLIGATIONS H8}.

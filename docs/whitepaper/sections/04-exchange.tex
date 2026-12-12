@@ -1,0 +1,110 @@
+\section{Exchanging changes}\label{sec:exchange}
+
+\begin{keypoints}
+\begin{itemize}
+  \item When two devices connect they say \emph{hello}: their version vector and a checksum of what they hold.
+  \item Each then sends a \emph{delta}: only the records that hold something the other has not seen. A delta is applied completely or not at all.
+  \item After applying and saving, a device \emph{acknowledges} to every connected device, so nobody sends the same change twice without need.
+  \item If a delta is not enough (a device was away for a very long time), the devices do a \emph{full comparison} of their lists of versions.
+  \item Equal vectors must mean equal checksums. If not, the devices repair by taking the union; they report an error only for a real divergence.
+\end{itemize}
+\end{keypoints}
+
+The exchange is run by one \term{sync engine}, a state machine shared by the desktop and
+the browser \src{ARCHITECTURE §8; sync/src/machine.rs}. Its steps are as follows
+(\cref{fig:exchange}).
+
+\begin{figure}[ht]
+\centering
+\begin{tikzpicture}[x=1cm,y=-0.78cm]
+  \node[dev] (A) at (0,0) {Device A};
+  \node[dev] (B) at (9,0) {Device B};
+  \draw[thick,grey] (0,0.6) -- (0,10.6);
+  \draw[thick,grey] (9,0.6) -- (9,10.6);
+  \draw[msg] (0,1.1) -- node[lbl,above,sloped]{hello: vector, checksum, role} (9,1.6);
+  \draw[msg] (9,1.9) -- node[lbl,above,sloped]{hello: vector, checksum, role} (0,2.4);
+  \draw[msg] (0,3.0) -- node[lbl,above,sloped]{delta: records with versions B has not seen} (9,3.7);
+  \node[lbl,anchor=west,text width=4.6cm] at (9.3,4.3) {applies the whole delta at once, saves it to disk};
+  \draw[msg] (9,5.1) -- node[lbl,above,sloped]{ack: new vector, checksum (to every peer)} (0,5.8);
+  \draw[densely dotted,grey] (-0.4,6.6) -- (9.4,6.6);
+  \node[lbl,fill=white] at (4.5,6.6) {only if a delta cannot be made (long absence)};
+  \draw[msg] (0,7.4) -- node[lbl,above,sloped]{listing: ids and dots, no contents} (9,8.0);
+  \draw[msg] (9,8.6) -- node[lbl,above,sloped]{want: the versions I lack} (0,9.1);
+  \draw[msg] (0,9.6) -- node[lbl,above,sloped]{data: those versions} (9,10.2);
+\end{tikzpicture}
+\caption{One exchange between two devices. The lower part, a full comparison, is used only
+when a delta could miss a deletion. \src{ARCHITECTURE §8.1–8.2; PROTOCOL §12}}
+\label{fig:exchange}
+\end{figure}
+
+\subsection{Hello}
+
+When a connection comes up, both sides send a \term{hello} with their version vector
+(only as far as it is on disk, \cref{sec:gate}), a checksum of their versions when it can
+be shown, and their role \src{ARCHITECTURE §8.1}. A hello from another scrapbook is ignored.
+A hello that shows more of my own dots than I remember means that my storage was rolled
+back or copied, and my device id rotates at once (\cref{sec:records}).
+
+\subsection{Deltas}
+
+A \term{delta} contains every record that holds a version the other device has not
+seen, each with its complete set of versions \src{ARCHITECTURE §4.3}. Computing it costs in
+proportion to what changed, not to the size of the scrapbook. Large deltas are cut into
+pieces of about 192~KiB, and the receiver applies only a complete set
+\src{ARCHITECTURE §8.1}. Before applying, it checks every incoming record (same kind, every
+dot covered, no dot with different content) and then applies all of them and updates its
+vector in one step. Nothing is half applied.
+
+The rule for combining my copy of a record with the other device's copy, the
+\term{join}, fits in one sentence \src{ARCHITECTURE §4.2}:
+\begin{quote}
+keep the versions both of us have, keep my versions the other device has not seen, and
+keep its versions I have not seen; a version that the other device \emph{has} seen but no
+longer holds was replaced or deleted there, so it goes.
+\end{quote}
+The result does not depend on who joins whom, or in which order, or how often
+(\cref{app:notation} gives the formula). One consequence matters to users: \textbf{a deletion
+that meets a concurrent edit loses}. If you delete a photo on one device while another
+device, not yet aware of the deletion, edits it, the edited photo comes back. Another
+consequence is that the version vector, not the tombs, remembers what is dead: a device
+that was switched off for months cannot bring deleted photos back (promise~2).
+
+\subsection{Acknowledgements and forwarding}
+
+After a device has applied a delta \emph{and saved it to disk}, it sends an
+\term{acknowledgement} (\emph{ack}) with its new vector to \emph{every} connected device
+\src{ARCHITECTURE §8.1}. A change made locally goes to every connected device at once;
+a change received from one device is forwarded to the others after a short random delay
+(100–300~ms), and skipped if an ack shows they already have it. With $n$ devices online, a
+change therefore crosses about $n-1$ links as content rather than every pair
+\src{VERIFY\_FINDINGS F1, F2}. When a new device joins a large scrapbook, the first big catch-up
+is taken from one device only.
+
+\subsection{Full comparison}
+
+Devices keep at most 100,000 tombs; when older ones are dropped, a \emph{horizon} records
+how far that happened \src{ARCHITECTURE §4.4}. A device whose vector is behind that
+horizon might miss a deletion in a delta. In that case the devices do a
+\term{full comparison} (\emph{full reconcile}): one sends a \term{listing} of record ids and
+dots, without contents; the other asks only for the versions it lacks, receives them, and
+joins every record exactly \src{ARCHITECTURE §4.4, §8.2}. A delta, listing or comparison that
+makes no progress for 60 seconds is dropped and the exchange starts again with hello.
+
+\subsection{Checking that copies are equal}\label{sec:checksum}
+
+Each device keeps a \term{checksum}: a 64-bit sum over all live versions, updated in
+constant time per change and independent of order \src{ARCHITECTURE §4.5}. The rule is:
+\textbf{equal vectors must mean equal checksums} \src{AGENTS.md invariant 7}.
+
+When a hello or ack shows the same vector as mine but a different checksum, something is
+damaged. The devices then exchange listings. If one of them lost versions it should have,
+it takes them back from the other: the repair is a \emph{union} and never drops versions on
+the healthy side \src{ARCHITECTURE §8.3; VERIFY\_FINDINGS A7}. Only if both hold exactly the
+same versions and the checksums still differ, which means that the same dot carries two
+contents somewhere, does the engine report a lasting ``Diverged'' error, shown in the app,
+until you ask it to compare again. Among correctly working devices that warning never
+appears (promise~16).
+
+The checksum is a fast comparison, not a security measure: a random collision has a
+probability of about one in $2^{64}$, and tampering is caught separately by the encryption
+\src{ARCHITECTURE §12}.

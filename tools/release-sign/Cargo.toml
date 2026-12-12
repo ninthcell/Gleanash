@@ -1,0 +1,28 @@
+[package]
+name = "release-sign"
+version = "0.1.0"
+edition = "2021"
+description = "The owner's tool for desktop updates (docs/DESKTOP_UPDATE.md §5): make the update keys, build the manifest of a release exe, sign it (K1 and K2 may both sign) and check a signed manifest. Run by the owner, never in CI; the private key never leaves its password-encrypted file."
+
+[[bin]]
+name = "release-sign"
+path = "src/main.rs"
+
+[dependencies]
+gleanash-update = { path = "../../update" }
+gleanash-pqc = { path = "../../pqc" }
+# The password-wrapping of keys (PBKDF2-HMAC-SHA384 + HKDF, AES-256-GCM) is ident's, as for the key ring.
+gleanash-ident = { path = "../../ident" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+sha2 = "0.10"
+getrandom = "0.3"
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[dev-dependencies]
+serde_json = "1"
+base64 = "0.22"

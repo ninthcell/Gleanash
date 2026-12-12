@@ -1,0 +1,40 @@
+# Rust build output (also holds test browser profiles under target/t/)
+/target/
+
+# Static web app build (node web/build.mjs)
+/web/dist/
+
+# Built binaries and local helper scripts; publish releases instead
+/dist/
+
+# Screenshots written by the browser tests
+/shots/
+
+# Node
+node_modules/
+.wrangler/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs and local environment
+*.log
+.env
+.env.*
+
+
+# agent worktrees and local settings
+.claude/
+build.ps1
+deploy.ps1
+
+# Private documents: a clone of the private repository; in a worktree a link to the main checkout's private/ (tools/private-link.mjs).
+# No trailing slash: a symlink (macOS, Linux) is not a directory to git.
+/private
+
+# Output of the desktop measurement tools
+/desktop-tauri/results/

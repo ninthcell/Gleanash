@@ -1,0 +1,68 @@
+# The desktop app on Tauri 2 uses the `gleanash` backend, a WebView2 window
+# running the web UI, the `gl://` protocol for
+# decrypted previews and originals, the tray, single instance, start with
+# Windows. Built with plain `cargo build -p gleanash-desktop` (no Tauri CLI).
+[package]
+name = "gleanash-desktop"
+version = "0.1.0"
+edition = "2021"
+description = "Gleanash desktop"
+publish = false
+
+[lib]
+name = "glshell"
+path = "src/lib.rs"
+
+[[bin]]
+name = "gleanash-desktop"
+path = "src/main.rs"
+
+[features]
+# For tests that drive a release-profile build (docs/DESKTOP_IPC.md "Test mode"). Never in a release.
+test-hooks = ["gleanash/test-hooks"]
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[dependencies]
+gleanash = { path = ".." }
+gleanash-store = { path = "../store" }
+# custom-protocol: serve the embedded pages (no dev server, also in debug builds).
+tauri = { version = "2.13", features = ["tray-icon", "image-png", "custom-protocol"] }
+# Native folder / file dialogs, called from Rust only (never exposed to the page).
+rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+# Windows keeps the plugin; the Mac has its own (src/instance.rs: the sandbox refuses the plugin's /tmp socket).
+tauri-plugin-single-instance = "2.5"
+
+[target.'cfg(windows)'.dependencies]
+# Drag out (shell data object + SHDoDragDrop) and the window's own drop target (win/drop_target.rs), the same
+# crate versions Tauri/WebView2 use (webview2-com and windows-core: the controller's `SetAllowExternalDrop`, `#[implement]`).
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole", "Win32_System_SystemServices"] }
+windows-core = "0.62"
+webview2-com = "0.39"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_DataExchange", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_ProcessStatus", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Shutdown", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# The window's alpha (`NSWindow.alphaValue`, src/mac.rs; no transparent window, no `macOSPrivateApi`). Already in the build through Tauri.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSWindow", "NSResponder", "NSApplication", "NSRunningApplication", "NSView", "NSEvent", "NSImage", "NSImageRep", "NSWorkspace", "NSPasteboard", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSFilePromiseProvider"] }
+# Drag out as file promises (`NSDraggingSession` + `NSFilePromiseProvider`, src/macdrag.rs): the file type of a name's extension.
+objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["UTType"] }
+# Login item (`SMAppService`, raw `msg_send!`: no crate) and the first-close notice (`UNUserNotificationCenter`), src/mac.rs.
+# "Erase from this Mac" removes every record of the window's `WKWebsiteDataStore` and waits for it (src/mac.rs).
+objc2 = { version = "0.6", features = ["exception"] }
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSError", "NSString", "NSObject", "NSDate", "NSSet", "block2", "NSURL", "NSOperation", "NSArray", "NSData", "NSDictionary", "NSValue", "NSProcessInfo", "NSGeometry", "NSEnumerator"] }
+objc2-web-kit = { version = "0.3", default-features = false, features = ["block2", "WKWebsiteDataStore"] }
+objc2-user-notifications = { version = "0.3", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationResponse", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSettings", "UNUserNotificationCenter", "UNNotificationTrigger"] }
+# `poll` of the single-instance socket (src/instance.rs). Already in the build through Tauri.
+libc = "0.2"
+
+[dev-dependencies]
+tauri = { version = "2.13", features = ["tray-icon", "image-png", "custom-protocol", "test"] }

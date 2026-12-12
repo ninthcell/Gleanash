@@ -1,0 +1,103 @@
+\section{The rules in notation}\label{app:notation}
+
+This appendix restates the core rules compactly, for readers who want them in precise form.
+It is not needed for the rest of the paper.
+
+\subsection*{Dots and vectors}
+\src{ARCHITECTURE §4.1; core/src/vclock.rs}
+
+A dot is a pair $(d,n)$ of a device id $d$ and a count $n \ge 1$. A version vector $V$ maps device
+ids to counts; $V$ \emph{covers} $(d,n)$ when $n \le V[d]$. Vectors are combined by taking the
+larger count per device:
+\[
+  (V \sqcup W)[d] = \max\bigl(V[d],\, W[d]\bigr).
+\]
+
+\subsection*{Join of two copies of a record}
+\src{ARCHITECTURE §4.2; core/src/store.rs}
+
+Let $R$ be my versions of a record under my vector $V_r$, and $S$ the other device's complete
+versions under its vector $V_s$. Write $X \smallsetminus V$ for the versions of $X$ whose dot is not covered by $V$. Then
+\begin{align*}
+  \mathit{versions} &= (R \cap S) \;\cup\; (R \smallsetminus V_s) \;\cup\; (S \smallsetminus V_r),\\
+  \mathit{tombs} &= R.\mathit{tombs} \;\cup\; (S.\mathit{tombs} \smallsetminus V_r),
+\end{align*}
+and after applying a delta or a full comparison, $V_r := V_r \sqcup V_s$. On versions and vectors
+the join is commutative, associative and idempotent; the tomb rule is not symmetric (each side keeps
+its own tombs and adds only the other's unseen ones), and tombs are not part of the checksum. A delta for a device with vector $V$ holds every record
+with a dot not covered by $V$, with all its versions; it is refused if its base vector is not
+covered (\emph{Gap}) or if the receiver is behind the sender's tomb horizon (\emph{NeedFull}).
+Removing either check makes the proved convergence false (\lean{needFull_needed}, \lean{gap_needed}).
+
+\subsection*{Field merge}
+\src{ARCHITECTURE §5.1; verify/README §2; core/src/merge.rs}
+
+For a field $f$ and a set of siblings $D_1,\dots,D_k$, each with a stamp $h_i(f)$:
+\[
+  \mathit{shown}(f) = D_j(f) \quad\text{where } h_j(f) = \max_i h_i(f),
+\]
+taking, among siblings with equal stamps, the one with the smallest dot.
+For a tag or folder $x$ with latest add stamp $a(x)$ and latest remove stamp $r(x)$ over all siblings,
+$x$ is present iff $a(x) \ge r(x)$.
+
+\subsection*{Stamps}
+\src{ARCHITECTURE §4.8; core/src/hlc.rs}
+
+A stamp is the string of 11 hexadecimal digits of wall-clock milliseconds, 4 hexadecimal digits of a
+counter, and the device id, compared as strings. A new stamp for an edit of record $r$ is made
+strictly larger than every stamp in $r$ as merged on the editing device. One exception: after seeing a stamp at the clock's maximum (year 2527,
+counter \texttt{ffff}), the next stamp is smaller; this happens only with absurd clocks or broken stamps.
+
+\subsection*{Checksum}
+\src{ARCHITECTURE §4.5}
+
+The checksum is the lane-wise sum, modulo $2^{32}$ in each of two independent lanes, of a hash of each
+live version (kind, id, dot, sealed content, folder-key id, and the epoch number and fingerprint when present). Tombs are not included. The rule is
+$V_a = V_b \Rightarrow \mathit{checksum}_a = \mathit{checksum}_b$.
+
+\subsection*{Sealed files}
+\src{FILE\_FORMAT §2–§4; verify/SyncModel/Segments.lean}
+
+A sealed file (an original or a preview of item $i$ with file key $\mathit{fk}$) is a 33-byte header
+followed by segments. The header holds a format tag, the segment size $S = 2^{16}$ bytes, a
+random 16-byte salt $s$ and a random 7-byte nonce prefix $q$. With $\ell$ a label naming $i$ and
+the kind (original or preview), and the plaintext split into $P_0,\dots,P_{n-1}$ (every part $S$
+bytes except the last, which has 1 to $S$ bytes):
+\begin{align*}
+  K   &= \mathrm{HKDF\text{-}SHA384}(\mathit{fk},\ s,\ \ell \text{ and } S),\\
+  N_j &= q \,\|\, \mathrm{BE32}(j) \,\|\, [\,j = n-1\,],\\
+  C_j &= \mathrm{AES\text{-}256\text{-}GCM}(K,\ N_j,\ P_j),
+\end{align*}
+where $[\,j = n-1\,]$ is one byte, 1 on the last segment and 0 elsewhere. Every header field enters
+$K$ or the nonces, so a changed header makes the first segment fail. The number of segments and
+the length of the last one follow from the file's length; a length with no valid reading is
+refused before anything is decrypted.
+\begin{itemize}
+  \item \emph{Whole-file check:} the file opens iff every $C_j$ authenticates under $K$ and $N_j$, in
+        order; then it is exactly the sealing of $P_0 \cdots P_{n-1}$.
+  \item \emph{Range read:} only the segments covering the range are authenticated; truncation and
+        extension are detected by the whole-file check, not by a range read.
+  \item \emph{Resumed download:} a complete segment that is followed by more bytes must open as a
+        non-final segment; only such verified segments count as progress.
+\end{itemize}
+Nonces do not repeat under a key because every file has its own $K$ (its own random salt, and
+originals and previews have different labels) and $(j, \text{last})$ is unique within a file.
+
+\subsection*{Eviction}
+\src{ARCHITECTURE §8.4; sync/src/lib.rs \texttt{ARCHIVE\_SEEN\_MS}}
+
+A cache may evict the original of item $i$, whose record now names file key $k$, iff some archive
+$a$ acknowledged a verified copy of $i$ under $k$, the acknowledgement was not withdrawn, and either
+$a$ was seen (a session now, or one that ended within $7 \times 24$ hours by this device's clock) or a
+second archive with another member id acknowledged $i$ under $k$.
+
+\subsection*{Epoch guard}
+\src{PROTOCOL §12.7; core/src/store.rs}
+
+A replica in epoch $E$ whose path has fingerprints $\mathit{fps}[\cdot]$ and cuts
+$\mathit{cuts}[\cdot]$ admits a version (or a tomb of an id) labelled $(e, \mathit{ef})$ with dot
+$p$ iff
+\[
+  \mathit{ef} = \mathit{fps}[e] \quad\text{and}\quad \bigl(e = E \;\text{ or }\; (e < E \text{ and } \mathit{cuts}[e] \text{ covers } p)\bigr).
+\]
+A delta or listing containing anything not admitted is refused whole.

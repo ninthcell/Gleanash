@@ -1,0 +1,68 @@
+\section{Numbers used in this paper}\label{app:numbers}
+
+Every number in this paper, as the software sets it on 10~December~2026. Each value was taken
+from the implementation or from a measurement recorded by the project.
+% Sources (not printed): fsync store/src/lib.rs fsync_every; tombs core/src/store.rs DEFAULT_TOMB_CAP;
+% delta piece, forward delay, 60 s, checksum ARCHITECTURE §4.5, §8.1, §8.2; 30 bytes ARCHITECTURE §4.7;
+% segments, file key ARCHITECTURE §3, FILE_FORMAT; 30 days store/src/lib.rs grace_ms; 10 min ARCHITECTURE §6.1;
+% 7 days sync/src/lib.rs ARCHIVE_SEEN_MS; 10 MiB core/src/wire.rs, net/src/frame.rs RELAY_BLOB_CAP;
+% recently deleted src/safety.rs GRACE_DAYS; PBKDF2 src/crypto.rs ITER;
+% pairing ARCHITECTURE §7.3, net/src/keys.rs PAIR_ITER; relay ARCHITECTURE §7.1, relay/wrangler.toml;
+% handshake and card PQC_DESIGN cost budget; lingering src/member.rs LINGER_ROOMS, LINGER_MS;
+% fingerprint PROTOCOL §12.7; carry margin core/src/member/carry.rs CARRY_MARGIN_MS; Lean counted in verify/SyncModel, verify/lean-toolchain;
+% refinement test verify/README; seeds tools/sweep.mjs; ProVerif verify/notes/protocol-pv.md;
+% fill queue order and its measurement verify/notes/blobs.md "대기열 순서" (sync/tests/live.rs scenario 8).
+
+{\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{7.6cm}>{\raggedright\arraybackslash}p{7.4cm}@{}}
+\toprule
+\textbf{What} & \textbf{Value} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{What} & \textbf{Value} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{2}{@{}l}{\textit{Storage and exchange}} \\
+Desktop journal forced to disk & every 0.4 s, or at once when another device waits \\
+Tombs kept before the horizon rises & 100,000 \\
+Size of one delta piece & about 192 KiB \\
+Delay before forwarding a received change & 100–300 ms \\
+Exchange without progress restarts after & 60 s \\
+Checksum width & 64 bits (two 32-bit lanes) \\
+Extra version-vector entry per unclean stop & about 30 bytes \\
+\multicolumn{2}{@{}l}{\textit{Files}} \\
+Segment size of sealed files & 64 KiB \\
+File key per photo & 32 bytes \\
+Files of deleted photos kept & 30 days \\
+Desktop clean-up of dead files runs every & 10 minutes \\
+Archive must have been seen within & 7 days \\
+Largest file through the relay tunnel & 10 MiB \\
+Archive scan for new files & about once a second; a find of at most 64 new files goes to the front of the queue, a larger one behind \\
+New item reaching an archive with a 3,000-item back-fill backlog, relay tunnel (one machine, local relay, no competing load, 12 trials) & before the queue order: 1.0 to about 40 s; after: 0.99–1.08 s \\
+The same over a direct connection & before: 0.94–2.85 s; after: 0.73–1.03 s \\
+``Recently deleted'' kept & 30 days \\
+``Recently deleted'' cap & 20,000 entries or 64 MB \\
+\multicolumn{2}{@{}l}{\textit{Keys, pairing and the relay}} \\
+Scrapbook key & 32 random bytes \\
+Password stretching (scrapbook and folder) & PBKDF2-HMAC-SHA384, 600,000 rounds \\
+Pairing code & 12 symbols, 60 bits, valid 10 minutes, one use \\
+Pairing code stretching & PBKDF2, 200,000 rounds \\
+Relay limits per room & 16 connections; 256 KiB per message; 300 messages/s per connection (burst 600); 8 GiB and 200,000 incoming messages per UTC day \\
+Old relay kept by a desktop after a move & up to 90 days \\
+Handshake size (format v4) & about 3.4 KB (3,365 bytes) \\
+Device identity card & about 11.8 KB, once per session \\
+\multicolumn{2}{@{}l}{\textit{Disconnection}} \\
+Lingering in older rooms & last 3 epochs, 180 days \\
+Epoch fingerprint & 80 bits \\
+Received items carried by a following device & held at least 10 minutes before the disconnection \\
+\multicolumn{2}{@{}l}{\textit{Verification}} \\
+Lean development & 43 files, about 22,700 lines, 1,030 theorems and lemmas \\
+Lean version & \texttt{v4.37.0-rc1} \\
+Storage refinement test & 100 runs × 300 steps; 10,586 deltas, 4,539 full comparisons \\
+Simulation seeds in the full verification run & 200 (core and sync), 300 (membership) \\
+ProVerif version & 2.05 \\
+\end{longtable}
+}
