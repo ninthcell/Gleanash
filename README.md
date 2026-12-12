@@ -2,11 +2,47 @@
 
 **Website: [gleanash.ninthcellstudio.com](https://gleanash.ninthcellstudio.com/)**
 
-![Gleanash on Windows: a scrapbook of art references with folders, tags and boards](docs/images/screenshot-desktop.webp)
+[![Gleanash: your personal reference scrapbook across PC, phone and tablet](docs/images/gleanash.webp)](https://gleanash.ninthcellstudio.com/)
 
 A light, **end-to-end encrypted** image library. Your pictures live on your own devices, encrypted with your library password, and sync directly between them. There is no server: a small relay only helps your devices find each other and passes along data it cannot read.
 
 Gleanash is free software under the [GNU General Public License v3.0](LICENSE): the desktop app, the web app, the relay and the Lean/ProVerif models of the sync protocol are all in this repository. You do not have to trust a server you cannot see, and you can check, build and host every part yourself.
+
+## How people use it
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**Collect on your phone, draw on your tablet**
+
+<img src="docs/images/collect-on-phone.webp" alt="A picture shared from a phone appears on the PC and on the tablet" width="100%">
+
+On the phone, share an image to Gleanash Go (Android) or paste it, straight into a folder. Your PC receives it and keeps the full original; Gleanash Go floating beside your drawing app on the tablet shows it right away.
+
+</td>
+<td width="50%" valign="top">
+
+**Send sketches back and forth with no cloud**
+
+<img src="docs/images/sketch-without-cloud.webp" alt="Sketching on a tablet with the references open beside it" width="100%">
+
+Sketch on the tablet with references open on your phone, save a work-in-progress into Gleanash Go and check it on the small screen right away. It is stored in your PC's scrapbook, not on a web drive, and everything crossing the internet is end-to-end encrypted.
+
+</td>
+</tr>
+<tr>
+<td colspan="2" valign="top">
+
+**On a work laptop, a Mac, or even inside VR**
+
+<img src="docs/images/any-browser.webp" alt="Gleanash Go in a VR headset's browser" width="100%">
+
+Open Gleanash Go in any up-to-date browser, with nothing to install: a VR headset beside your 3D or painting space, a Mac, a Chromebook, a school or studio machine. On a shared computer, tick "Public computer · don't remember this device" when you connect, and closing the tab leaves no scrapbook behind.
+
+</td>
+</tr>
+</table>
 
 > **There is no password recovery.** If you forget the library password, nobody can open the library. Write it down somewhere safe.
 
