@@ -105,7 +105,7 @@ When a change touches one of these, say so in the commit message and the pull re
 - Commit with explicit paths (`git commit -- <paths>`); never `git add -A` or `git add .`. `.claude/` and `verify/.lake` stay untracked.
 - **Never touch a real profile.** Use `GLEANASH_APPDATA=<temp dir>` for anything that starts the desktop app; the autostart tests write only `GleanashTest-<pid>`.
 - Kill every process you start: browsers, `wrangler`/`workerd`, test exes. Tests drive programs through CDP and the control channel, never through keyboard or mouse input.
-- Language: code comments in English. Documents are in English or Korean (the table above marks the Korean ones `(ko)`, as are `verify/README.md` and `verify/notes/`); keep each document in its language.
+- Language: code comments, commit messages and pull requests (title and description) in English. Documents are in English or Korean (the table above marks the Korean ones `(ko)`, as are `verify/README.md` and `verify/notes/`); keep each document in its language.
 - Comments and documents describe how things are; they point only to documents in this repository.
 - **Do not edit `verify/SyncModel/*.lean` unless the change is about the proof.** Refinement tests in `core/`, `store/` and `sync/` tie the code to those models. If one fails, fix the code or report it; do not weaken the test.
 - **"Bug is present" tests get flipped when fixed.** Some tests assert a known bug (they are named after it; VERIFY_FINDINGS lists them). When you fix the bug, rename the test and assert the fixed behaviour.

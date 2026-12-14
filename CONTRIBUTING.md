@@ -40,5 +40,6 @@ You need Rust and Node (the versions in `AGENTS.md`, "Build and test") and, for 
 ## Pull requests
 
 - Small, focused commits with messages that say why.
+- Commit messages and pull requests (title and description) are in English.
 - Say in the pull request what you ran and what passed.
 - Before your first pull request can be merged, accept the [Contributor License Agreement](CLA.md): the CLA Assistant bot asks you in the pull request, and you accept once with your GitHub account. You keep the copyright of your work. The agreement lets Ninthcell Studio also ship it in the official builds, for example through app stores, whose terms do not fit the GPL; your contribution stays available as free software in this repository.
