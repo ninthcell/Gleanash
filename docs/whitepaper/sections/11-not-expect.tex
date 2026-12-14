@@ -165,9 +165,14 @@
         disconnection, without appearing among its devices.
   \item \textbf{One device can overwrite everything.} A member device, or anyone using one that is
         unlocked, can rewrite every record with later stamps or delete everything, and the other
-        devices take it as ordinary edits. ``Recently deleted'' keeps only deletions, within its cap,
-        and the desktop's backup keeps one copy of the records that its next run replaces, so there is
-        no way to return the whole scrapbook to an earlier day \src{store/src/backup.rs}.
+        devices take it as ordinary edits, every archive included. ``Recently deleted'' keeps only
+        deletions, within its cap. The way back is the desktop's backup: ``Roll back to this date''
+        writes the records of one of its dated copies (the last 7 days, 4 weeks before them, and copies
+        pinned for 90 days after a mass change) back over the scrapbook as new edits that reach every
+        device, keeping records made since. It saves the present state first, so it can be undone, and
+        it does not start while a device that wrote the records it replaces is still a member. Without a
+        backup there is no way back \src{store/src/backup.rs; src/restore.rs; DESKTOP\_IPC
+        \texttt{restore\_to}}.
   \item Every device with the key is trusted. A member that turns hostile \emph{before} being
         disconnected can, for example, write a value under another member's stamp so that member's
         later re-applied edit does not win (\lean{forged_stamp_breaks}), or give a false
