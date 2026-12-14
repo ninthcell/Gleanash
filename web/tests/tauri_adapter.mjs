@@ -224,6 +224,18 @@ check("streamOriginal: null for an address-only item (nothing is decrypted for a
 await src.setPreview({ id: REC.ids[0] }, { thumb: new Blob([new Uint8Array([1, 2, 3])]), width: 10, height: 8, palette: [[1, 2, 3]], palette_w: [100] });
 const sp = sent[sent.length - 1];
 check("setPreview: the frame as base64 with its size and shares (the shell seals it)", sp.cmd === "set_preview" && sp.data === "AQID" && sp.width === 10 && sp.height === 8 && sp.palette.length === 1 && JSON.stringify(sp.palette_w) === "[100]", sp);
+// A picture the shell's decoder does not read (an AVIF): the page reads the held original from /o/<id> and decodes it.
+{
+  const asked = [];
+  ctx.fetch = async (url, init) => { asked.push({ url, init }); return { ok: true, blob: async () => new Blob([new Uint8Array([9, 9])]) }; };
+  const pic = await src.heldPicture({ id: REC.ids[0], ext: "avif", mime: "image/avif" });
+  check("heldPicture: the original from /o/<id>, without credentials", pic instanceof Blob && pic.size === 2 && asked.length === 1 && asked[0].url === `http://gl.localhost/o/${REC.ids[0]}` && asked[0].init.credentials === "omit", asked);
+  check("heldPicture: null for a video or an address-only item, nothing fetched",
+    (await src.heldPicture({ id: REC.ids[0], mime: "video/mp4" })) === null && (await src.heldPicture({ id: REC.ids[0], mime: "image/avif", pending: true })) === null && asked.length === 1);
+  ctx.fetch = async () => ({ ok: false, status: 404 });
+  check("heldPicture: null when the shell does not serve it", (await src.heldPicture({ id: REC.ids[0], mime: "image/avif" })) === null);
+  delete ctx.fetch;
+}
 
 // ---------------------------------------------------------------- folders, passwords, membership
 check("a wrong folder password: false, not an error", (await src.unlockFolder(REC.folder, "wrong")) === false);
