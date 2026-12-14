@@ -24,9 +24,14 @@ const VP = {
 /** Largest picture whose preview is made here: it is read whole and decoded in this page. */
 const PAGE_PICTURE_MAX = 64 * 1024 * 1024;
 
+/** Pictures the desktop's WebView2 (Chromium) never decodes: reading their originals there would only fail.
+ *  Safari decodes them, so the web app still tries. */
+const WEBVIEW_UNREADABLE = new Set(["image/heic", "image/heif", "image/tiff"]);
+
 /** A picture the page may make a preview of (not an SVG, a board, a link or a clip; not too big). */
 const pagePicture = (it) =>
-  (it.mime || "").startsWith("image/") && it.mime !== "image/svg+xml" && !it.board && !it.clip && it.ext !== "url" && (it.size || 0) <= PAGE_PICTURE_MAX;
+  (it.mime || "").startsWith("image/") && it.mime !== "image/svg+xml" && !it.board && !it.clip && it.ext !== "url" && (it.size || 0) <= PAGE_PICTURE_MAX &&
+  !(DS.kind === "tauri" && WEBVIEW_UNREADABLE.has(it.mime));
 
 /** An entry whose missing preview the page can make: a video's frame, or a picture it decodes. */
 const pagePreviewable = (it) => isVideo(it) || pagePicture(it);
