@@ -51,6 +51,12 @@ const relayUrl = `ws://127.0.0.1:${PORT}`;
 const r = spawnSync(process.execPath, [path.join(ROOT, "web", "build.mjs"), "--dev-create", `--out=${OUT}`, `--relay=${relayUrl}`], { encoding: "utf8" });
 if (r.status !== 0) { console.error(r.stderr); process.exit(1); }
 console.log("  " + r.stdout.trim());
+// A GIF of two 1×1 frames (black, then white), served beside the app: a "Copy image" of it is pasted below.
+{
+  const frame = (data) => "21f904000a000000" + "2c00000000010001000002" + "02" + data + "00";
+  fs.writeFileSync(path.join(OUT, "blink.gif"), Buffer.from("474946383961" + "01000100800000" + "000000ffffff" + "21ff0b" + Buffer.from("NETSCAPE2.0").toString("hex") + "0301000000" +
+    frame("4401") + frame("4c01") + "3b", "hex"));
+}
 const relay = await startRelay({ port: PORT });
 const srv = await serveDist(OUT);
 const browsers = [], procs = [];
@@ -216,14 +222,19 @@ try {
     const f = new File([await mk(50, 50, ["#111", "#eee"])], "image.png", { type: "image/png" });
     await addFromClipboard({ files: [f], html: '<img src="https://pics.example/orig.png">' }); await new Promise((r) => setTimeout(r, 700)); closeAll(); await new Promise((r) => setTimeout(r, 500));
     const pasted = S.lib.items.find((i) => i.url === "https://pics.example/orig.png");
+    const blink = location.origin + "/blink.gif?w=1";
+    await addFromClipboard({ files: [new File([await mk(1, 1, ["#fff", "#fff"])], "image.png", { type: "image/png" })], html: '<img src="' + blink + '">' }); await new Promise((r) => setTimeout(r, 700)); closeAll(); await new Promise((r) => setTimeout(r, 500));
+    const g = S.lib.items.find((i) => i.url === blink);
+    const gif = g && { ext: g.ext, mime: g.mime, w: g.width, head: String.fromCharCode(...new Uint8Array(await (await originalBlob(g)).arrayBuffer()).slice(0, 6)) };
     const dt = new DataTransfer(); dt.items.add(new File([await mk(60, 40, ["#a00", "#0a0"])], "dropped.jpg", { type: "image/jpeg" }));
     document.dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
     for (let i = 0; i < 50 && !S.lib.items.some((x) => x.name === "dropped"); i++) await new Promise((r) => setTimeout(r, 100));
     closeAll(); await new Promise((r) => setTimeout(r, 400));
-    return { links, pasted: pasted && { pending: pasted.pending, thumb: pasted.has_thumb, name: pasted.name }, dropped: S.lib.items.some((x) => x.name === "dropped" && x.has_thumb), added: S.lib.items.length - n0 }; })()`);
+    return { links, pasted: pasted && { pending: pasted.pending, thumb: pasted.has_thumb, name: pasted.name }, gif, dropped: S.lib.items.some((x) => x.name === "dropped" && x.has_thumb), added: S.lib.items.length - n0 }; })()`);
   check(clip.links.length === 2 && clip.links.every((l) => l.pending), "pasted web addresses → address-only items (no download from the browser, §7)", clip);
   check(clip.pasted && !clip.pasted.pending && clip.pasted.thumb && /^붙여넣은 이미지/.test(clip.pasted.name), "a pasted picture keeps its web address as the source", clip.pasted);
-  check(clip.dropped && clip.added === 4, "a dropped file is added", clip);
+  check(clip.gif && clip.gif.ext === "gif" && clip.gif.mime === "image/gif" && clip.gif.w === 1 && clip.gif.head === "GIF89a", "a pasted frame of a GIF: the GIF at its address is kept, so the viewer plays it", clip.gif);
+  check(clip.dropped && clip.added === 5, "a dropped file is added", clip);
 
   // ---------------------------------------------------------------- pairing: A offers, B joins
   console.log("pairing: A adds a device, B scans the QR");

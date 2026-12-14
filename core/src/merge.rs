@@ -256,6 +256,13 @@ pub struct ItemDoc {
     /// The elements of a board.
     #[serde(rename = "_board", skip_serializing_if = "BTreeMap::is_empty")]
     pub elements: crate::board::Elements,
+    /// Fields this version does not know (of the item or of its file group,
+    /// written by a newer app), kept as they are and written back after the
+    /// known ones. One with a stamp of its own name in `_h` merges as a field
+    /// of its own (the larger stamp wins); one without belongs to the file
+    /// group and goes with its `file` stamp ([`join_rest`]).
+    #[serde(flatten)]
+    pub rest: BTreeMap<String, serde_json::Value>,
 }
 
 /// An item as the user interface shows it.
@@ -422,8 +429,25 @@ pub fn merge_item(sibs: &[(Dot, ItemDoc)]) -> Option<ItemDoc> {
         join_sets(&mut out.folders, &d.folders);
         crate::board::join(&mut out.elements, &d.elements);
     }
+    let docs: Vec<&ItemDoc> = s.iter().map(|(_, d)| d).collect();
+    out.rest = join_rest(&docs, |k| &s[winner(&s, k)].1);
     out.h.retain(|_, v| !v.is_empty());
     Some(out)
+}
+
+/// The unknown fields ([`ItemDoc::rest`]) of the merge of `docs`: each
+/// from the document `pick` gives for its stamp key, its own name when a
+/// document stamps it and else `"file"`. A field absent there is absent.
+pub(crate) fn join_rest<'a>(docs: &[&'a ItemDoc], pick: impl Fn(&str) -> &'a ItemDoc) -> BTreeMap<String, serde_json::Value> {
+    let keys: BTreeSet<&String> = docs.iter().flat_map(|d| d.rest.keys()).collect();
+    let mut out = BTreeMap::new();
+    for k in keys {
+        let own = docs.iter().any(|d| d.h.get(k).is_some_and(|s| !s.is_empty()));
+        if let Some(v) = pick(if own { k } else { "file" }).rest.get(k) {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------- folders
@@ -1700,6 +1724,47 @@ mod tests {
         let json = serde_json::to_string(&x).unwrap();
         assert!(json.contains("\"_h\"") && json.contains("\"_tags\":{\"a\":[") && json.contains("null]") && json.contains("\"ext\":\"jpg\""));
         assert_eq!(serde_json::from_str::<ItemDoc>(&json).unwrap(), x);
+    }
+
+    /// A newer app's item: `mood`, a field of its own (stamped in `_h`), and
+    /// `depth`, a field of the file group (no stamp of its own).
+    fn newer(mood: &str, mood_at: &str, depth: u32, file_at: &str) -> ItemDoc {
+        let mut v = serde_json::json!({"name": "x", "ext": "png", "added": 1, "_h": {"name": "0", "file": file_at, "mood": mood_at}});
+        v["mood"] = mood.into();
+        v["depth"] = depth.into();
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn unknown_item_fields_are_kept_and_merge_by_their_stamp_or_the_file_group() {
+        let d = newer("calm", "5", 16, "3");
+        assert_eq!(d.rest.keys().collect::<Vec<_>>(), ["depth", "mood"]);
+        assert_eq!((d.file.ext.as_str(), d.name.as_str()), ("png", "x"), "known fields are not in `rest`");
+        // Written back after the known fields, and read again as they were.
+        let json = serde_json::to_string(&d).unwrap();
+        assert!(json.ends_with(r#""_h":{"file":"3","mood":"5","name":"0"},"depth":16,"mood":"calm"}"#), "{json}");
+        assert_eq!(serde_json::to_string(&serde_json::from_str::<ItemDoc>(&json).unwrap()).unwrap(), json);
+        // An edit here keeps them.
+        let mut e = merge_item(&[(Dot::new("A", 1), d.clone())]).unwrap();
+        e.set_name("y", &mut Clock::new("B"), 10);
+        assert_eq!(e.rest, d.rest);
+        // A field with its own stamp: the larger stamp; a file field: the file group's winner.
+        let (x, y) = (newer("calm", "5", 16, "3"), newer("wild", "4", 32, "6"));
+        let m = merge_item(&[(Dot::new("A", 1), x.clone()), (Dot::new("B", 1), y.clone())]).unwrap();
+        assert_eq!((&m.rest["mood"], &m.rest["depth"], m.file.ext.as_str()), (&serde_json::json!("calm"), &serde_json::json!(32), "png"));
+        let n = merge_item(&[(Dot::new("B", 1), y.clone()), (Dot::new("A", 1), x.clone())]).unwrap();
+        assert_eq!(serde_json::to_string(&n).unwrap(), serde_json::to_string(&m).unwrap());
+        // The winner without the field (an older app rewrote the file group): it is gone with the group.
+        let mut old = y.clone();
+        old.rest.clear();
+        let m = merge_item(&[(Dot::new("A", 1), x.clone()), (Dot::new("B", 1), old)]).unwrap();
+        assert_eq!(m.rest.keys().collect::<Vec<_>>(), ["mood"]);
+        // An entry of two records: the representative's file fields; an
+        // edit of the entry keeps each member's own.
+        let m = crate::dedupe::merge_entry(&[("r2", &y), ("r1", &x)]).unwrap();
+        assert_eq!((&m.rest["mood"], &m.rest["depth"]), (&serde_json::json!("calm"), &serde_json::json!(16)));
+        let (w, _) = crate::dedupe::plan_edit(&[("r1".into(), x.clone()), ("r2".into(), y.clone())], &mut Clock::new("C"), 20, |d, c, now| d.set_name("z", c, now));
+        assert_eq!(w.iter().map(|(_, d)| (d.rest["mood"].clone(), d.rest["depth"].clone())).collect::<Vec<_>>(), [(serde_json::json!("calm"), serde_json::json!(16)), (serde_json::json!("calm"), serde_json::json!(32))]);
     }
 
     fn seal(key: Option<&str>, plain: &impl Serialize) -> String {

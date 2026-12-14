@@ -148,9 +148,15 @@ async function makePreview(file) {
     const url = URL.createObjectURL(await lhvcBlob(file)); // MV-HEVC gives a frame too (4d-lhvc.js)
     try { return await videoPreviewFrom(url, { preload: "auto" }); } finally { URL.revokeObjectURL(url); }
   }
-  if (!type.startsWith("image/") || type === "image/svg+xml") return null;
+  if (!type.startsWith("image/")) return null;
+  if (type === "image/svg+xml") return svgPreviewFrom(file);
+  return picturePreviewFrom(file);
+}
+
+/** The preview of a picture (a File or Blob) as this browser decodes it, turned as its EXIF says, or null when it cannot. */
+async function picturePreviewFrom(blob) {
   let bmp;
-  try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (_) { return null; }
+  try { bmp = await createImageBitmap(blob, { imageOrientation: "from-image" }); } catch (_) { return null; }
   const W = bmp.width, H = bmp.height, k = Math.min(1, PREVIEW_MAX / Math.max(W, H));
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
@@ -159,6 +165,47 @@ async function makePreview(file) {
   if (bmp.close) bmp.close();
   const thumb = await new Promise((r) => c.toBlob(r, alpha ? "image/png" : "image/jpeg", 0.82));
   return thumb ? { thumb, width: W, height: H, palette, palette_w: weights } : null;
+}
+
+/** An SVG's preview: the page rasterizes it through an <img> (a blob: URL) at preview size, as a PNG with its alpha,
+ *  palette and own size. An SVG in an <img> runs no script and loads no outside resource, and it is never put in the
+ *  DOM (no innerHTML); the same-origin blob leaves the canvas readable. Null when this browser cannot decode it. */
+async function svgPreviewFrom(blob) {
+  const url = URL.createObjectURL(blob);
+  const img = new Image();
+  img.src = url;
+  try {
+    await img.decode();
+    const [W, H] = svgSize(await blob.text(), img.naturalWidth, img.naturalHeight);
+    const k = Math.min(1, PREVIEW_MAX / Math.max(W, H));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const { palette, weights } = sample48((ctx, w, h) => ctx.drawImage(img, 0, 0, w, h), W, H);
+    const thumb = await new Promise((r) => c.toBlob(r, "image/png"));
+    return thumb ? { thumb, width: W, height: H, palette, palette_w: weights } : null;
+  } catch (_) { return null; }
+  finally { URL.revokeObjectURL(url); }
+}
+
+/** An SVG image that states neither a width and height nor a viewBox (the replaced element's default object size,
+ *  as a browser draws it in an <img>). */
+const SVG_DEFAULT_SIZE = [300, 150];
+
+/** An SVG's pixel size: what naturalWidth/naturalHeight decoded to when the root states a width and height, else
+ *  its viewBox, else the browser's natural size, else the default. */
+function svgSize(text, naturalWidth, naturalHeight) {
+  const tag = (/<svg\b[^>]*>/i.exec(text) || [""])[0];
+  const attr = (name) => {
+    const m = new RegExp("\\s" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", "i").exec(tag);
+    return m ? (m[1] ?? m[2]).trim() : "";
+  };
+  const abs = (v) => v !== "" && !/%\s*$/.test(v);
+  if (abs(attr("width")) && abs(attr("height")) && naturalWidth > 0 && naturalHeight > 0) return [naturalWidth, naturalHeight];
+  const vb = attr("viewBox").split(/[\s,]+/).filter(Boolean).map(Number);
+  if (vb.length === 4 && vb.every(Number.isFinite) && vb[2] > 0 && vb[3] > 0) return [Math.max(1, Math.round(vb[2])), Math.max(1, Math.round(vb[3]))];
+  if (naturalWidth > 0 && naturalHeight > 0) return [naturalWidth, naturalHeight];
+  return SVG_DEFAULT_SIZE;
 }
 
 function uploadDefaults() {
