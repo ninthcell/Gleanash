@@ -53,24 +53,46 @@ fn pixels(bytes: &[u8]) -> u64 {
     r.and_then(|r| r.into_dimensions().ok()).map_or(0, |(w, h)| u64::from(w) * u64::from(h))
 }
 
-/// More than one frame (GIF, WebP, APNG).
-fn moving(bytes: &[u8]) -> bool {
+/// The frames of an animation (GIF, animated WebP, APNG), decoded one at a
+/// time; None for any other file.
+fn frames(bytes: &[u8]) -> Option<image::Frames<'_>> {
     use image::codecs::{gif::GifDecoder, png::PngDecoder, webp::WebPDecoder};
     let r = Cursor::new(bytes);
-    match image::guess_format(bytes) {
-        Ok(image::ImageFormat::Gif) => GifDecoder::new(r).is_ok_and(|d| d.into_frames().take(2).filter(Result::is_ok).count() > 1),
-        Ok(image::ImageFormat::WebP) => WebPDecoder::new(r).is_ok_and(|d| d.has_animation()),
-        Ok(image::ImageFormat::Png) => PngDecoder::new(r).is_ok_and(|d| d.is_apng().unwrap_or(false)),
-        _ => false,
+    match image::guess_format(bytes).ok()? {
+        image::ImageFormat::Gif => GifDecoder::new(r).ok().map(|d| d.into_frames()),
+        image::ImageFormat::WebP => WebPDecoder::new(r).ok().filter(|d| d.has_animation()).map(|d| d.into_frames()),
+        image::ImageFormat::Png => PngDecoder::new(r).ok().filter(|d| d.is_apng().unwrap_or(false)).and_then(|d| d.apng().ok()).map(|d| d.into_frames()),
+        _ => None,
     }
+}
+
+/// More than one frame (GIF, WebP, APNG).
+fn moving(bytes: &[u8]) -> bool {
+    frames(bytes).is_some_and(|f| f.take(2).filter(Result::is_ok).count() > 1)
+}
+
+/// How many frames of an animation are compared with a still.
+const FRAMES_LOOKED_AT: usize = 1000;
+
+/// Is the still `held` one of the frames of the animation `got`? A browser's
+/// "Copy image" of a GIF copies the frame on screen at that moment.
+fn a_frame_of(held: &[u8], got: &[u8]) -> bool {
+    let (Some(still), Some(frames)) = (crate::backend::Look::of_file(held), frames(got)) else { return false };
+    frames.take(FRAMES_LOOKED_AT).map_while(Result::ok).any(|f| crate::backend::Look::of(&image::DynamicImage::ImageRgba8(f.into_buffer())).same(&still))
 }
 
 /// Is `got` the picture `held`, and better: more pixels, or as many and
 /// lossless where `held` is not (`rendered`: just as many is enough)? A still
-/// is never better than the animation it is the first frame of.
+/// is never better than the animation it is the first frame of; an animation
+/// is better than a still of any of its frames that has no more pixels.
 fn better(held: &[u8], got: &[u8], rendered: bool) -> bool {
-    if got == held || (moving(held) && !moving(got)) {
+    if got == held {
         return false;
+    }
+    match (moving(held), moving(got)) {
+        (true, false) => return false,
+        (false, true) => return pixels(got) >= pixels(held) && a_frame_of(held, got),
+        _ => {}
     }
     let (a, b) = (pixels(held), pixels(got));
     let png = |x: &[u8]| matches!(image::guess_format(x), Ok(image::ImageFormat::Png));

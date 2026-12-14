@@ -60,9 +60,28 @@ fn upright(bytes: &[u8]) -> Option<image::DynamicImage> {
 /// difference hashes of their 32×32 grey versions at most 10 bits apart.
 pub fn same_picture(a: &[u8], b: &[u8]) -> bool {
     let (Some(a), Some(b)) = (upright(a), upright(b)) else { return false };
-    let shape = |i: &image::DynamicImage| f64::from(i.width()) / f64::from(i.height().max(1));
-    let (sa, sb) = (shape(&a), shape(&b));
-    (sa - sb).abs() <= 0.02 * sa.max(sb) && (difference_hash(&a) ^ difference_hash(&b)).count_ones() <= 10
+    Look::of(&a).same(&Look::of(&b))
+}
+
+/// What [`same_picture`] compares of a decoded picture: its shape and difference hash.
+pub(crate) struct Look {
+    shape: f64,
+    hash: u64,
+}
+
+impl Look {
+    pub(crate) fn of(img: &image::DynamicImage) -> Look {
+        Look { shape: f64::from(img.width()) / f64::from(img.height().max(1)), hash: difference_hash(img) }
+    }
+
+    /// The file `bytes` decoded and turned upright (of a moving one the first frame).
+    pub(crate) fn of_file(bytes: &[u8]) -> Option<Look> {
+        upright(bytes).map(|i| Look::of(&i))
+    }
+
+    pub(crate) fn same(&self, o: &Look) -> bool {
+        (self.shape - o.shape).abs() <= 0.02 * self.shape.max(o.shape) && (self.hash ^ o.hash).count_ones() <= 10
+    }
 }
 
 fn difference_hash(img: &image::DynamicImage) -> u64 {

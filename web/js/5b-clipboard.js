@@ -2,7 +2,7 @@
 // Ctrl/⌘+V adds what is on the clipboard to the folder being viewed: files
 // (or folders, where the browser passes them) copied in Explorer/Finder, a
 // copied picture (screenshot, "Copy image" in a browser: the original file is
-// kept with its address), or web addresses (saved as address-only items). A
+// kept with its address; of a GIF the GIF itself, where its site allows it), or web addresses (saved as address-only items). A
 // picture that comes as an address only (dragged from another tab) is fetched
 // first, where its site allows it.
 // Without a keyboard (tablet): the add button (＋) → "붙여넣기" reads the clipboard on request.
@@ -79,6 +79,26 @@ async function fetchPicture(url) {
   }
 }
 
+/** Width × height of a picture file, or null. */
+async function pictureSize(file) {
+  try { const b = await createImageBitmap(file); const s = [b.width, b.height]; if (b.close) b.close(); return s; } catch (_) { return null; }
+}
+
+/**
+ * "Copy image" of a GIF on a web page puts a PNG of the frame on screen on the clipboard, with the GIF's address in
+ * the copied HTML. The GIF at that address (`src` names a `.gif`), when its site gives it to this page and it is as
+ * large as the pasted picture, is what the person copied: that file, else null. `receiving` as in pastedContent.
+ */
+async function pastedGif(still, src, receiving) {
+  if (still.type !== "image/png" || !/\.gif$/i.test(src.split(/[?#]/)[0])) return null;
+  const done = receiving && receiving();
+  const gif = await fetchPicture(src);
+  if (done) await done();
+  if (!gif || gif.type !== "image/gif") return null;
+  const [a, b] = await Promise.all([pictureSize(still), pictureSize(gif)]);
+  return a && b && a[0] === b[0] && a[1] === b[1] ? gif : null;
+}
+
 function isTyping(t) {
   return !!(t && t.closest && t.closest("input, textarea, select, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']"));
 }
@@ -130,7 +150,9 @@ async function pastedContent({ files = [], entries = [], html = "", text = "", l
   }
   const src = imgSrc(html);
   if (files.length) {
-    const named = files.map((f) => (f.name && !/^image\.(png|jpe?g|gif|webp)$/i.test(f.name) ? f : new File([f], pastedName(f.type), { type: f.type || "image/png" })));
+    let named = files.map((f) => (f.name && !/^image\.(png|jpe?g|gif|webp)$/i.test(f.name) ? f : new File([f], pastedName(f.type), { type: f.type || "image/png" })));
+    // A GIF copied from a web page comes as a still of one frame: the GIF itself, where its site gives it.
+    if (src && named.length === 1) { const gif = await pastedGif(named[0], src, receiving); if (gif) named = [gif]; }
     // One picture copied or dragged from a web page keeps its address.
     if (src && named.length === 1) named[0].sourceUrl = src;
     return { files: named, urls: [] };

@@ -2890,6 +2890,45 @@ fn a_pasted_picture_is_in_before_its_original_is_downloaded() {
     ok(&c, json!({"cmd": "close"}));
 }
 
+/// A GIF on a web page copied with "Copy image": the clipboard holds a still of the frame shown at that moment, not
+/// the first one. The GIF at its address replaces it, so the viewer plays it; a GIF none of whose frames is the
+/// pasted picture does not.
+#[test]
+fn a_pasted_frame_of_a_gif_becomes_the_gif() {
+    let t = Tmp::new("pastegif");
+    let gif_of = |seeds: &[u32]| {
+        let mut gif = vec![];
+        {
+            let mut e = image::codecs::gif::GifEncoder::new(&mut gif);
+            e.set_repeat(image::codecs::gif::Repeat::Infinite).unwrap();
+            for seed in seeds {
+                e.encode_frame(image::Frame::new(image::DynamicImage::ImageRgb8(scene(*seed, 64, 48)).to_rgba8())).unwrap();
+            }
+        }
+        gif
+    };
+    let (gif, other) = (gif_of(&[1, 2, 3]), gif_of(&[4, 5]));
+    let web = vec![("https://cdn.example/move.gif", Page::Media(gif.clone(), "move.gif".into())), ("https://cdn.example/other.gif", Page::Media(other, "other.gif".into()))];
+    let (c, s, _) = link_library(&t, web);
+    let paste = |seed: u32, source: &str| {
+        let rgba = image::DynamicImage::ImageRgb8(scene(seed, 64, 48)).to_rgba8().into_raw();
+        let r = ok(&c, json!({"cmd": "paste_image", "width": 64, "height": 48, "rgba": crate::crypto::b64e(&rgba), "source": source}));
+        r["ids"][0].as_str().unwrap().to_string()
+    };
+    // The second frame was on screen.
+    let id = paste(2, "https://cdn.example/move.gif");
+    assert_eq!(s.item_of(&id).unwrap().ext, "png");
+    assert_eq!(s.run_upgrades(), 1);
+    let it = s.item_of(&id).unwrap();
+    assert!(it.ext == "gif" && it.mime == "image/gif" && it.name == "move" && it.width == 64 && it.height == 48, "{it:?}");
+    assert_eq!(s.read_file(&id, "original").unwrap(), gif);
+    // Another animation at the address: the pasted picture stays.
+    let id = paste(2, "https://cdn.example/other.gif");
+    assert_eq!(s.run_upgrades(), 0);
+    assert_eq!(s.item_of(&id).unwrap().ext, "png");
+    ok(&c, json!({"cmd": "close"}));
+}
+
 /// Names the browser did not give, several files, a file already there, a drag of addresses only, bad bytes.
 #[test]
 fn web_drop_names_merges_and_addresses_only() {
