@@ -9,7 +9,9 @@
 //     commit, the card shows it, and no long task on the way
 //  3. a video this browser cannot play keeps its badge: one attempt, no retry
 //  4. a fast scroll decodes nothing; once it stops, the frame is made
-// And before them, a picture added here: its record has the palette and the share of each colour (`palette_w`).
+// And before them, a picture added here: its record has the palette and the share of each colour (`palette_w`);
+//  0. an AVIF added without a preview (the desktop's decoder does not read it) gets one lazily from the
+//     original held here; a file the browser cannot decode keeps its placeholder after one attempt
 //
 //   node web/tests/video_thumb.mjs [browser.exe] [--port 8931]
 // Needs ffmpeg for the test videos (the steps are skipped without it).
@@ -43,6 +45,14 @@ const mk = (name, size, secs) => {
 };
 const haveVideo = mk("clip-a.webm", "1280x720", 3) && mk("clip-b.webm", "640x360", 2);
 if (!haveVideo) console.log("  (no ffmpeg: the video steps are skipped)");
+// An AVIF still: the desktop's decoder does not read it, the browser does.
+const haveAvif = (() => {
+  try {
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=320x200", "-frames:v", "1", "-c:v", "libaom-av1", "-still-picture", "1", path.join(OUT, "pic.avif")]);
+    return true;
+  } catch (_) { return false; }
+})();
+if (!haveAvif) console.log("  (no ffmpeg with libaom: the AVIF step is skipped)");
 
 const srv = await serveDist(OUT);
 // The desktop's case: the original on another origin (http://gl.localhost there) with CORS
@@ -89,6 +99,31 @@ try {
     return { palette: it.palette, palette_w: it.palette_w };
   })()`);
   check(JSON.stringify(pic) === '{"palette":[[200,10,10],[10,10,200]],"palette_w":[75,25]}', "a picture added here records its colours and the share of each", pic);
+
+  if (haveAvif) {
+    // ---------------------------------------------------------------- 0. a picture added without a preview (an AVIF from the desktop)
+    console.log("0: a picture added without a preview gets one where it is shown");
+    const av = await a.js(`(async () => {
+      const file = new File([await (await fetch("/pic.avif")).blob()], "pic.avif", { type: "image/avif" });
+      const id = await addLocalFile(file, {}, null);
+      const junk = await addLocalFile(new File([new TextEncoder().encode("not a picture at all")], "junk.avif", { type: "image/avif" }), {}, null);
+      await refreshLib();
+      refresh();
+      return { id, junk, before: itemById(id).has_thumb };
+    })()`);
+    check(av && av.before === false, "added without a preview (as the desktop adds an AVIF)", av);
+    check(await a.until(`itemById(${JSON.stringify(av.id)}).has_thumb === true`, 30000), "the queue made one for the visible card from the original held here");
+    const avMade = await a.js(`(async () => {
+      const it = itemById(${JSON.stringify(av.id)});
+      const u = await thumbURL(it);
+      const img = await new Promise((res) => { const i = new Image(); i.onload = () => res([i.naturalWidth, i.naturalHeight]); i.onerror = () => res(null); i.src = u; });
+      return { w: it.width, h: it.height, thumb: img, palette: it.palette.length, sealed: await L.store.blobs.has(it.id, "thumb") };
+    })()`);
+    check(avMade && avMade.w === 320 && avMade.h === 200 && avMade.thumb && avMade.thumb[0] === 320 && avMade.palette > 0 && avMade.sealed, "the preview has the picture's size and palette, sealed here", avMade);
+    check(await a.until(`VP.failed.has(${JSON.stringify(av.junk)})`, 15000), "a file the browser cannot decode: one attempt, remembered");
+    check(await a.js(`itemById(${JSON.stringify(av.junk)}).has_thumb === false && /^decode/.test(videoPreviewWhy(${JSON.stringify(av.junk)}))`), "…it keeps its placeholder, with the reason");
+    await a.until(`!VP.busy && VP.queue.length === 0`, 20000);
+  }
 
   if (haveVideo) {
     // ---------------------------------------------------------------- 1. added here: the frame is made first
