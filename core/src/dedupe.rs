@@ -19,7 +19,7 @@
 //!   that existed then; anything else out of the trash keeps it out).
 
 use crate::hlc::Clock;
-use crate::merge::{decode, join_sets, join_stamps, merge_item, ItemDoc, ItemView, Tree, View};
+use crate::merge::{decode, join_rest, join_sets, join_stamps, merge_item, ItemDoc, ItemView, Tree, View};
 use crate::store::{Record, Replica, Version};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -107,6 +107,7 @@ pub fn merge_entry(members: &[(&str, &ItemDoc)]) -> Option<ItemDoc> {
         None => out.h.remove("file"),
     };
     let docs: Vec<&ItemDoc> = s.iter().map(|(_, d)| *d).collect();
+    out.rest = join_rest(&docs, |k| if k == "file" { rep } else { win(k) });
     if in_trash(&docs) {
         let mut best: Option<&ItemDoc> = None;
         for d in docs.iter().filter(|d| d.deleted > 0) {
@@ -148,6 +149,10 @@ pub fn plan_edit<R>(members: &[(String, ItemDoc)], c: &mut Clock, now: u64, f: i
             }
             if !file {
                 d.file = own.file.clone();
+                // So are the unknown fields of the file group (those without
+                // a stamp of their own, [`ItemDoc::rest`]).
+                d.rest.retain(|k, _| m.h.contains_key(k));
+                d.rest.extend(own.rest.iter().filter(|(k, _)| !m.h.contains_key(*k)).map(|(k, v)| (k.clone(), v.clone())));
             }
             if !trash {
                 d.deleted = own.deleted;

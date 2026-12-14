@@ -8,7 +8,8 @@
 //!
 //! Merge: per element id the version with the larger stamp wins as a whole,
 //! tombstones included ([`join`]). Everything else (name, tags, folders, trash)
-//! merges as for any item.
+//! merges as for any item. Element fields this version does not know are kept
+//! ([`Element::rest`]), so a field added later survives an older app's rewrite.
 //!
 //! This module is the one place that decides what a board looks like, so the
 //! desktop (`Session::board_*`) and the browser (`merge.board_*`) write the
@@ -65,8 +66,9 @@ fn zero<T: Default + PartialEq>(v: &T) -> bool {
 }
 
 /// One element of a board. Zero, empty and false fields are left out of the
-/// JSON. The derived order (stamp first, then content) is the merge order.
-#[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// JSON. Its order ([`Ord`]: stamp first, then the fields in the order they
+/// are declared, then [`Element::rest`]) is the merge order.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Element {
     /// Stamp of the write that made this version ([`crate::hlc`]).
@@ -120,7 +122,60 @@ pub struct Element {
     /// means none).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub g: String,
+    /// Fields this version does not know (written by a newer app), kept as
+    /// they are: a rewrite of the board (any edit, by this app) writes them
+    /// back, and they go with the element through merges, `board_get` and the
+    /// summary's `rev`. Never taken from a user's input ([`Element::clean`]).
+    /// Written after the known fields.
+    #[serde(flatten)]
+    pub rest: BTreeMap<String, serde_json::Value>,
 }
+
+impl Element {
+    /// The fields this version knows, in the merge order.
+    /// (Two tuples: `Ord` stops at twelve fields.)
+    #[allow(clippy::type_complexity)]
+    fn known(&self) -> ((&str, bool, &str, &str, &str, &str, i32, i32, u32, u32, i32, u8), (u32, u8, bool, bool, &str, &str)) {
+        let e = self;
+        ((&e.h, e.del, &e.t, &e.src, &e.sch, &e.text, e.x, e.y, e.w, e.ar, e.r, e.f), (e.size, e.color, e.bg, e.gray, &e.z, &e.g))
+    }
+}
+
+/// [`Element::rest`] as written (`serde_json` writes object keys sorted), so
+/// two versions compare equal exactly when they write the same bytes.
+fn rest_json(rest: &BTreeMap<String, serde_json::Value>) -> String {
+    serde_json::to_string(rest).unwrap_or_default()
+}
+
+/// The merge order. Two versions of one element with the same stamp differ
+/// only when one was rewritten by an app that dropped fields it did not know
+/// (apps before [`Element::rest`]); the one with more fields wins: after the
+/// known fields, no unknown field is smallest, then the JSON of `rest`.
+///
+/// An app that knows a field this one keeps in `rest` must order the same
+/// way, or two devices could merge differently: compare the fields of this
+/// version as here, then the JSON object of every later field (known to it
+/// or not, absent ones left out) the same way, empty smallest.
+impl Ord for Element {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        self.known().cmp(&o.known()).then_with(|| match (self.rest.is_empty(), o.rest.is_empty()) {
+            (true, true) => std::cmp::Ordering::Equal,
+            (a, b) if a != b => b.cmp(&a),
+            _ => rest_json(&self.rest).cmp(&rest_json(&o.rest)),
+        })
+    }
+}
+impl PartialOrd for Element {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl PartialEq for Element {
+    fn eq(&self, o: &Self) -> bool {
+        self.cmp(o).is_eq()
+    }
+}
+impl Eq for Element {}
 
 /// Element id → element.
 pub type Elements = BTreeMap<String, Element>;
@@ -154,7 +209,8 @@ fn valid_ref(s: &str) -> bool {
 
 impl Element {
     /// The stored form of an element a user puts: the fields of its kind only,
-    /// each checked. `h` and `del` are not taken from the input.
+    /// each checked. `h`, `del` and unknown fields (`rest`) are not taken
+    /// from the input.
     fn clean(&self) -> Result<Element, BoardError> {
         let bad = || BoardError::Element;
         let mut e = Element { t: self.t.clone(), z: self.z.clone(), g: self.g.clone(), ..Default::default() };
@@ -211,7 +267,8 @@ pub struct Summary {
     pub n: u32,
     /// `[x, y, w, h]` around them, in units (all 0 for an empty board).
     pub bbox: [i64; 4],
-    /// A hash of the elements shown: changes when what is drawn changes.
+    /// A hash of the elements shown: changes when what is drawn changes
+    /// (unknown fields included: a newer app may draw them).
     pub rev: String,
 }
 
@@ -513,6 +570,12 @@ pub fn edit(v: &View, doc: &mut ItemDoc, change: &Edit, c: &mut Clock, now: u64)
                 None => link(v, scope.as_deref(), &mut e)?,
             }
         }
+        // Fields this version does not know stay with an element put again
+        // as the same kind (a picture: of the same item): moving a picture
+        // here keeps what a newer app added to it. Never from the input.
+        if let Some(x) = cur.filter(|x| x.t == e.t && (e.t != "img" || x.src == e.src)) {
+            e.rest = x.rest.clone();
+        }
         if cur.is_some_and(|x| Element { h: String::new(), ..x.clone() } == e) {
             continue;
         }
@@ -549,7 +612,9 @@ pub struct Content {
     pub id: String,
     /// `FileInfo.board.v`.
     pub v: u32,
-    /// The elements on the board, without stamps.
+    /// The elements on the board, without stamps, with their unknown fields
+    /// (the screen draws what it knows; [`edit`] ignores them in a put and
+    /// keeps the stored element's).
     pub elements: Elements,
     /// Element id → id of the entry it shows here. A picture element without
     /// one shows nothing here (deleted, or in a locked folder not opened).

@@ -139,6 +139,19 @@ const canonB = (o) => JSON.stringify(o, (_, x) => (x && typeof x === "object" &&
 check(brd && brd.file.board && brd.file.board.v === 1 && brd.file.mime === "application/x-gleanash-board" && canonB(brd.board) === canonB(D.expect.board.board), "the desktop's mood board in the list: `board` summary (n, bbox, rev)", brd);
 const bg = HCore.call("merge.board_get", { h, keys: S.keys(), id: "brd" });
 check(canonB(bg) === canonB(D.expect.board) && bg.board.n === 2 && bg.elements.txt1.text === "손 모양" && Object.values(bg.refs)[0] === "y", "board_get on the desktop's board: the same elements and references", bg);
+// An element field this version does not know (a newer app's): read, and kept when the web writes the board again.
+{
+  const future = canonB({ a: -0.5, b: [1, "둘"] });
+  check(canonB(bg.elements.txt1.future) === future, "board_get: an unknown element field as the desktop wrote it", bg.elements.txt1);
+  const pid = Object.keys(bg.refs)[0], t1 = bg.elements.txt1;
+  const boardEdit = (put) => S.write(() => (HCore.call("merge.changes", { h, keys: S.keys() }), HCore.call("merge.board_edit", { h, clock: S.clock, now: Date.now(), keys: S.keys(), id: "brd", put })));
+  const ed = await boardEdit({ [pid]: { ...bg.elements[pid], x: (bg.elements[pid].x || 0) + 10 } });
+  const ed2 = await boardEdit({ txt1: { ...t1, x: t1.x + 1, future: "from the input" } });
+  await S.open();
+  HCore.call("merge.changes", { h, keys: S.keys() });
+  const after = HCore.call("merge.board_get", { h, keys: S.keys(), id: "brd" });
+  check(ed && ed2 && after.elements[pid].x === (bg.elements[pid].x || 0) + 10 && after.elements.txt1.x === t1.x + 1 && canonB(after.elements.txt1.future) === future, "…after the web moved another element and that one (the input's value is not taken)", after.elements);
+}
 const dupE = v.items.filter((i) => i.file.ch === D.expect.dup_hash);
 check(dupE.length === 1 && JSON.stringify(dupE[0].members) === '["d1","d2"]' && JSON.stringify(dupE[0].tags) === JSON.stringify(D.expect.dup_tags) && dupE[0].name === D.expect.dup_name, "the desktop's duplicates merge identically here (one entry, both tags, later name)", dupE);
 const orig = await HCrypto.openFile(y.file.fk, "y", "original", HCrypto.b64d(D.blobs["y/original"]));
