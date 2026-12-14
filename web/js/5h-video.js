@@ -13,7 +13,7 @@
 //
 // Pictures go the same way when they have no preview: the desktop makes one
 // with its own decoder (src/backend.rs `make_preview`), which knows fewer
-// formats than the browser (AVIF, ICO), and a library synced from such a
+// formats than the browser (AVIF, ICO, SVG), and a library synced from such a
 // desktop brings those records without one. The page decodes the original it
 // can already show (the viewer, a board) and stores the preview made from it.
 const VP = {
@@ -28,9 +28,9 @@ const PAGE_PICTURE_MAX = 64 * 1024 * 1024;
  *  Safari decodes them, so the web app still tries. */
 const WEBVIEW_UNREADABLE = new Set(["image/heic", "image/heif", "image/tiff"]);
 
-/** A picture the page may make a preview of (not an SVG, a board, a link or a clip; not too big). */
+/** A picture the page may make a preview of (not a board, a link or a clip; not too big). */
 const pagePicture = (it) =>
-  (it.mime || "").startsWith("image/") && it.mime !== "image/svg+xml" && !it.board && !it.clip && it.ext !== "url" && (it.size || 0) <= PAGE_PICTURE_MAX &&
+  (it.mime || "").startsWith("image/") && !it.board && !it.clip && it.ext !== "url" && (it.size || 0) <= PAGE_PICTURE_MAX &&
   !(DS.kind === "tauri" && WEBVIEW_UNREADABLE.has(it.mime));
 
 /** An entry whose missing preview the page can make: a video's frame, or a picture it decodes. */
@@ -40,7 +40,7 @@ const pagePreviewable = (it) => isVideo(it) || pagePicture(it);
 async function pagePicturePreview(it, out) {
   const blob = await DS.heldPicture(it);
   if (!blob) return undefined;
-  const prev = await picturePreviewFrom(blob);
+  const prev = it.mime === "image/svg+xml" ? await svgPreviewFrom(blob) : await picturePreviewFrom(blob);
   if (!prev) out.why = "decode: not a picture this browser reads";
   return prev;
 }

@@ -10,7 +10,11 @@
 //  3. a video this browser cannot play keeps its badge: one attempt, no retry
 //  4. a fast scroll decodes nothing; once it stops, the frame is made
 // And before them, a picture added here: its record has the palette and the share of each colour (`palette_w`);
-//  0. an AVIF added without a preview (the desktop's decoder does not read it) gets one lazily from the
+//  0. an SVG gets a PNG preview (alpha kept) through an <img>: at add here (`makePreview`), and lazily when
+//     added without one (as the desktop adds it: its decoder does not read SVG); a viewBox-only SVG takes its
+//     size from the viewBox; a script and an outside image in the SVG do not run or taint the canvas; a broken
+//     SVG keeps its placeholder after one attempt
+//  0b. an AVIF added without a preview (the desktop's decoder does not read it) gets one lazily from the
 //     original held here; a file the browser cannot decode keeps its placeholder after one attempt
 //
 //   node web/tests/video_thumb.mjs [browser.exe] [--port 8931]
@@ -100,9 +104,106 @@ try {
   })()`);
   check(JSON.stringify(pic) === '{"palette":[[200,10,10],[10,10,200]],"palette_w":[75,25]}', "a picture added here records its colours and the share of each", pic);
 
+  // ---------------------------------------------------------------- 0. SVG previews: rasterized through <img>
+  console.log("0: an SVG gets a PNG preview through <img> (alpha kept, viewBox, broken once)");
+  {
+    // The web upload path (makePreview): own width/height, PNG with alpha, palette; a script and an outside image are blocked.
+    const up = await a.js(`(async () => {
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><script>window.__svgScript = 1;</script><image href="http://127.0.0.1:9/x.png" width="10" height="10"/><rect width="100" height="100" fill="rgb(200,10,10)"/></svg>';
+      const file = new File([svg], "upload.svg", { type: "image/svg+xml" });
+      const prev = await makePreview(file);
+      if (!prev) return { error: "no preview" };
+      const id = await addLocalFile(file, {}, prev);
+      await refreshLib();
+      const it = itemById(id);
+      const bmp = await createImageBitmap(prev.thumb);
+      const cv = new OffscreenCanvas(bmp.width, bmp.height), x = cv.getContext("2d");
+      x.drawImage(bmp, 0, 0);
+      const alpha = [x.getImageData(50, 50, 1, 1).data[3], x.getImageData(150, 50, 1, 1).data[3]];
+      return { id, w: it.width, h: it.height, has_thumb: it.has_thumb, type: prev.thumb.type, thumb: [bmp.width, bmp.height], alpha, palette: it.palette, script: window.__svgScript || 0 };
+    })()`);
+    check(up && up.has_thumb && up.w === 200 && up.h === 100, "an SVG added here (makePreview) gets its own size in the record", up);
+    check(up && up.type === "image/png" && up.thumb && up.thumb[0] === 200 && up.thumb[1] === 100 && up.palette && up.palette.length === 1 && up.palette[0].join() === "200,10,10", "a PNG preview with its palette", up);
+    check(up && up.alpha && up.alpha[0] === 255 && up.alpha[1] === 0, "alpha kept (opaque half, transparent half)", up && up.alpha);
+    check(up && up.script === 0, "a script in the SVG did not run (<img> blocks it)", up && up.script);
+
+    // The queue path: an SVG added without a preview (as the desktop adds it: its decoder does not read SVG).
+    const q = await a.js(`(async () => {
+      window.__svgType = "";
+      const sp0 = DS.setPreview;
+      DS.setPreview = async (it, p) => { if (it.mime === "image/svg+xml") window.__svgType = p.thumb.type; return sp0.call(DS, it, p); };
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100" viewBox="0 0 200 100"><rect width="100" height="100" fill="rgb(10,150,20)"/></svg>';
+      const file = new File([svg], "queued.svg", { type: "image/svg+xml" });
+      const id = await addLocalFile(file, {}, null);
+      await refreshLib();
+      refresh();
+      return { id, before: itemById(id).has_thumb };
+    })()`);
+    check(q && q.before === false, "added without a preview (as the desktop adds an SVG)", q);
+    check(await a.until(`itemById(${JSON.stringify(q.id)}).has_thumb === true`, 30000), "the queue made one for the visible card from the original held here");
+    const qMade = await a.js(`(async () => {
+      const it = itemById(${JSON.stringify(q.id)});
+      const u = await thumbURL(it);
+      const img = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = u; });
+      if (!img) return { error: "no thumb image" };
+      const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      const x = c.getContext("2d"); x.drawImage(img, 0, 0);
+      const alpha = [x.getImageData(50, 50, 1, 1).data[3], x.getImageData(150, 50, 1, 1).data[3]];
+      return { w: it.width, h: it.height, type: window.__svgType, thumb: [img.naturalWidth, img.naturalHeight], alpha, palette: it.palette, sealed: await L.store.blobs.has(it.id, "thumb") };
+    })()`);
+    check(qMade && qMade.w === 200 && qMade.h === 100 && qMade.type === "image/png" && qMade.thumb[0] === 200 && qMade.thumb[1] === 100 && qMade.alpha[0] === 255 && qMade.alpha[1] === 0 && qMade.palette.length > 0 && qMade.sealed, "the preview has the SVG's size, PNG alpha, palette and is sealed", qMade);
+
+    // A viewBox-only SVG (no width/height attributes): Chromium decodes it at 300 × 150, so its viewBox must set the size.
+    const vb = await a.js(`(async () => {
+      const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 200"><rect width="400" height="200" fill="rgb(10,10,200)"/></svg>';
+      const file = new File([svg], "viewbox.svg", { type: "image/svg+xml" });
+      const prev = await makePreview(file);
+      if (!prev) return { error: "no preview" };
+      const bmp = await createImageBitmap(prev.thumb);
+      const cv = new OffscreenCanvas(bmp.width, bmp.height), x = cv.getContext("2d");
+      x.drawImage(bmp, 0, 0);
+      return { w: prev.width, h: prev.height, type: prev.thumb.type, thumb: [bmp.width, bmp.height], alpha: [x.getImageData(100, 100, 1, 1).data[3], x.getImageData(600, 100, 1, 1).data[3]] };
+    })()`);
+    check(vb && vb.w === 800 && vb.h === 200, "a viewBox-only SVG takes its size from the viewBox", vb);
+    check(vb && vb.type === "image/png" && vb.thumb && vb.thumb[0] === 640 && vb.thumb[1] === 160 && vb.alpha && vb.alpha[0] === 255 && vb.alpha[1] === 0, "…scaled to 640 px on its long edge, PNG with alpha", vb);
+    const none = await a.js(`(async () => {
+      const file = new File(['<svg xmlns="http://www.w3.org/2000/svg"><rect width="40" height="40" fill="rgb(1,2,3)"/></svg>'], "nosize.svg", { type: "image/svg+xml" });
+      const prev = await makePreview(file);
+      return prev ? { w: prev.width, h: prev.height } : null;
+    })()`);
+    check(none && none.w === 300 && none.h === 150, "an SVG with neither width/height nor viewBox uses the 300 × 150 default", none);
+
+    // A broken SVG: null from makePreview, and the queue tries once and keeps the placeholder with the reason.
+    const bad = await a.js(`(async () => {
+      const file = new File(['<svg xmlns="http://www.w3.org/2000/svg"><rect'], "broken.svg", { type: "image/svg+xml" });
+      const direct = await makePreview(file);
+      window.__svgCalls = 0;
+      const orig = svgPreviewFrom;
+      svgPreviewFrom = async (...a) => { window.__svgCalls++; return orig(...a); };
+      window.__svgRestore = () => { svgPreviewFrom = orig; };
+      const id = await addLocalFile(file, {}, null);
+      await refreshLib();
+      refresh();
+      return { id, direct };
+    })()`);
+    check(bad && bad.direct === null, "a broken SVG gives no preview from makePreview", bad);
+    check(await a.until(`VP.failed.has(${JSON.stringify(bad.id)})`, 15000), "a broken SVG: one attempt, remembered");
+    const badDone = await a.js(`(async () => {
+      const id = ${JSON.stringify(bad.id)};
+      videoPreviewWant([id]); videoPreviewWant([id]);
+      await new Promise((r) => setTimeout(r, 600));
+      window.__svgRestore();
+      return { calls: window.__svgCalls, has_thumb: itemById(id).has_thumb, why: videoPreviewWhy(id) };
+    })()`);
+    check(badDone && badDone.calls === 1 && badDone.has_thumb === false && /^decode/.test(badDone.why), "…tried once (no retry), keeps its placeholder and the reason", badDone);
+    await a.until(`!VP.busy && VP.queue.length === 0`, 20000);
+    const svgCsp = await a.js("JSON.stringify(window.__csp || [])");
+    check(svgCsp === "[]" && !a.errors.length, "SVG previews made no CSP violation (img-src blob:) or script error", { csp: svgCsp, errors: a.errors });
+  }
+
   if (haveAvif) {
-    // ---------------------------------------------------------------- 0. a picture added without a preview (an AVIF from the desktop)
-    console.log("0: a picture added without a preview gets one where it is shown");
+    // ---------------------------------------------------------------- 0b. a picture added without a preview (an AVIF from the desktop)
+    console.log("0b: a picture added without a preview gets one where it is shown");
     const av = await a.js(`(async () => {
       const file = new File([await (await fetch("/pic.avif")).blob()], "pic.avif", { type: "image/avif" });
       const id = await addLocalFile(file, {}, null);
