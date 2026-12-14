@@ -60,8 +60,9 @@ flate2 = "1"
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # The shell's thumbnail of a video (src/shellthumb.rs): COM (IShellItemImageFactory) and the bitmap it returns;
-# the Recent shortcuts (src/recentlinks.rs): IShellLinkW and IPersistFile; open_path (src/backend.rs): ShellExecuteExW.
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Registry", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+# the Recent shortcuts (src/recentlinks.rs): IShellLinkW and IPersistFile; open_path (src/backend.rs): ShellExecuteExW;
+# WIC for pictures the image crate does not read (src/wic.rs): IWICImagingFactory, format converter, metadata query.
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Imaging", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_Registry", "Win32_System_Variant", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 
 # macOS: the pasteboard and NSTemporaryDirectory (src/macclip.rs); security-scoped bookmarks of the reopened folders (src/macbookmark.rs); Finder / default app through NSWorkspace (src/macshell.rs; no `open` child process: the sandbox
 # refuses it), and the quarantine attribute and UF_HIDDEN through libc. All three are already in the build through Tauri.

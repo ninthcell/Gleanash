@@ -54,6 +54,7 @@ pub mod shellthumb;
 pub mod sync;
 pub mod update;
 pub mod update_swap;
+pub mod wic;
 
 #[cfg(test)]
 mod session_bench;
