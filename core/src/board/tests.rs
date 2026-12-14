@@ -443,3 +443,117 @@ fn the_own_edit_log_carries_board_elements() {
     let got: ItemDoc = serde_json::from_str(doc).unwrap();
     assert_eq!(got.elements, mine.elements);
 }
+
+/// What a newer app adds to an element (a field this version does not know).
+fn unknown() -> BTreeMap<String, serde_json::Value> {
+    [("crop".to_string(), serde_json::json!({"x": 10, "y": -5, "w": 500})), ("zz".to_string(), serde_json::json!(1))].into()
+}
+
+#[test]
+fn unknown_element_fields_survive_a_rewrite() {
+    let mut t = Two::new();
+    // The board as a newer app wrote it.
+    let mut v = serde_json::to_value(&t.base).unwrap();
+    for (k, x) in unknown() {
+        v["_board"]["one"][k] = x;
+    }
+    let mut d: ItemDoc = serde_json::from_value(v).unwrap();
+    assert_eq!(d.elements["one"].rest, unknown());
+    // Written after the known fields.
+    let one = serde_json::to_string(&d.elements["one"]).unwrap();
+    assert!(one.ends_with(r#""z":"a0","crop":{"w":500,"x":10,"y":-5},"zz":1}"#), "{one}");
+    // Another element moved here: the whole board is written again, with them.
+    assert!(t.w.edit(&mut d, puts(&[("two", img("p2", 30))])).unwrap());
+    let back: ItemDoc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
+    assert_eq!(back.elements["one"].rest, unknown());
+    // The element itself moved here: kept; unknown fields of the input are not taken.
+    let input = Element { rest: [("evil".to_string(), serde_json::json!(true))].into(), ..img("p1", 40) };
+    assert!(t.w.edit(&mut d, puts(&[("one", input)])).unwrap());
+    assert_eq!((d.elements["one"].x, &d.elements["one"].rest), (40, &unknown()));
+    // Nor are they on a new element.
+    assert!(t.w.edit(&mut d, puts(&[("new", Element { rest: unknown(), ..txt("n") })])).unwrap());
+    assert!(d.elements["new"].rest.is_empty());
+    assert!(Element { rest: unknown(), ..img("p1", 0) }.clean().unwrap().rest.is_empty());
+    // board_get gives them, and the summary's rev changes with them.
+    let c = content(t.w.mg.view(), "b", &d).unwrap();
+    assert_eq!(c.elements["one"].rest, unknown());
+    let mut plain = d.elements.clone();
+    plain.get_mut("one").unwrap().rest.clear();
+    assert_ne!(summary(&plain).rev, summary(&d.elements).rev);
+    // Pointed at another item, or removed: they go.
+    assert!(t.w.edit(&mut d, puts(&[("one", img("p2", 40))])).unwrap());
+    assert!(d.elements["one"].rest.is_empty());
+}
+
+#[test]
+fn a_version_rewritten_without_its_unknown_fields_loses_to_it() {
+    // An app before `rest` read the board and wrote it again: same stamps, the fields gone.
+    let t = Two::new();
+    let mut newer = t.base.clone();
+    newer.elements.get_mut("one").unwrap().rest = unknown();
+    let old = t.base.clone();
+    let want = serde_json::to_string(&newer).unwrap();
+    for (a, b) in [(Dot::new("A", 1), Dot::new("B", 1)), (Dot::new("B", 1), Dot::new("A", 1))] {
+        for m in [merge_item(&[(a.clone(), newer.clone()), (b.clone(), old.clone())]), merge_item(&[(a.clone(), old.clone()), (b.clone(), newer.clone())])] {
+            assert_eq!(serde_json::to_string(&m.unwrap()).unwrap(), want);
+        }
+    }
+    let (mut x, mut y) = (old.elements.clone(), newer.elements.clone());
+    join(&mut x, &newer.elements);
+    join(&mut y, &old.elements);
+    assert_eq!((&x, &y), (&newer.elements, &newer.elements));
+}
+
+/// The merge order is a total order that agrees with the bytes: equal
+/// exactly when written the same, antisymmetric and transitive, so a join
+/// gives the same bytes in any order.
+#[test]
+fn the_merge_order_is_total_and_follows_the_bytes() {
+    let rests: Vec<BTreeMap<String, serde_json::Value>> = vec![
+        BTreeMap::new(),
+        [("a".to_string(), serde_json::json!(1))].into(),
+        [("a".to_string(), serde_json::json!(2))].into(),
+        [("a".to_string(), serde_json::json!(1.0))].into(),
+        [("a".to_string(), serde_json::json!(0.0))].into(),
+        [("a".to_string(), serde_json::json!(-0.0))].into(),
+        [("b".to_string(), serde_json::json!(null))].into(),
+        [("a".to_string(), serde_json::json!(1)), ("b".to_string(), serde_json::json!("s"))].into(),
+        [("a".to_string(), serde_json::json!({"y": [1, "x"], "x": {}}))].into(),
+    ];
+    let mut seed: u64 = 0x2545F4914F6CDD1D;
+    let mut rnd = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    let els: Vec<Element> = (0..60)
+        .map(|_| Element { h: ["", "a", "b"][rnd(3)].into(), del: rnd(4) == 0, t: ["img", "txt"][rnd(2)].into(), x: rnd(2) as i32, g: ["", "g"][rnd(2)].into(), rest: rests[rnd(rests.len())].clone(), ..Default::default() })
+        .collect();
+    let bytes: Vec<String> = els.iter().map(|e| serde_json::to_string(e).unwrap()).collect();
+    for (i, a) in els.iter().enumerate() {
+        for (j, b) in els.iter().enumerate() {
+            assert_eq!(a.cmp(b), b.cmp(a).reverse());
+            assert_eq!(a == b, bytes[i] == bytes[j], "{} {}", bytes[i], bytes[j]);
+            assert_eq!(a.cmp(b).is_eq(), a == b);
+            for c in &els {
+                if a <= b && b <= c {
+                    assert!(a <= c);
+                }
+            }
+        }
+    }
+    // Joins of the same versions of one element in every order: the same bytes.
+    for _ in 0..200 {
+        let vs: Vec<Elements> = (0..3).map(|_| [("e".to_string(), els[rnd(els.len())].clone())].into()).collect();
+        let mut seen = BTreeSet::new();
+        for p in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]] {
+            let mut x = Elements::new();
+            for i in p {
+                join(&mut x, &vs[i]);
+            }
+            seen.insert(serde_json::to_string(&x).unwrap());
+        }
+        assert_eq!(seen.len(), 1, "{seen:?}");
+    }
+}
