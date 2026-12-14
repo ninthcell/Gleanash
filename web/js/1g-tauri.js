@@ -255,7 +255,16 @@ function makeTauriSource(tr) {
       if (it.pending) return null;
       try { return await src.original(it); } catch (_) { return null; }
     },
-    /** A preview made here for an item that has none (a video's frame): the shell seals and commits it. */
+    /** A picture's original from the shell when it is on this computer, else null (nothing is fetched from a peer). */
+    async heldPicture(it) {
+      if (it.pending || !(it.mime || "").startsWith("image/")) return null;
+      try {
+        const o = await src.original(it);
+        const r = await fetch(o.url, { credentials: "omit" });
+        return r.ok ? await r.blob() : null;
+      } catch (_) { return null; }
+    },
+    /** A preview made here for an item that has none (a video's frame, a picture its decoder does not read): the shell seals and commits it. */
     async setPreview(it, prev) {
       const data = b64encode(new Uint8Array(await prev.thumb.arrayBuffer()));
       const r = await call("set_preview", { id: it.id, width: prev.width, height: prev.height, palette: prev.palette || [], palette_w: prev.palette_w || [], data });

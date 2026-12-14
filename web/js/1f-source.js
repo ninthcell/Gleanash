@@ -32,9 +32,11 @@
 //   streamPartial(it)                promise of {url, done} for a video's original still arriving, played
 //                                    from the front received (the viewer asks once fetchOriginal's `on`
 //                                    says it can: {total} > 0 on the web, {partial} on the desktop), or null
+//   heldPicture(it)                  promise of a picture's original (a Blob) when it is on this device, else null
+//                                    (never fetched from a peer: the page makes the preview the desktop could not)
 //   setPreview(it, {width, height, palette, palette_w, thumb})
 //                                    store a preview made here for an item that has
-//                                    none (a video's frame); promise of true when written
+//                                    none (a video's frame, a picture only the browser decodes); promise of true when written
 //   addClip(srcId, a, b, prev)       a clip of a video: the span a-b (ms of the original's timeline) with its
 //                                    first frame {thumb, width, height, palette, palette_w} or null; promise of {id, existed, item}
 //   clipsOf(ids|null)                the ids of the clips that lose their original when `ids` (null: the whole trash) are deleted for good (a value or a promise)
@@ -224,7 +226,12 @@ const HWasmSource = (() => {
     },
     /** A video still arriving, played over the front received (4a-stream.js), or null (header not here yet, no service worker). */
     streamPartial: (it) => (isVid(it) ? originalStreamURL(it).catch(() => null) : Promise.resolve(null)),
-    /** A preview made here (a video's frame) for an item that has none: sealed and committed by this page. */
+    /** A picture's original decrypted here when this device holds it, else null (nothing is fetched). */
+    async heldPicture(it) {
+      if (it.pending || !(it.mime || "").startsWith("image/")) return null;
+      try { return await originalBlob(it); } catch (_) { return null; }
+    },
+    /** A preview made here (a video's frame, a picture) for an item that has none: sealed and committed by this page. */
     setPreview: (it, prev) => setItemPreview(it, prev),
     /** A clip of the video `src` (entry id), the span a–b ms of its timeline, with its first frame `prev` (or null): {id, existed, item} (1b-session.js). */
     addClip: (srcId, a, b, prev) => addClipOf(srcId, a, b, prev),

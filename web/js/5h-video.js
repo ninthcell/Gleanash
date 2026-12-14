@@ -10,10 +10,35 @@
 // never decrypted whole). Nothing runs in the background and nothing is
 // decoded for a card nobody looks at (the phone scrolls a library synced from
 // a desktop: those originals are elsewhere, so nothing is downloaded here).
+//
+// Pictures go the same way when they have no preview: the desktop makes one
+// with its own decoder (src/backend.rs `make_preview`), which knows fewer
+// formats than the browser (AVIF, ICO), and a library synced from such a
+// desktop brings those records without one. The page decodes the original it
+// can already show (the viewer, a board) and stores the preview made from it.
 const VP = {
   queue: [], tried: new Set(), failed: new Set(), why: new Map(), visible: new Set(),
   busy: false, timer: 0, results: [], flushTimer: 0, gap: 300,
 };
+
+/** Largest picture whose preview is made here: it is read whole and decoded in this page. */
+const PAGE_PICTURE_MAX = 64 * 1024 * 1024;
+
+/** A picture the page may make a preview of (not an SVG, a board, a link or a clip; not too big). */
+const pagePicture = (it) =>
+  (it.mime || "").startsWith("image/") && it.mime !== "image/svg+xml" && !it.board && !it.clip && it.ext !== "url" && (it.size || 0) <= PAGE_PICTURE_MAX;
+
+/** An entry whose missing preview the page can make: a video's frame, or a picture it decodes. */
+const pagePreviewable = (it) => isVideo(it) || pagePicture(it);
+
+/** A picture's preview from its original on this device; undefined when the original is not here, null when this browser cannot decode it. */
+async function pagePicturePreview(it, out) {
+  const blob = await DS.heldPicture(it);
+  if (!blob) return undefined;
+  const prev = await picturePreviewFrom(blob);
+  if (!prev) out.why = "decode: not a picture this browser reads";
+  return prev;
+}
 
 /** Cards on screen that could get a preview (renderVisible, once per frame). */
 function videoPreviewWant(ids) {
@@ -22,7 +47,7 @@ function videoPreviewWant(ids) {
   if (VP.queue.length) VP.queue = VP.queue.filter((id) => VP.visible.has(id));
   for (const id of ids) {
     const it = entryOf(id);
-    if (!it || !isVideo(it) || it.has_thumb || it.pending || VP.tried.has(id) || VP.failed.has(id)) continue;
+    if (!it || !pagePreviewable(it) || it.has_thumb || it.pending || VP.tried.has(id) || VP.failed.has(id)) continue;
     VP.tried.add(id);
     VP.queue.push(id);
   }
@@ -55,9 +80,19 @@ async function videoPreviewPump() {
     return;
   }
   const it = entryOf(id);
-  if (!it || !isVideo(it) || it.has_thumb) { videoPreviewSoon(0); return; }
+  if (!it || !pagePreviewable(it) || it.has_thumb) { videoPreviewSoon(0); return; }
   VP.busy = true;
   try {
+    if (!isVideo(it)) {
+      const out = {};
+      const prev = await pagePicturePreview(it, out);
+      if (prev) VP.results.push([it, prev]);
+      else {
+        VP.failed.add(id);
+        if (prev === null) { VP.why.set(id, out.why); console.warn("picture preview", it.name, out.why); }
+      }
+      return;
+    }
     const src = await DS.streamOriginal(it);
     if (!src) { VP.failed.add(id); return; } // not on this device: nothing to decode
     let prev = null;

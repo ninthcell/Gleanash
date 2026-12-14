@@ -149,8 +149,13 @@ async function makePreview(file) {
     try { return await videoPreviewFrom(url, { preload: "auto" }); } finally { URL.revokeObjectURL(url); }
   }
   if (!type.startsWith("image/") || type === "image/svg+xml") return null;
+  return picturePreviewFrom(file);
+}
+
+/** The preview of a picture (a File or Blob) as this browser decodes it, turned as its EXIF says, or null when it cannot. */
+async function picturePreviewFrom(blob) {
   let bmp;
-  try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); } catch (_) { return null; }
+  try { bmp = await createImageBitmap(blob, { imageOrientation: "from-image" }); } catch (_) { return null; }
   const W = bmp.width, H = bmp.height, k = Math.min(1, PREVIEW_MAX / Math.max(W, H));
   const c = document.createElement("canvas");
   c.width = Math.max(1, Math.round(W * k)); c.height = Math.max(1, Math.round(H * k));
