@@ -1,6 +1,6 @@
 // Clips and audio in the desktop's library: the desktop screens in headless Edge with a
 // fake `window.__TAURI__` that answers the command surface from a made-up library (the screen code is the one the shell embeds).
-//  1. the grid: the badges (✂ 0:06 on a video clip and 0:04 on an audio clip, ▶ mp4, ♪ mp3)
+//  1. the grid: the badges (the clip icon and 0:06 on a video clip, 0:04 on an audio clip, play mp4, music mp3)
 //  2. the right-click menu: on a clip it names the whole original (원본 동영상/오디오를 기본 앱으로 열기, 원본 전체 복사,
 //     원본 전체 내보내기…) and has 원본 열기; on a video / audio file the plain names; the commands that go out are the clip's ids
 //  3. the inspector of a clip: the original line "dance_ref.mp4 (0:12–0:18)" with [원본 열기]; "원본이 삭제됨" when it is gone;
@@ -156,8 +156,8 @@ try {
 
   // ---------------------------------------------------------------- 1. badges
   console.log("1: badges");
-  const badges = await t.js(`Object.fromEntries([...document.querySelectorAll(".card")].map((n) => [n.dataset.id, (n.querySelector(".badge") || {}).textContent || ""]))`);
-  check(badges.vclip === "✂ 0:06" && badges.aclip === "✂ 0:04" && badges.vid === "▶ mp4" && badges.aud === "♪ mp3" && badges.wma === "♪ wma" && badges.pic === "", "✂ with the length on both clips, ▶ mp4, ♪ mp3, ♪ wma, none on a picture", badges);
+  const badges = await t.js(`Object.fromEntries([...document.querySelectorAll(".card")].map((n) => [n.dataset.id, ((b) => b ? (b.querySelector("svg") ? b.querySelector("svg").dataset.i + " " : "") + b.textContent : "")(n.querySelector(".badge"))]))`);
+  check(badges.vclip === "clip 0:06" && badges.aclip === "clip 0:04" && badges.vid === "play mp4" && badges.aud === "music mp3" && badges.wma === "music wma" && badges.pic === "", "the clip icon with the length on both clips, play mp4, music mp3, music wma, none on a picture", badges);
   await wait(900);
   await shot("1-desktop-grid-badges");
 
@@ -212,7 +212,8 @@ try {
   check(await t.js(`document.querySelector("#d-insp-panel #i-orig").textContent`) === "dance_ref.mp4 (0:12–0:18)", "the original line: name, type and span", await t.js(`document.querySelector("#d-insp-panel #i-orig").textContent`));
   check(await t.js(`!document.querySelector("#d-insp-panel #i-origopen").hidden`), "…with [원본 열기]");
   check(await t.js(`document.querySelector("#d-insp-panel #i-open").textContent.trim()`) === "원본 전체 열기", "the open-with button: 원본 전체 열기", await t.js(`document.querySelector("#d-insp-panel #i-open").textContent`));
-  check(/✂ 클립 · 0:06 · MP4 · 1920 × 1080/.test(await t.js(`document.querySelector("#d-insp-panel #i-file").textContent`)), "the line under the name: ✂ 클립 · length · type · size of the picture", await t.js(`document.querySelector("#d-insp-panel #i-file").textContent`));
+  const fileLine = await t.js(`(() => { const f = document.querySelector("#d-insp-panel #i-file"); return (f.querySelector("svg") || { dataset: {} }).dataset.i + " " + f.textContent; })()`);
+  check(/^clip 클립 · 0:06 · MP4 · 1920 × 1080/.test(fileLine), "the line under the name: the clip icon, 클립 · length · type · size of the picture", fileLine);
   await wait(900);
   await shot("2-desktop-clip-inspector");
   await select("orphan");

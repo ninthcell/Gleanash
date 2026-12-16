@@ -29,15 +29,6 @@ const CAPTION_ICONS = {
   restore: '<svg viewBox="0 0 12 12" class="cap"><rect x="1.5" y="3.5" width="7" height="7" rx="1"/><path d="M3.5 3.5v-2h7v7h-2"/></svg>',
   close: '<svg viewBox="0 0 12 12" class="cap"><path d="m1.5 1.5 9 9m0-9-9 9"/></svg>',
 };
-P.panel = '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M14.5 5v14"/>';
-P.gear = '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/>';
-P.eye = '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.6"/>';
-P.filter = '<path d="M4.5 5.5h15l-5.75 7v5.25l-3.5 1.75v-7z"/>';
-P.side = '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M9.5 5v14"/>';
-P.pin = '<path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z"/><path d="M12 13.5V20"/>';
-P.through = '<path d="M7 4.5v12l3.2-2.8 2 5 2.4-1-2-4.9h4.4z"/><path d="M18 4.5h2m-2 4h2" />';
-P.upload = '<path d="M12 19V8m0 0-4 4m4-4 4 4M5 5h14"/>';
-P.merge = '<path d="M7 4v5a5 5 0 0 0 5 5h0a5 5 0 0 1 5 5v1M17 4v5a5 5 0 0 1-2 4"/>';
 
 // ---------------------------------------------------- the window frame: caption buttons, drag region
 function captionHtml() {
@@ -351,7 +342,7 @@ function showDeskStart(opts = {}) {
       <div class="group"><input id="lib-name" placeholder="${t("스크랩북 이름")}" aria-label="${t("스크랩북 이름")}" autocomplete="off" value="${esc(t("내 스크랩북"))}">
       <input type="password" id="pw" placeholder="${t("새 스크랩북 비밀번호 (8자 이상)")}" aria-label="${t("새 스크랩북 비밀번호 (8자 이상)")}" autocomplete="new-password">
       <input type="password" id="pw2" placeholder="${t("비밀번호 한 번 더")}" aria-label="${t("비밀번호 한 번 더")}" autocomplete="new-password"></div>
-      <p class="notice warn">${t("⚠ 이 비밀번호를 잊으면 아무도 스크랩북을 열 수 없습니다. 꼭 따로 적어 두세요.")}</p>${remember}
+      <div class="notice warn">${ico("alert")}<div>${t("이 비밀번호를 잊으면 아무도 스크랩북을 열 수 없습니다. 꼭 따로 적어 두세요.")}</div></div>${remember}
       <button class="btn primary st" type="submit" id="lb">${t("스크랩북 만들기")}</button><div class="err" id="err" role="alert"></div>
       <button class="btn ghost st" type="button" id="w-back">${ico("back")}${t("뒤로")}</button>`;
   } else if (mode === "open") {
@@ -374,7 +365,7 @@ function showDeskStart(opts = {}) {
       <button class="btn st" type="button" id="m-other">${t("다른 스크랩북 열기")}</button></div>
       <div class="err" id="err" role="alert">${esc(opts.error || "")}</div>`;
   } else if (mode === "join") {
-    body = `<div class="mark">${ico("devices")}</div><h2>${t("다른 기기에서 연결하기")}</h2>
+    body = `<div class="mark">${ico("connect")}</div><h2>${t("다른 기기에서 연결하기")}</h2>
       <p class="lead" id="join-hint">${t("스크랩북이 있는 기기에서 '기기 추가'를 누르면 나오는 코드를 넣으세요")}</p>
       <input id="code" class="code-in" placeholder="XXXX-XXXX-XXXX" aria-label="${t("연결 코드")}" autocomplete="off" spellcheck="false" value="${esc(opts.code || "")}">
       ${folderRow(t("스크랩북을 둘 폴더…"))}
@@ -411,7 +402,7 @@ function showDeskStart(opts = {}) {
       ${st.error ? `<p class="notice danger" id="start-err">${esc(st.error)}</p>` : ""}
       <div class="stack" style="margin-top:12px"><button class="btn primary st" type="button" id="w-create">${ico("plus")}${t("새 스크랩북 만들기")}</button>
       <button class="btn st" type="button" id="w-open">${ico("folder")}${t("스크랩북 폴더 열기")}</button>
-      <button class="btn st" type="button" id="w-join">${ico("devices")}${t("다른 기기에서 연결하기")}</button>
+      <button class="btn st" type="button" id="w-join">${ico("connect")}${t("다른 기기에서 연결하기")}</button>
       ${DS.caps.backup ? `<button class="btn st" type="button" id="w-restore">${ico("restore")}${t("백업으로 새 스크랩북 만들기")}</button>` : ""}
       ${DS.caps.transfer ? `<button class="btn st" type="button" id="w-archive">${ico("lock")}${t("아카이브에서 열기")}</button>` : ""}
       ${DS.caps.demo ? `<button class="btn ghost st" type="button" id="w-demo">${ico("image")}${t("데모 스크랩북 둘러보기")}</button>` : ""}</div>
@@ -577,7 +568,7 @@ function renderDeskShell() {
       <label class="d-search glass">${ico("search")}<input id="q" type="search" placeholder="${t("검색")}" aria-label="${t("이름, 태그, 메모, 주소 검색")}" autocomplete="off" value="${esc(S.search)}"></label>
       <button class="d-btn glass st d-searchbtn" id="d-searchbtn" aria-label="${t("검색")}" title="${t("검색")}" aria-expanded="false">${ico("search")}</button>
       <button class="d-btn glass st d-filterbtn" id="d-filter" aria-label="${t("필터")}" title="${t("필터")}" aria-haspopup="dialog">${ico("filter")}<span class="d-badge" id="d-fcount" hidden></span></button>
-      <button class="d-btn glass st" id="d-sort" aria-label="${t("보기")}" title="${t("보기")}">${ico("sort")}</button>
+      <button class="d-btn glass st" id="d-sort" aria-label="${t("보기")}" title="${t("보기")}">${ico("sliders")}</button>
     </header>
     <div class="d-searchbar" id="d-searchbar" hidden>
       <button class="d-btn glass st" id="d-searchback" aria-label="${t("검색 닫기")}" title="${t("검색 닫기")}">${ico("back")}</button>
@@ -722,7 +713,7 @@ function renderSidebar() {
       ${row("recent", "clock", t("최근 추가"), "")}
       ${row("random", "shuffle", t("무작위"), "")}
       ${row("trash", "trash", t("휴지통"), cn.trash, 'data-trash="1"')}
-      <button class="d-row st" id="d-recent">${ico("restore")}<span class="lbl">${t("최근 삭제")}</span><span class="cnt"></span></button>
+      <button class="d-row st" id="d-recent">${ico("history")}<span class="lbl">${t("최근 삭제")}</span><span class="cnt"></span></button>
       <div class="d-cap"><span>${t("폴더")}</span><button class="rbtn sm plain st" id="d-newfolder" aria-label="${t("새 폴더")}" title="${t("새 폴더")}">${ico("folderPlus")}</button></div>
       ${tree(null, 0) || `<p class="d-none">${t("폴더가 없습니다")}</p>`}
       ${DS.openVaults() ? `<button class="d-row st" id="d-relock">${ico("lock")}<span class="lbl">${t("열어 둔 잠금 폴더 다시 잠그기")}</span></button>` : ""}
@@ -787,7 +778,7 @@ function deskBannersHtml() {
   DK.bannerKey = bannerState();
   // Records this device cannot open (damaged, or sealed with a key it does not have).
   const bad = broken ? `<div class="notice danger d-banner" role="status" id="d-broken">${ico("alert")}<div>${esc(t("열 수 없는 기록 {0}개 (손상되었거나 다른 키로 암호화됨)", broken.toLocaleString()))}</div></div>` : "";
-  return spaceDeskBanner() + backupDeskBanner() + olds.map((o) => `<div class="notice d-banner" role="status">${ico("lock")}<div>${esc(t("그림 {0}개가 '{1}' 폴더의 예전 비밀번호로 암호화되어 있습니다", o.items, o.name))}</div><button class="btn sm st" data-oldkey="${esc(o.kid)}">${t("예전 비밀번호 입력…")}</button></div>`).join("") + bad;
+  return spaceDeskBanner() + backupDeskBanner() + olds.map((o) => `<div class="notice d-banner" role="status">${ico("key")}<div>${esc(t("그림 {0}개가 '{1}' 폴더의 예전 비밀번호로 암호화되어 있습니다", o.items, o.name))}</div><button class="btn sm st" data-oldkey="${esc(o.kid)}">${t("예전 비밀번호 입력…")}</button></div>`).join("") + bad;
 }
 
 // ---------------------------------------------------- originals still coming
@@ -1250,14 +1241,14 @@ function openItemMenu(x, y) {
   // A clip has no file of its own: copy, export and "open with the default app" carry its original, whole, and the menu says so.
   const clips = ids.map(entryOf).filter((x) => x && x.clip).length, only = one && one.clip ? one : null;
   showMenu(x, y, [
-    ...(one ? [[t("크게 보기"), "image", () => openViewer(S.list.findIndex((i) => i.id === one.id)), { key: "Space" }],
+    ...(one ? [[t("크게 보기"), "eye", () => openViewer(S.list.findIndex((i) => i.id === one.id)), { key: "Space" }],
       ...(only ? [[t("원본 열기"), "clip", () => openClipOriginal(only)]] : []),
-      ...(!isLink(one) && openableItem(one) ? [[only ? clipOutLabel(only, "open") : t("기본 앱으로 열기"), "share", () => openExternalItem(one)]] : []),
+      ...(!isLink(one) && openableItem(one) ? [[only ? clipOutLabel(only, "open") : t("기본 앱으로 열기"), "openExternal", () => openExternalItem(one)]] : []),
       ...source] : []),
     [only ? clipOutLabel(only, "copy") : n > 1 ? t("복사 ({0})", n) : t("복사"), "copy", () => copySelection(), { key: "Ctrl+C" }],
     "-",
     [t("폴더에 추가…"), "folderPlus", () => addSelectionToFolders()],
-    ...(inFolder ? [[t("이 폴더에서 빼기"), "folder", () => batch("remove_folder", { folder: inFolder }, t("폴더에서 뺐습니다"))]] : []),
+    ...(inFolder ? [[t("이 폴더에서 빼기"), "folderMinus", () => batch("remove_folder", { folder: inFolder }, t("폴더에서 뺐습니다"))]] : []),
     [t("태그 추가…"), "tag", () => openTagSheet(ids)],
     ...boardGridMenu(ids), // 8d-board-add.js
     { stars: one ? one.star : 0, onStar: (s) => DS.edit(ids, { star: s }).catch((e) => toast(e.message, "err")) },
@@ -1277,8 +1268,8 @@ function openBackgroundMenu(x, y) {
     [t("모두 선택"), "selectAll", () => selectAll(), { key: "Ctrl+A" }],
     [t("이 목록 내보내기 ({0})…", S.list.length.toLocaleString()), "upload", () => exportList(), { disabled: !S.list.length }],
     "-",
-    [t("뒤로"), "back", () => deskNav(-1), { key: "Alt+←", disabled: DK.hi <= 0 }],
-    [t("앞으로"), "chev", () => deskNav(1), { key: "Alt+→", disabled: DK.hi >= DK.hist.length - 1 }],
+    [t("뒤로"), "arrowLeft", () => deskNav(-1), { key: "Alt+←", disabled: DK.hi <= 0 }],
+    [t("앞으로"), "arrowRight", () => deskNav(1), { key: "Alt+→", disabled: DK.hi >= DK.hist.length - 1 }],
   ];
   if (S.view === "trash") items.push("-", [t("휴지통 비우기"), "trash", () => emptyTrashAsk(), { danger: true }]);
   showMenu(x, y, items);
@@ -1303,14 +1294,14 @@ function folderMenuItems(id) {
     ...(closed ? [[t("열기…"), "unlock", () => unlockFolder(id)]] : [
       [t("하위 폴더 만들기"), "folderPlus", async () => { const n = await askText({ title: t("새 폴더 이름"), icon: "folderPlus", ok: t("새 폴더") }); if (n && n.trim()) DS.createFolder(n, id).then(() => { S.openFolders.add(id); refresh(); }, (e) => toast(e.message, "err")); }],
       [t("이름 바꾸기"), "edit", async () => { const n = await askText({ title: t("폴더 이름"), value: f.name, icon: "edit" }); if (n && n.trim() && n.trim() !== f.name) DS.updateFolder(id, { name: n.trim() }).catch((e) => toast(e.message, "err")); }],
-      [t("옮기기…"), "folder", () => moveFolderAsk(id)],
-      ...(f.parent ? [[t("맨 위로 옮기기"), "back", () => DS.updateFolder(id, { parent: null }).catch((e) => toast(e.message, "err"))]] : []),
+      [t("옮기기…"), "folderMove", () => moveFolderAsk(id)],
+      ...(f.parent ? [[t("맨 위로 옮기기"), "levelUp", () => DS.updateFolder(id, { parent: null }).catch((e) => toast(e.message, "err"))]] : []),
       { colors: true, current: f.color || "", onColor: (c) => DS.updateFolder(id, { color: c }).catch((e) => toast(e.message, "err")) },
       "-",
       ...(f.locked ? [[t("지금 잠그기"), "lock", () => DS.relockFolder(id).then(relockToast)],
-        [t("비밀번호 바꾸기…"), "lock", () => openLockFolder(id)],
+        [t("비밀번호 바꾸기…"), "key", () => openLockFolder(id)],
         [t("비밀번호 없애기"), "unlock", () => DS.removeLock(id).then(() => toast(t("폴더 비밀번호를 없앴습니다"), "ok"), (e) => toast(e.message, "err"))]]
-        : [[t("비밀번호 걸기…"), "lock", () => openLockFolder(id)]]),
+        : [[t("비밀번호 걸기…"), "key", () => openLockFolder(id)]]),
     ]),
     "-",
     [t("폴더 삭제"), "trash", async () => {
@@ -1326,7 +1317,7 @@ const tagMenuItems = (tag) => [
   [t("태그 삭제"), "trash", () => deleteTagAsk(tag), { danger: true }],
 ];
 /** The trash's items. */
-const trashMenuItems = () => [[t("최근 삭제…"), "restore", () => openRecentlyDeleted()], "-", [t("휴지통 비우기"), "trash", () => emptyTrashAsk(), { danger: true }]];
+const trashMenuItems = () => [[t("최근 삭제…"), "history", () => openRecentlyDeleted()], "-", [t("휴지통 비우기"), "trash", () => emptyTrashAsk(), { danger: true }]];
 /** A folder's menu (right-click in the sidebar). */
 function openFolderMenu(id, x, y) {
   const items = folderMenuItems(id);
@@ -1386,7 +1377,7 @@ function moveFolderAsk(id) {
   const rows = [[null, 0, t("맨 위")]];
   const walk = (pid, d) => childrenOf(pid).forEach((x) => { if (!below.has(x.id)) { rows.push([x.id, d, x.name]); walk(x.id, d + 1); } });
   walk(null, 1);
-  $("#mv-list", sh).innerHTML = rows.map(([fid, d, name]) => `<button class="nav st ${(f.parent || null) === fid ? "on" : ""}" data-to="${esc(fid || "")}" style="padding-left:${14 + d * 20}px">${ico(fid ? "folder" : "back")}<span class="lbl">${esc(name)}</span></button>`).join("");
+  $("#mv-list", sh).innerHTML = rows.map(([fid, d, name]) => `<button class="nav st ${(f.parent || null) === fid ? "on" : ""}" data-to="${esc(fid || "")}" style="padding-left:${14 + d * 20}px">${ico(fid ? "folder" : "levelUp")}<span class="lbl">${esc(name)}</span></button>`).join("");
   sh.querySelectorAll("[data-to]").forEach((b) => (b.onclick = () => { closeTop(); DS.updateFolder(id, { parent: b.dataset.to || null }).catch((e) => toast(e.message, "err")); }));
 }
 /** The view button's menu (toolbar), in the sections of the phone's sheet (3-sheets.js openViewSheet). A second press closes it. */
@@ -1742,7 +1733,7 @@ function deskViewerMenu(it, anchor, h) {
     [t("정보"), "info", () => openDeskInfo(it)],
     ...(h.original ? [[t("원본 열기"), "clip", h.original]] : []),
     ...(it.board ? [] : [ // a board is no file
-      ...(!isLink(it) && openableItem(it) ? [[it.clip ? clipOutLabel(it, "open") : t("기본 앱으로 열기"), "share", () => openExternalItem(it)]] : []),
+      ...(!isLink(it) && openableItem(it) ? [[it.clip ? clipOutLabel(it, "open") : t("기본 앱으로 열기"), "openExternal", () => openExternalItem(it)]] : []),
       [it.clip ? clipOutLabel(it, "copy") : t("복사"), "copy", () => copyItems([it.id]), { key: "Ctrl+C" }],
       ...(isLink(it) ? [] : [[it.clip ? clipOutLabel(it, "export") : t("내보내기…"), "upload", () => exportItems([it.id])]]),
     ]),
@@ -1995,10 +1986,10 @@ async function openDeskSettings() {
     <div class="list">
       ${updateRowHtml()}
       <button class="nav st" id="s-rename">${ico("edit")}<span class="lbl">${t("스크랩북 이름 바꾸기")}</span></button>
-      <button class="nav st" id="s-pass">${ico("lock")}<span class="lbl">${t("스크랩북 비밀번호 바꾸기")}</span></button>
+      <button class="nav st" id="s-pass">${ico("key")}<span class="lbl">${t("스크랩북 비밀번호 바꾸기")}</span></button>
       ${DK.demo ? "" : `<button class="nav st" id="s-devices">${ico("devices")}<span class="lbl">${t("기기")}</span>${ico("chev")}</button>`}
       ${backupOn() ? `<button class="nav st" id="s-backup">${ico("backup")}<span class="lbl">${t("백업")}</span><span class="cnt">${esc(backupStatusShort())}</span>${ico("chev")}</button>` : ""}
-      <button class="nav st" id="s-recent">${ico("restore")}<span class="lbl">${t("최근 삭제")}</span>${ico("chev")}</button>
+      <button class="nav st" id="s-recent">${ico("history")}<span class="lbl">${t("최근 삭제")}</span>${ico("chev")}</button>
       ${xfImportFormats().length ? `<button class="nav st" id="s-import">${ico("download")}<span class="lbl">${t("스크랩북 가져오기…")}</span></button>` : ""}
       ${transferOn() ? `<button class="nav st" id="s-export">${ico("upload")}<span class="lbl">${t("스크랩북 내보내기…")}</span></button>` : ""}
       ${!DK.demo && newLibOn() ? `<button class="nav st" id="s-moveto">${ico("upload")}<span class="lbl">${t("새 스크랩북으로 옮기기…")}</span></button>` : ""}

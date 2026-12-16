@@ -424,9 +424,9 @@ function boardBar(b) {
     btn("undo", "undo", t("실행 취소"), !b.undo.length) + btn("redo", "redo", t("다시 실행"), !b.redo.length) +
     (sel.length > 1 ? btn("layout", "arrange", t("정렬·배치")) : "") +
     (boardCanGroup(b, sel) ? btn("group", "group", t("그룹으로 묶기")) : boardHasGroup(b, sel) ? btn("ungroup", "ungroup", t("그룹 풀기")) : "") + // (one group more: the menu has both)
-    (pics.length ? btn("gray", "grayscale", t("흑백")) : "") +
-    (sel.length ? btn("front", "toFront", t("맨 앞으로")) + btn("back", "toBack", t("맨 뒤로")) + btn("remove", "trash", t("보드에서 빼기")) : "") +
-    (one ? btn("open", "image", t("아이템 열기")) : text ? btn("edit", "edit", t("텍스트 고치기")) : "") +
+    (pics.length ? btn("gray", "contrast", t("흑백")) : "") +
+    (sel.length ? btn("front", "toFront", t("맨 앞으로")) + btn("back", "toBack", t("맨 뒤로")) + btn("remove", "remove", t("보드에서 빼기")) : "") +
+    (one ? btn("open", "eye", t("아이템 열기")) : text ? btn("edit", "edit", t("텍스트 고치기")) : "") +
     btn("more", "more", t("더 보기")) +
     (b.picking ? btn("done", "check", t("완료")) : sel.length ? btn("clear", "close", t("선택 해제")) : "");
   if (b.barHtml === html) return;

@@ -189,7 +189,7 @@ function renderBar() {
   const nf = S.view === "tags" ? 0 : filterCount();
   bar.innerHTML = `${S.view !== "tags" ? `<button class="rbtn st ${S.searchOpen ? "on" : ""}" id="b-search" aria-label="${t("검색")}" aria-pressed="${S.searchOpen}">${ico("search")}</button>
     <button class="rbtn st b-filter ${nf ? "on" : ""}" id="b-filter" aria-label="${nf ? t("필터") + " · " + t("필터 {0}개", nf) : t("필터")}" aria-haspopup="dialog">${ico("filter")}${nf ? `<span class="d-badge">${nf}</span>` : ""}</button>` : ""}
-    <button class="rbtn st" id="b-sort" aria-label="${t("보기")}" aria-haspopup="dialog">${ico("sort")}</button>
+    <button class="rbtn st" id="b-sort" aria-label="${t("보기")}" aria-haspopup="dialog">${ico("sliders")}</button>
     <button class="rbtn st" id="b-more" aria-label="${t("더 보기")}">${ico("more")}</button>`;
   const sb = $("#b-search");
   if (sb) sb.onclick = () => setSearch(!S.searchOpen);
@@ -736,15 +736,15 @@ function cardInner(it) {
   if (isAudio(it)) return `<div class="ph aud"><div>${ico("music")}<span>${esc(it.ext || t("파일"))}</span><small>${esc(it.name)}</small></div></div>${cardExtras(it)}`; // an audio file: a note, its type and name
   return `<div class="ph"><div>${esc(it.ext === "url" || it.pending ? t("링크") : it.ext || t("파일"))}<small>${esc(it.name)}</small></div></div>${cardExtras(it)}`;
 }
-/** The corner badge: a clip of a video or an audio file "✂ 0:06" (its length), a video "▶ mp4", an audio file "♪ mp3", a GIF. */
+/** The corner badge (each with its icon): a board "보드 · 14", a clip of a video or an audio file "0:06" (its length), a video "mp4", an audio file "mp3", a GIF. */
 function cardBadge(it) {
-  if (it.board) return `<span class="badge board">▦ ${esc(t("보드 · {0}", it.board.n))}</span>`;
-  if (it.clip) return `<span class="badge clip" title="${esc(t("클립"))}">✂ ${esc(fmtClock((it.clip.b - it.clip.a) / 1000))}</span>`;
-  if (isVideo(it)) return `<span class="badge">▶ ${esc(it.ext)}</span>`;
-  if (isAudio(it)) return `<span class="badge">♪ ${esc(it.ext)}</span>`;
+  if (it.board) return `<span class="badge board">${ico("board")}${esc(t("보드 · {0}", it.board.n))}</span>`;
+  if (it.clip) return `<span class="badge clip" title="${esc(t("클립"))}">${ico("clip")}${esc(fmtClock((it.clip.b - it.clip.a) / 1000))}</span>`;
+  if (isVideo(it)) return `<span class="badge">${ico("play")}${esc(it.ext)}</span>`;
+  if (isAudio(it)) return `<span class="badge">${ico("music")}${esc(it.ext)}</span>`;
   return it.ext === "gif" ? '<span class="badge">GIF</span>' : "";
 }
-/** A link item: the link sign bottom left, a small ▶ in the middle when its address has a player. */
+/** A link item: the link sign bottom left, a small play sign in the middle when its address has a player. */
 function cardLink(it) {
   if (!isLink(it)) return "";
   return `<span class="c-link" role="img" aria-label="${t("링크")}" title="${t("링크")}">${ico("link")}</span>${embedLink(it.url) ? `<span class="c-play" aria-hidden="true">${ico("play")}</span>` : ""}`;
@@ -936,7 +936,7 @@ async function unlockFolder(id) {
   const f = folderOf(id);
   if (!f || !f.locked) return;
   const pw = await askText({
-    title: t("'{0}' 폴더 비밀번호", f.name), icon: "lock", password: true, autocomplete: "current-password", ok: t("열기"), busy: t("여는 중…"),
+    title: t("'{0}' 폴더 비밀번호", f.name), icon: "key", password: true, autocomplete: "current-password", ok: t("열기"), busy: t("여는 중…"),
     check: async (pw) => ((await DS.unlockFolder(id, pw)) ? "" : t("폴더 비밀번호가 틀렸습니다")),
   });
   if (!pw) return;

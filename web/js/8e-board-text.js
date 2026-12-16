@@ -13,9 +13,6 @@ const BOARD_VIEW_KEY = "boardView"; // localStorage: {board id: 1 locked | 2 gre
 /** Names of BOARD_TEXT_COLORS, in order. */
 const boardColorNames = () => [t("흰색"), t("빨간색"), t("주황색"), t("노란색"), t("초록색"), t("파란색"), t("보라색"), t("회색")];
 
-P.textAdd = '<path d="M5.5 7.5V5h13v2.5M12 5v14M9 19h6"/>';
-P.grayscale = '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" style="fill:currentColor"/>';
-
 // ---------------------------------------------------------------- how this device looks at a board
 function boardViewAll() {
   try { return JSON.parse(localStorage.getItem(BOARD_VIEW_KEY)) || {}; } catch (_) { return {}; }
@@ -33,7 +30,7 @@ function boardViewBind(b) {
   b.edit = null; // {id, start: the element when it began, e: with the strip's changes, auto: the width follows the words, node}
   if (DESK()) {
     const btn = (id, icon, label, key) => `<button class="rbtn photo st" id="${id}" aria-label="${label}" title="${label} (${keyHint(key)})" aria-pressed="false">${ico(icon)}</button>`;
-    $("#bd-fit", b.root).insertAdjacentHTML("beforebegin", btn("bd-grayall", "grayscale", t("전체 흑백"), "Ctrl+Alt+G") + btn("bd-lock", "lock", t("캔버스 잠금"), "Ctrl+R"));
+    $("#bd-fit", b.root).insertAdjacentHTML("beforebegin", btn("bd-grayall", "contrast", t("전체 흑백"), "Ctrl+Alt+G") + btn("bd-lock", "lock", t("캔버스 잠금"), "Ctrl+R"));
     $("#bd-grayall", b.root).onclick = () => { boardGrayAll(b); b.stage.focus({ preventScroll: true }); };
     $("#bd-lock", b.root).onclick = () => { boardLock(b, !b.locked); b.stage.focus({ preventScroll: true }); };
   }
@@ -348,11 +345,11 @@ function boardTextEntries(b, el) {
   const sel = boardSelected(b), pics = sel.filter((el) => boardKind(el.e).grays);
   return [
     ...(boardKind(el.e).edits ? [[t("텍스트 고치기"), "edit", () => boardTextEdit(b, el.id), { key: "Enter" }]] : []),
-    ...(pics.length ? [[t("흑백"), pics.every((el) => el.e.gray) ? "check" : "grayscale", () => boardGraySelected(b), { key: "Alt+G" }]] : []),
+    ...(pics.length ? [[t("흑백"), pics.every((el) => el.e.gray) ? "check" : "contrast", () => boardGraySelected(b), { key: "Alt+G" }]] : []),
   ];
 }
 /** The menu's two view entries. */
 const boardViewEntries = (b) => [
-  [t("전체 흑백"), b.gray ? "check" : "grayscale", () => boardGrayAll(b), { key: "Ctrl+Alt+G" }],
+  [t("전체 흑백"), b.gray ? "check" : "contrast", () => boardGrayAll(b), { key: "Ctrl+Alt+G" }],
   [t("캔버스 잠금"), b.locked ? "check" : "lock", () => boardLock(b, !b.locked), { key: "Ctrl+R" }],
 ];

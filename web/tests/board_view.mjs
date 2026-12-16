@@ -3,7 +3,7 @@
 //
 // A. a phone's width, the app as deployed (core.wasm in the page, a real library): a board of 300 pictures and a small
 //    mixed one.
-//  1. the card: "▦ 보드 · 300", its picture (more of it in board_thumb.mjs), the shape of what is on it
+//  1. the card: the board icon and "보드 · 300", its picture (more of it in board_thumb.mjs), the shape of what is on it
 //  2. a tap opens the board (not the viewer): 300 nodes drawn with previews, no originals, all on screen
 //  3. the wheel zooms about the pointer; what leaves the screen has no node; large pictures get their originals (8 at most)
 //  4. a middle drag pans; Space fits everything again and lets the originals go; a double click fits an element / everything
@@ -154,8 +154,8 @@ try {
   await a.until(`!!document.querySelector('#content .card[data-id=${J(ids.big)}] .badge')`, 15000);
   await a.until(`!!document.querySelector('#content .card[data-id=${J(ids.big)}] .bthumb img') && !!document.querySelector('#content .card[data-id=${J(ids.mix)}] .bthumb img')`, 30000);
   await wait(800);
-  const card = await a.js(`(() => { const c = document.querySelector('#content .card[data-id=${J(ids.big)}]'); const r = c.getBoundingClientRect(); return { badge: c.querySelector(".badge").textContent, img: !!c.querySelector(".bthumb img"), ar: r.height / r.width }; })()`);
-  check(card.badge === "▦ 보드 · 300" && card.img, "the badge ▦ 보드 · 300 over the board's picture", card);
+  const card = await a.js(`(() => { const c = document.querySelector('#content .card[data-id=${J(ids.big)}]'); const r = c.getBoundingClientRect(); return { badge: ((b) => b ? (b.querySelector("svg") ? b.querySelector("svg").dataset.i + " " : "") + b.textContent : "")(c.querySelector(".badge")), img: !!c.querySelector(".bthumb img"), ar: r.height / r.width }; })()`);
+  check(card.badge === "board 보드 · 300" && card.img, "the badge (board icon) 보드 · 300 over the board's picture", card);
   check(near(card.ar, 35150 / 61900, 0.03), "the card has the shape of the board's content", card.ar);
   await shot("phone-1-grid");
   await a.js(`window.__commits = 0; DS.on((e) => { if (e.t === "library") __commits++; }); true`);
@@ -290,12 +290,12 @@ try {
   await a.js(`openBoard(${J(ids.mix)}); true`);
   check(await settled(a), "the mixed board");
   const cells = await a.js(`Object.fromEntries([...document.querySelectorAll(".mboard .bd-el")].map((e) => [e.dataset.el, {
-    cls: e.className, text: e.textContent.trim(), trash: !!e.querySelector(".bd-trash"), kind: (e.querySelector(".bd-kind") || {}).textContent || "", img: !!e.querySelector(".bd-prev"),
+    cls: e.className, text: e.textContent.trim(), trash: !!e.querySelector(".bd-trash"), kind: ((b) => b ? (b.querySelector("svg") ? b.querySelector("svg").dataset.i + " " : "") + b.textContent : "")(e.querySelector(".bd-kind")).trim(), img: !!e.querySelector(".bd-prev"),
     rot: e.style.transform, flip: (e.querySelector(".bd-pic") || { style: {} }).style.transform, gray: (e.querySelector(".bd-pic") || { style: {} }).style.filter }]))`);
   check(/bd-gone/.test(cells.gone.cls) && cells.gone.text === "삭제된 아이템", "deleted for good: a cell that says 삭제된 아이템", cells.gone);
   check(cells.trash.trash && cells.trash.img, "in the trash: still shown, with a trash mark", cells.trash);
   check(/bd-hidden/.test(cells.secret.cls) && cells.secret.text === "" && !cells.secret.img, "behind a closed lock: an empty cell, no words", cells.secret);
-  check(cells.vid.kind === "▶" && cells.gif.kind === "GIF" && cells.aud.kind === "" && /MP3/.test(cells.aud.text), "video and GIF badges; an audio element has no preview but a note, its type and name", [cells.vid.kind, cells.gif.kind, cells.aud]);
+  check(cells.vid.kind === "play" && cells.gif.kind === "GIF" && cells.aud.kind === "" && /MP3/.test(cells.aud.text), "video and GIF badges; an audio element has no preview but a note, its type and name", [cells.vid.kind, cells.gif.kind, cells.aud]);
   check(cells.p1.rot === "rotate(15deg)" && cells.p1.flip === "scale(-1, 1)" && cells.p2.gray === "grayscale(1)", "rotation, flip and grey", [cells.p1.rot, cells.p1.flip, cells.p2.gray]);
   check(/bd-txt/.test(cells.txt.cls) && cells.txt.text.startsWith("손 모양"), "a text element", cells.txt);
   await shot("phone-5-mixed");
@@ -420,7 +420,7 @@ try {
     return true;
   })()`);
   await wait(600);
-  check(await d.js(`document.querySelector('#grid .card[data-id="brd"] .badge').textContent === "▦ 보드 · 14"`), "the badge on the desktop's card");
+  check(await d.js(`((b) => b ? (b.querySelector("svg") ? b.querySelector("svg").dataset.i + " " : "") + b.textContent : "")(document.querySelector('#grid .card[data-id="brd"] .badge')) === "board 보드 · 14"`), "the badge on the desktop's card");
   // (the first drawing ran before the stand-in previews: the shell has no media address here, so its elements wait)
   await d.js(`(window.__listeners["gl:event"] || []).forEach((fn) => fn({ payload: { ev: "blob", id: "p0" } })); true`);
   check(await d.until(`!!document.querySelector('#grid .card[data-id="brd"] .bthumb img') && !!window.__put && BT.cache.get("brd").wait.size === 0`, 15000), "the desktop's card shows the board's picture");

@@ -68,7 +68,7 @@ function foldersNavHtml() {
     <div class="caption with-btn"><span>${t("폴더 ({0})", fl.length)}</span><button class="rbtn sm st" id="d-newfolder" aria-label="${t("새 폴더")}" title="${t("새 폴더")}">${ico("folderPlus")}</button></div>
     <div class="list">${tree(null, 0) || `<div class="row" style="color:var(--muted)">${t("폴더가 없습니다")}</div>`}</div>
     ${olds.length || DS.openVaults() ? `<div class="list" style="margin-top:10px">
-      ${olds.map((o) => `<button class="nav st" data-oldkey="${esc(o.kid)}">${ico("lock")}<span class="lbl">${esc(t("그림 {0}개가 '{1}' 폴더의 예전 비밀번호로 암호화되어 있습니다", o.items, o.name))}<br><small>${t("예전 비밀번호 입력…")}</small></span></button>`).join("")}
+      ${olds.map((o) => `<button class="nav st" data-oldkey="${esc(o.kid)}">${ico("key")}<span class="lbl">${esc(t("그림 {0}개가 '{1}' 폴더의 예전 비밀번호로 암호화되어 있습니다", o.items, o.name))}<br><small>${t("예전 비밀번호 입력…")}</small></span></button>`).join("")}
       ${DS.openVaults() ? `<button class="nav st" id="d-relock">${ico("lock")}<span class="lbl">${t("열어 둔 잠금 폴더 다시 잠그기")}</span></button>` : ""}</div>` : ""}
     <div class="caption"><span>${t("모든 태그")} (${tags.length})</span></div>
     <div class="list">${tags.length ? tags.map(([tg, n]) => `<button class="nav st ${S.view === "tag:" + tg ? "on" : ""}" data-v="tag:${esc(tg)}">${ico("tag")}<span class="lbl">${esc(tg)}</span><span class="cnt">${n}</span></button>`).join("")
@@ -321,7 +321,7 @@ async function newFolderAsk() {
 async function oldKeyAsk(kid) {
   const o = DS.oldKeys().find((x) => x.kid === kid);
   if (!o) return;
-  const pw = await askText({ title: t("'{0}' 폴더의 예전 비밀번호", o.name), icon: "lock", password: true, autocomplete: "current-password", busy: t("여는 중…"),
+  const pw = await askText({ title: t("'{0}' 폴더의 예전 비밀번호", o.name), icon: "key", password: true, autocomplete: "current-password", busy: t("여는 중…"),
     check: async (pw) => ((await DS.oldKey(o.kid, pw)) ? "" : t("폴더 비밀번호가 틀렸습니다")) });
   if (pw) { toast(t("예전 비밀번호로 열어 지금 키로 다시 암호화했습니다"), "ok"); refresh(); renderDrawerIfOpen(); }
 }
@@ -407,7 +407,7 @@ function devicesBodyHtml() {
     ${holdOriginalsHtml(me.role)}
     ${webkitStorageRowHtml()}
     ${storageHtml()}
-    <div class="stack" style="margin-top:16px"><button class="btn st" id="dev-again">${ico("restore")}${t("다시 비교")}</button>${DESK() ? "" : `<button class="btn st" id="dev-lan-help">${ico("info")}${t("직접 연결 도움말")}</button>`}</div>
+    <div class="stack" style="margin-top:16px"><button class="btn st" id="dev-again">${ico("refresh")}${t("다시 비교")}</button>${DESK() ? "" : `<button class="btn st" id="dev-lan-help">${ico("info")}${t("직접 연결 도움말")}</button>`}</div>
     ${DS.caps.backup ? backupDevicesHtml() : ""}`;
 }
 function bindDevices(c, redraw) {
@@ -575,7 +575,7 @@ async function memberWipeArchive() {
   location.reload();
 }
 async function memberRepairAsk() {
-  const code = await askText({ title: t("다시 연결"), body: t("다시 연결: 다른 기기의 '기기 추가' 코드"), placeholder: "XXXX-XXXX-XXXX", icon: "devices", busy: t("코드를 보여 주는 기기를 찾는 중…"),
+  const code = await askText({ title: t("다시 연결"), body: t("다시 연결: 다른 기기의 '기기 추가' 코드"), placeholder: "XXXX-XXXX-XXXX", icon: "connect", busy: t("코드를 보여 주는 기기를 찾는 중…"),
     check: async (v) => {
       const c = HNet.normalizeCode(v);
       if (!c) return t("연결 코드는 12자입니다 (예: K7QM-2XPA-9RTD)");
@@ -587,7 +587,7 @@ async function memberRepairAsk() {
 function memberBannerHtml() {
   const m = DS.member();
   let h = contestDevicesHtml(); // 5i-contest.js
-  if (m.state === "following") h += `<div class="notice" id="member-following" role="status">${ico("restore")}<div>${esc(memberStatusText())}</div></div>`;
+  if (m.state === "following") h += `<div class="notice" id="member-following" role="status">${ico("refresh")}<div>${esc(memberStatusText())}</div></div>`;
   else if (m.state === "removed") {
     h += `<div class="notice danger" id="member-removed" role="alert">${ico("alert")}<div><b>${esc(t("{0}에서 이 기기의 연결을 끊었습니다", removedBy()))}</b><br>${esc(t("이 기기는 더 이상 다른 기기와 동기화하지 않습니다. 이미 받아 둔 것은 이 기기에 남아 있습니다."))} ${esc(removedWayBack())}
       <div class="actions">${removedButtonsHtml(true)}</div></div></div>`;
@@ -608,7 +608,7 @@ function memberBannerHtml() {
   if (behind.length) h += `<div class="notice" id="member-behind" role="status">${ico("devices")}<div>${esc(t("아직 새 키를 받지 않은 기기: {0}. 이 기기가 켜져 있을 때 그 기기들도 한 번씩 켜서 Gleanash를 열어 주세요. 그 전에는 연결을 끊은 기기와 옛 키로 계속 주고받을 수 있습니다.", behind.map(deviceDisplayName).join(", ")))}</div></div>`;
   if (m.after) {
     const locked = DS.folders().filter((f) => f.locked && f.open);
-    h += `<div class="notice" id="member-after" role="status">${ico("lock")}<div>${esc(t("연결을 끊은 기기의 사용자가 비밀번호를 안다면 바꾸세요."))}
+    h += `<div class="notice" id="member-after" role="status">${ico("key")}<div>${esc(t("연결을 끊은 기기의 사용자가 비밀번호를 안다면 바꾸세요."))}
       <div class="actions"><button class="btn sm st" id="mb-pass">${t("스크랩북 비밀번호 바꾸기")}</button>${locked.length ? `<button class="btn sm st" id="mb-fpass" data-folder="${esc(locked[0].id)}">${t("폴더 비밀번호 바꾸기")}</button>` : ""}<button class="btn sm st" id="mb-close">${t("닫기")}</button></div></div></div>`;
   }
   return h ? h + `<div style="height:10px"></div>` : "";
@@ -682,7 +682,7 @@ async function lastArchiveConfirm(gone) {
     t("그 PC가 꺼져 있을 뿐이라면 연결을 끊지 마세요. 켜면 저절로 따라잡습니다. 연결을 끊으면 그 PC의 원본은 이 스크랩북으로 돌아오지 않습니다."),
     t("연결을 끊으려면 «{0}»을(를) 입력하세요", word),
   ].join(" ");
-  const typed = await askText({ title: t("유일한 보관 기기의 연결 끊기"), body, placeholder: word, ok: t("연결 끊기"), icon: "devices",
+  const typed = await askText({ title: t("유일한 보관 기기의 연결 끊기"), body, placeholder: word, ok: t("연결 끊기"), icon: "connect",
     check: async (v) => (v.trim() === word ? "" : t("연결을 끊으려면 «{0}»을(를) 입력하세요", word)) });
   return typed != null;
 }
@@ -720,9 +720,9 @@ function openMoreSheet() {
   const theme = themeChoice();
   const sh = openSheet(`<h3>${esc(DS.name() || t("스크랩북"))}</h3>
     <div class="list">
-      <button class="nav st" id="v-select">${ico("selectAll")}<span class="lbl">${t("여러 개 선택")}</span></button>
+      <button class="nav st" id="v-select">${ico("select")}<span class="lbl">${t("여러 개 선택")}</span></button>
       ${fid ? `<button class="nav st" id="v-folder">${ico("folder")}<span class="lbl">${esc(t("폴더: {0}", folderOf(fid).name))}</span></button>` : ""}
-      <button class="nav st" id="v-reload">${ico("restore")}<span class="lbl">${t("새로고침")}</span></button>
+      <button class="nav st" id="v-reload">${ico("refresh")}<span class="lbl">${t("새로고침")}</span></button>
       ${DESK() ? "" : `<button class="nav st" id="d-folderimp">${ico("folder")}<span class="lbl">${t("폴더 가져오기…")}</span></button>`}
       ${safetyMoreHtml()}
     </div>
@@ -730,12 +730,12 @@ function openMoreSheet() {
     <div class="temp-slot"></div>
     <div class="list">
       ${L.demo ? "" : `<button class="nav st" id="d-devices">${ico("devices")}<span class="lbl">${t("기기")}</span><span class="cnt">${DS.devices().length}</span></button>`}
-      <div class="row" id="d-theme"><span>${ico("theme")}</span><span class="lbl">${t("화면 테마")}</span></div>
+      <div class="row" id="d-theme"><span>${ico("contrast")}</span><span class="lbl">${t("화면 테마")}</span></div>
       <div class="chips wrap" style="padding:0 14px 12px" role="group" aria-label="${t("화면 테마")}">${[["system", t("시스템")], ["light", t("밝게")], ["dark", t("어둡게")]].map(([k, l]) => `<button class="chip st ${theme === k ? "on" : ""}" data-theme="${k}" aria-pressed="${theme === k}">${l}</button>`).join("")}</div>
       ${publicPc() ? "" : `<button class="nav st" id="d-lang">${ico("globe")}<span class="lbl">${LANG === "en" ? "Language" : t("언어") + " · Language"}</span><span class="cnt">${LANGS[LANG]}</span></button>`}
       ${installRowsHtml()}
       <button class="nav st" id="d-rename">${ico("edit")}<span class="lbl">${t("스크랩북 이름 바꾸기")}</span></button>
-      ${publicPc() || L.demo ? "" : `<button class="nav st" id="d-pass">${ico("lock")}<span class="lbl">${t("스크랩북 비밀번호 바꾸기")}</span></button>`}
+      ${publicPc() || L.demo ? "" : `<button class="nav st" id="d-pass">${ico("key")}<span class="lbl">${t("스크랩북 비밀번호 바꾸기")}</span></button>`}
     </div>
     <div class="list" style="margin-top:10px"><button class="nav danger st" id="d-logout">${ico("logout")}<span class="lbl">${L.demo ? t("데모 끝내기") : publicPc() ? t("끝내기") : t("로그아웃")}</span></button></div>
     <p id="d-build" class="build-id" style="padding:14px 4px 0;line-height:1.6">${esc(appName())} ${esc(window.GLEANASH_VERSION || "")}<br>${buildInfoHtml()}<br>${legalLinksHtml()}</p>${feedbackHtml()}`, null, { label: t("더 보기"), onTop: () => redraw() });

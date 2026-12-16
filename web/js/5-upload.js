@@ -409,12 +409,12 @@ function openSavedSheet(ids, extra = {}) {
   const items = ids.map(entryOf).filter(Boolean);
   if (!items.length) return;
   const sel = new Set(items[0].folders), before = new Set(sel);
-  const sh = openSheet(`<h3>${t("{0}개 저장됨 ✓", items.length)}</h3>
+  const sh = openSheet(`<h3 class="saved-h">${ico("check")}${t("{0}개 저장됨", items.length)}</h3>
     <div class="shared-thumbs">${items.map((it) => it.has_thumb ? `<img data-t="${esc(it.id)}">` : `<div class="ph"></div>`).join("")}</div>
     ${extra.note ? `<div class="note-line" style="word-break:break-all">${esc(extra.note)}</div>` : ""}
     <div class="field"><label>${t("폴더")}</label><div class="chips wrap" id="s-f"></div></div>
     <div class="field"><label>${t("태그")}</label><div id="s-t"></div></div>
-    <div class="actions"><button class="btn st" id="s-view">${ico("image")}${t("보기")}</button><button class="btn primary st" id="s-ok">${ico("check")}${t("완료")}</button></div>`);
+    <div class="actions"><button class="btn st" id="s-view">${ico("eye")}${t("보기")}</button><button class="btn primary st" id="s-ok">${ico("check")}${t("완료")}</button></div>`);
   sh.querySelectorAll("[data-t]").forEach((img) => { const it = entryOf(img.dataset.t); if (!it) return; const u = DS.thumb(it, "s" + it.id); if (u && u.then) u.then((x) => { if (x) img.src = x; }); else if (u) img.src = u; });
   const drawF = () => {
     const byUse = DS.folders().filter((f) => !isClosed(f.id)).sort((a, b) => folderCount(b.id) - folderCount(a.id));

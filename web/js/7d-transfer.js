@@ -22,7 +22,7 @@ const xfRow = (label, value, id = "") => `<div class="row" ${id ? `id="${id}"` :
 function xfFormats() {
   return [
     ["archive", t("암호화 아카이브 (비밀번호)"), t("내보낼 때 정하는 비밀번호로만 열리는 파일 하나. 새 스크랩북으로 열거나 다른 스크랩북에 가져올 수 있습니다"), "lock", false],
-    ["archive_plain", t("평문 아카이브"), t("비밀번호 없이 열리는 파일 하나. 모든 정보와 원본이 암호화되지 않은 채 들어갑니다"), "download", true],
+    ["archive_plain", t("평문 아카이브"), t("비밀번호 없이 열리는 파일 하나. 모든 정보와 원본이 암호화되지 않은 채 들어갑니다"), "unlock", true],
     ["eagle", t("Eagle 라이브러리"), t("태그, 폴더, 메모, 별점, 주소를 Eagle 형식으로"), "image", true],
     ["folder", t("미디어 폴더"), t("폴더 나무와 원본 파일만. 태그, 메모, 별점은 남지 않습니다"), "folder", true],
   ];
@@ -374,7 +374,7 @@ async function archiveImportStart() {
     return archiveImportSheet(path, "", probe);
   }
   const pw = await askText({
-    title: t("아카이브 비밀번호"), body: head.kind === "legacy" ? t("아카이브를 내보낸 때의 스크랩북 비밀번호를 넣으세요") : t("이 아카이브를 내보낼 때 정한 비밀번호를 넣으세요"), password: true, autocomplete: "current-password", icon: "lock", ok: t("열기"), busy: t("암호 키 만드는 중…"),
+    title: t("아카이브 비밀번호"), body: head.kind === "legacy" ? t("아카이브를 내보낸 때의 스크랩북 비밀번호를 넣으세요") : t("이 아카이브를 내보낼 때 정한 비밀번호를 넣으세요"), password: true, autocomplete: "current-password", icon: "key", ok: t("열기"), busy: t("암호 키 만드는 중…"),
     check: async (v) => {
       try { probe = await DS.archiveProbe(path, v); password = v; return ""; } catch (e) { return e.code === "wrong_password" ? t("비밀번호가 틀렸습니다") : e.message; }
     },

@@ -315,8 +315,8 @@ async function shareItem(it) {
   } catch (_) { /* cancelled */ }
 }
 
-/** "JPG · 2400 × 1600 · 1.8 MB"; a clip: "✂ 클립 · 0:06 · MP4 · 1920 × 1080" (no file of its own, no size). */
-const fileLine = (it) => [it.clip ? t("✂ 클립") + " · " + fmtClock((it.clip.b - it.clip.a) / 1000) : null, (it.ext || "").toUpperCase() || null, it.width ? `${it.width} × ${it.height}` : null, it.size ? fmtSize(it.size) : null].filter(Boolean).join(" · ");
+/** "JPG · 2400 × 1600 · 1.8 MB"; a clip: "클립 · 0:06 · MP4 · 1920 × 1080" (no file of its own, no size; the line shows the clip icon before it). */
+const fileLine = (it) => [it.clip ? t("클립") + " · " + fmtClock((it.clip.b - it.clip.a) / 1000) : null, (it.ext || "").toUpperCase() || null, it.width ? `${it.width} × ${it.height}` : null, it.size ? fmtSize(it.size) : null].filter(Boolean).join(" · ");
 /** Folder paths of an item: "레퍼런스 › 성과 요새". */
 function folderPath(id) {
   const out = [];
@@ -360,7 +360,7 @@ function infoHtml(it, desk = false) {
   const head = `${it.board ? `<div class="i-prev i-board" data-bthumb="${esc(it.id)}">${boardThumbInner(it)}</div>` : desk ? `<div class="i-prev${it.has_thumb && it.width > 0 && it.height > 0 ? " fit" : ""}" id="i-prev">${it.has_thumb ? `<img alt="" draggable="false"${it.width > 0 && it.height > 0 ? ` style="--ar:${it.width / it.height}"` : ""}>` : `<span>${esc((it.ext || t("링크")).toUpperCase())}</span>`}</div>` : ""}
     ${it.pending ? `<p class="note-line" id="i-pending">${t("지금은 주소만 저장했습니다. 그림은 나중에 받아 옵니다")}</p>` : ""}
     ${it.link ? `<p class="note-line" id="i-stale" hidden>${t("미리보기를 새로 받아 오는 중입니다")}</p>` : ""}
-    <div class="ih"><div class="t"><input class="title" id="i-name" value="${esc(it.name)}" aria-label="${t("이름")}" enterkeyhint="done"><span class="file" id="i-file">${esc(fileLine(it))}</span></div>
+    <div class="ih"><div class="t"><input class="title" id="i-name" value="${esc(it.name)}" aria-label="${t("이름")}" enterkeyhint="done"><span class="file" id="i-file">${it.clip ? ico("clip") : ""}${esc(fileLine(it))}</span></div>
       ${desk || it.board ? "" : `<button class="rbtn st" id="i-share" aria-label="${esc(it.clip ? clipOutLabel(it, "share") : t("공유"))}">${ico("share")}</button>`}</div>`;
   const memo = `<div class="memo"><label for="i-note">${t("메모")}</label><textarea id="i-note" rows="1" placeholder="${t("메모를 남겨 보세요")}">${esc(it.annotation)}</textarea></div>`;
   const rest = `<div class="memo"><label for="i-url">${urlLabel}</label>

@@ -9,7 +9,6 @@
 // `new_library_from_backup`); everything goes through DS (caps.backup: the desktop's
 // data source only).
 const BK = { running: false, sheet: null };
-P.backup = '<rect x="4" y="5" width="16" height="4.5" rx="1.5"/><path d="M5.5 9.5v9h13v-9M10 13.5h4"/>';
 
 /** The desktop shell only (its data source has `caps.backup`). */
 function backupOn() { return DESK() && !!(DS.caps && DS.caps.backup); }
@@ -45,7 +44,7 @@ function backupDeskBanner() {
 function backupDevicesHtml() {
   return `<div class="caption"><span>${t("이 컴퓨터의 데이터")}</span></div>
     <div class="list"><button class="nav st" id="dev-backup">${ico("backup")}<span class="lbl">${t("백업")}</span><span class="cnt">${esc(backupStatusShort())}</span>${ico("chev")}</button>
-    <button class="nav st" id="dev-recent">${ico("restore")}<span class="lbl">${t("최근 삭제")}</span>${ico("chev")}</button></div>`;
+    <button class="nav st" id="dev-recent">${ico("history")}<span class="lbl">${t("최근 삭제")}</span>${ico("chev")}</button></div>`;
 }
 function bindBackupDevices(c) {
   const on = (s, fn) => { const b = $(s, c); if (b) b.onclick = fn; };
@@ -90,7 +89,7 @@ async function renderBackup() {
   const every = b.every || "off";
   // The backup key is under no password yet (the person gave none): the folder opens only on a PC of this scrapbook until they do (§1.2a).
   const pwNeed = b.dest && l && l.ok && l.password_needed
-    ? `<div class="notice warn" id="bk-pw-need" role="status">${ico("lock")}<div>${esc(t("이 백업은 아직 스크랩북 비밀번호로 열 수 없습니다. 이 PC의 기기를 모두 잃으면 열 수 없습니다"))}<div class="actions"><button class="btn sm st" id="bk-pw-give" ${BK.running ? "disabled" : ""}>${t("비밀번호 넣기…")}</button></div></div></div><div style="height:10px"></div>` : "";
+    ? `<div class="notice warn" id="bk-pw-need" role="status">${ico("key")}<div>${esc(t("이 백업은 아직 스크랩북 비밀번호로 열 수 없습니다. 이 PC의 기기를 모두 잃으면 열 수 없습니다"))}<div class="actions"><button class="btn sm st" id="bk-pw-give" ${BK.running ? "disabled" : ""}>${t("비밀번호 넣기…")}</button></div></div></div><div style="height:10px"></div>` : "";
   // The first time a folder is chosen the password may be given with it (it may stay empty: "비밀번호 넣기…" is there later).
   const pwFirst = !b.dest || b.dest_missing
     ? `<div class="group d-fields" id="bk-pw-group"><label class="row"><span class="lbl">${t("스크랩북 비밀번호")}</span><input type="password" id="bk-pw" placeholder="${t("비워 둘 수 있습니다")}" aria-label="${t("스크랩북 비밀번호")}" autocomplete="current-password"></label></div>
@@ -145,7 +144,7 @@ async function renderBackup() {
 
 /** "비밀번호 넣기…": the scrapbook password once, so the backup folder opens with it; a backup is made with it at once. */
 function backupGivePassword() {
-  const sh = openSheet(`<div class="dialog" id="bk-pw-dialog"><span class="dlg-ic">${ico("lock")}</span><h3>${t("스크랩북 비밀번호")}</h3>
+  const sh = openSheet(`<div class="dialog" id="bk-pw-dialog"><span class="dlg-ic">${ico("key")}</span><h3>${t("스크랩북 비밀번호")}</h3>
     <p class="body-text">${esc(t("이 비밀번호로 백업 폴더를 열 수 있게 하고, 곧바로 백업합니다. 비밀번호는 저장하지 않습니다"))}</p>
     <input type="password" id="bk-pw-in" placeholder="${t("스크랩북 비밀번호")}" aria-label="${t("스크랩북 비밀번호")}" autocomplete="current-password">
     <div class="err" id="bk-pw-err" role="alert"></div>
@@ -209,7 +208,7 @@ async function openRestored(kind) {
     <p class="body-text">${esc(kind === "archive" ? t("이 PC는 새 기기로 열렸습니다. 다른 기기와의 동기화는 바로 되고, 아카이브를 만든 뒤의 변경은 다른 기기에서 돌아옵니다.") : t("이 PC는 새 기기로 열렸습니다. 다른 기기와의 동기화는 바로 되고, 백업 뒤의 변경은 다른 기기에서 돌아옵니다."))}</p>
     <ol class="steps" id="rs-steps">
       <li id="rs-1"><b>${t("1. 이 PC를 다시 연결하기")}</b><br><small>${esc(t("폰(또는 다른 기기)의 기기 목록에서 '기기 추가'를 누르고, 그 코드를 여기의 '다시 연결'에 넣으세요. 그래야 이 PC가 기기를 추가하거나 연결을 끊을 수 있습니다."))} ${esc(t("연결을 끊은 적이 있으면 코드를 보여 주는 화면에서 '처음 보는 기기 연결'을 켜세요."))}</small>
-        <div class="actions"><button class="btn sm st" id="rs-repair">${ico("devices")}${t("다시 연결")}</button></div></li>
+        <div class="actions"><button class="btn sm st" id="rs-repair">${ico("connect")}${t("다시 연결")}</button></div></li>
       <li id="rs-2"><b>${t("2. 잃어버린 PC의 연결 끊기")}</b><br><small>${esc(t("다시 연결한 뒤 기기 목록에서 잃어버린 PC의 '연결 끊기'를 하세요. 그 PC의 디스크를 누가 주워도 그 뒤의 것은 읽지 못합니다."))}</small>
         <div class="actions"><button class="btn sm st" id="rs-devices">${t("기기 목록")}</button></div></li>
       <li id="rs-3"><b>${t("3. 이 PC에서 백업 다시 설정하기")}</b><br><small>${esc(t("백업 설정은 백업에 들어 있지 않습니다."))}</small>

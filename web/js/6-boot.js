@@ -39,7 +39,7 @@ function createWelcomeHtml() {
       <div class="group"><input id="lib-name" placeholder="${t("스크랩북 이름")}" aria-label="${t("스크랩북 이름")}" autocomplete="off" value="${esc(t("내 스크랩북"))}">
       <input type="password" id="pw" placeholder="${t("새 스크랩북 비밀번호 (8자 이상)")}" aria-label="${t("새 스크랩북 비밀번호 (8자 이상)")}" autocomplete="new-password" required>
       <input type="password" id="pw2" placeholder="${t("비밀번호 한 번 더")}" aria-label="${t("비밀번호 한 번 더")}" autocomplete="new-password" required></div>
-      <p class="notice warn">${t("⚠ 이 비밀번호를 잊으면 아무도 스크랩북을 열 수 없습니다. 꼭 따로 적어 두세요.")}</p>
+      <div class="notice warn">${ico("alert")}<div>${t("이 비밀번호를 잊으면 아무도 스크랩북을 열 수 없습니다. 꼭 따로 적어 두세요.")}</div></div>
       <button class="btn primary st" type="submit" id="lb">${t("스크랩북 만들기")}</button><div class="err" id="err" role="alert"></div>
       <button class="btn ghost st" type="button" id="w-back">${ico("back")}${t("뒤로")}</button>`;
 }
@@ -79,7 +79,7 @@ function showWelcome(opts = {}) {
   if (GLEANASH_DEV_CREATE && mode === "create") {
     body = createWelcomeHtml();
   } else if (mode === "join") {
-    body = `<div class="mark">${ico("devices")}</div><h2>${t("스크랩북에 연결하기")}</h2>
+    body = `<div class="mark">${ico("connect")}</div><h2>${t("스크랩북에 연결하기")}</h2>
       <p class="lead" id="join-hint">${camera ? scanHint() : codeHint()}</p>
       <div class="notice join-note" id="join-relay" hidden>${ico("info")}<div></div></div>
       <div class="notice join-note" id="join-note">${ico("info")}<div>${t("사진 원본은 이 스크랩북의 보관 기기(Gleanash를 설치한 컴퓨터)에 있습니다. 이 기기에는 미리보기와 열어 본 사진만 받아 둡니다. 이 기기에서 추가한 사진은 보관 기기로 넘어갈 때까지 이 기기에 둡니다.")}</div></div>
@@ -95,7 +95,7 @@ function showWelcome(opts = {}) {
   } else {
     body = `${opts.ended ? publicPcEndedHtml() : ""}<h2>Gleanash Go</h2>
       <p class="lead">${t("내 Gleanash 스크랩북을 휴대폰과 브라우저에서")}</p>
-      <div class="stack" style="margin-top:12px"><button class="btn primary st" type="button" id="w-join">${ico("devices")}${t("스크랩북에 연결하기")}</button>
+      <div class="stack" style="margin-top:12px"><button class="btn primary st" type="button" id="w-join">${ico("connect")}${t("스크랩북에 연결하기")}</button>
       ${GLEANASH_DEV_CREATE ? `<button class="btn st" type="button" id="w-create">${ico("plus")}${t("새 스크랩북 만들기")}</button>` : ""}
       ${DS.caps.demo ? `<button class="btn ghost st" type="button" id="w-demo">${ico("image")}${t("데모 스크랩북 둘러보기")}</button>` : ""}</div>
       ${webkitConnectNoteHtml()}
