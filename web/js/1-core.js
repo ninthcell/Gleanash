@@ -1,6 +1,9 @@
 "use strict";
 // ------------------------------------------------------------------ icons
-// Line icons on a 24 grid, stroke 1.6, round caps.
+// Line icons on a 24 grid, stroke 1.6, round caps. Every icon of the page is defined here, and each one has one meaning:
+// a glyph that stands for two different things (back / close, undo / reload, delete / take off a board) gets two
+// drawings. "New X" and "add to X" draw X with a plus (`folderPlus`). Signs inside text (badges, notices) are
+// drawn with these too, never typed as characters (✂ ▶ ♪ ⚠ ✓ look different in each font and turn into emoji).
 const P = {
   all: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
@@ -8,41 +11,72 @@ const P = {
   more: '<path d="M6 12h.01M12 12h.01M18 12h.01" style="stroke-width:2.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   close: '<path d="m6.5 6.5 11 11m0-11-11 11"/>',
+  // `back`: leave a screen for the one under it (the phone's viewer, a step of the start screen); `chev`: opens
+  // something further (a row, a tree node). Moving through a history is `arrowLeft` / `arrowRight`; closing an
+  // overlay on the desktop is `close`.
   back: '<path d="m14.5 6-6 6 6 6"/>',
   chev: '<path d="m9 6 6 6-6 6"/>',
-  inbox: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+  arrowLeft: '<path d="M19 12H5m0 0 6-6m-6 6 6 6"/>',
+  arrowRight: '<path d="M5 12h14m0 0-6-6m6 6-6 6"/>',
+  levelUp: '<path d="m5 9 4-4 4 4"/><path d="M9 5v9.5a4.5 4.5 0 0 0 4.5 4.5H19"/>',
   uncat: '<path d="M4 13h4l1.5 3h5L16 13h4M4 13l2.5-8h11L20 13v6H4z"/>',
   untag: '<path d="M4 12.5V5.5A1.5 1.5 0 0 1 5.5 4h7l7.5 7.5-8.5 8.5z"/><path d="m15 15 5 5m0-5-5 5"/>',
   clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/>',
   shuffle: '<path d="M4 7h3c4 0 6 10 10 10h3M4 17h3c1.6 0 2.8-1.6 4-3.6M13 9.6C14.2 8.2 15.5 7 17 7h3"/><path d="m18 4 3 3-3 3M18 14l3 3-3 3"/>',
-  tags: '<path d="M4 11.5V5.5A1.5 1.5 0 0 1 5.5 4h6l7.5 7.5-7.5 7.5z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
   tag: '<path d="M4 11.5V5.5A1.5 1.5 0 0 1 5.5 4h6l7.5 7.5-7.5 7.5z"/><circle cx="8.5" cy="8.5" r="1.2"/>',
   trash: '<path d="M5 7h14M9 7V5h6v2m-8 0 1 12h8l1-12"/>',
   folder: '<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H10l2 2h6.5A1.5 1.5 0 0 1 20 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/>',
   folderPlus: '<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H10l2 2h6.5A1.5 1.5 0 0 1 20 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><path d="M12 11v5M9.5 13.5h5"/>',
+  folderMinus: '<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H10l2 2h6.5A1.5 1.5 0 0 1 20 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><path d="M9.5 13.5h5"/>',
+  folderMove: '<path d="M4 7.5A1.5 1.5 0 0 1 5.5 6H10l2 2h6.5A1.5 1.5 0 0 1 20 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5z"/><path d="M9 13.5h6m-2.5-2.5 2.5 2.5-2.5 2.5"/>',
   star: '<path d="M12 3.5l2.63 5.33 5.87.85-4.25 4.14 1 5.85L12 16.9l-5.25 2.77 1-5.85L3.5 9.68l5.87-.85z"/>',
   chat: '<path d="M5 6.5A1.5 1.5 0 0 1 6.5 5h11A1.5 1.5 0 0 1 19 6.5v8a1.5 1.5 0 0 1-1.5 1.5H11l-4 3.5V16h-.5A1.5 1.5 0 0 1 5 14.5z"/><path d="M9 10.5h.01M12 10.5h.01M15 10.5h.01"/>',
   info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5M12 8v.01"/>',
   // "Only on this device": a database cylinder crossed by a slash ("not stored elsewhere"); the slash leaves a gap in the
   // cylinder (a mask, one id per drawing: see `ico`). Not an upload arrow and not a cloud (the product has no cloud).
   onlyHere: '<mask id="ohm__ID__" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff" stroke="none"/><path d="M3.5 3.5 20.5 20.5" stroke="#000" stroke-width="4.6"/></mask><g mask="url(#ohm__ID__)"><ellipse cx="12" cy="6" rx="7" ry="2.5"/><path d="M5 6v12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V6M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5"/></g><path d="M3.5 3.5 20.5 20.5"/>',
+  // `share`: the system's share sheet only; opening in another app is `openExternal`.
   share: '<path d="M12 15V4m0 0-4 4m4-4 4 4M5 13v6h14v-6"/>',
-  devices: '<circle cx="6.5" cy="12" r="3.5"/><circle cx="17.5" cy="12" r="3.5"/><path d="M10 12h4"/>',
+  openExternal: '<path d="M13 5h6v6M19 5l-8 8"/><path d="M17 14v3.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 5 17.5v-9A1.5 1.5 0 0 1 6.5 7H10"/>',
+  // `devices`: the device list; `connect`: joining or re-joining a scrapbook from another device.
+  devices: '<path d="M13.5 16h-8A1.5 1.5 0 0 1 4 14.5v-8A1.5 1.5 0 0 1 5.5 5h11A1.5 1.5 0 0 1 18 6.5V9M7 19.5h6.5M9.5 16v3.5"/><rect x="15" y="11" width="6" height="9" rx="1.5"/>',
+  connect: '<circle cx="6.5" cy="12" r="3.5"/><circle cx="17.5" cy="12" r="3.5"/><path d="M10 12h4"/>',
+  desktop: '<rect x="3.5" y="4.5" width="17" height="11.5" rx="2"/><path d="M8.5 19.5h7M12 16v3.5"/>',
+  phone: '<rect x="7" y="3.5" width="10" height="17" rx="2.5"/><path d="M11 17.5h2"/>',
   download: '<path d="M12 4v11m0 0-4-4m4 4 4-4M5 14v5h14v-5"/>',
+  upload: '<path d="M12 19V8m0 0-4 4m4-4 4 4M5 5h14"/>',
+  // `restore` (counter-clockwise): bring back, undo, reset. `refresh` (clockwise): load or compare again.
+  // `history`: the recently deleted list.
   restore: '<path d="M5 12a7 7 0 1 0 2.2-5.1"/><path d="M5 4.5v4h4"/>',
+  refresh: '<path d="M19 12a7 7 0 1 1-2.2-5.1"/><path d="M19 4.5v4h-4"/>',
+  history: '<path d="M5 12a7 7 0 1 0 2.2-5.1"/><path d="M5 4.5v4h4"/><path d="M12 8.5V12l2.5 2"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   check: '<path d="m5.5 12.5 4 4 9-9.5"/>',
+  // `image`: pictures and files; looking at an entry (the viewer) is `eye`.
   image: '<rect x="4" y="5" width="16" height="14" rx="3"/><circle cx="9.5" cy="10" r="1.6"/><path d="m20 15.5-4.5-4.5L7 19"/>',
+  eye: '<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.6"/>',
   logout: '<path d="M14 5h3.5A1.5 1.5 0 0 1 19 6.5v11a1.5 1.5 0 0 1-1.5 1.5H14M10 16l-4-4 4-4M6 12h10"/>',
   edit: '<path d="M5 19h3.5L18 9.5 14.5 6 5 15.5z"/>',
-  selectAll: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  // `select`: start choosing entries; `selectAll`: choose every one.
+  select: '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="m8.5 12 2.5 2.5 4.5-5"/>',
+  selectAll: '<rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 6A2 2 0 0 0 14 4H6.5A2.5 2.5 0 0 0 4 6.5V14a2 2 0 0 0 2 2"/><path d="m11 14 2 2 3.5-4"/>',
+  // `remove`: take off (a board) without deleting; deleting is `trash`.
+  remove: '<circle cx="12" cy="12" r="8"/><path d="M8.5 12h7"/>',
+  // `lock`: something locked or to lock (a locked folder, an encrypted archive, the board's canvas); a password
+  // to set, change or type is `key`.
   lock: '<rect x="6" y="11" width="12" height="9" rx="2.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
   unlock: '<rect x="6" y="11" width="12" height="9" rx="2.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 6.8-1.2"/>',
+  key: '<circle cx="8" cy="15.5" r="3.5"/><path d="m10.5 13 8.5-8.5M16 7.5l2.5 2.5M13.5 10l2 2"/>',
   globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.2 2.4 3.3 5 3.3 8s-1.1 5.6-3.3 8c-2.2-2.4-3.3-5-3.3-8S9.8 6.4 12 4z"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/>',
   paste: '<path d="M9 4h6v3H9z"/><path d="M15 5.5h1.5A2.5 2.5 0 0 1 19 8v10.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 5 18.5V8a2.5 2.5 0 0 1 2.5-2.5H9"/><path d="M12 10.5v6m-2.5-2.5 2.5 2.5 2.5-2.5"/>',
+  // `sort`: an order (the board's "by name"); the view options (sort, size, what the cards show) are `sliders`.
   sort: '<path d="M5 8h14M8 12h8M10.5 16h3"/>',
-  theme: '<circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15a7.5 7.5 0 0 0 0-15z" style="fill:currentColor"/>',
+  sliders: '<path d="M4 7.5h9M17 7.5h3M4 16.5h3M11 16.5h9"/><circle cx="15" cy="7.5" r="2"/><circle cx="9" cy="16.5" r="2"/>',
+  filter: '<path d="M4.5 5.5h15l-5.75 7v5.25l-3.5 1.75v-7z"/>',
+  gear: '<path d="M17.82 10.56 20.04 10.37 20.04 13.63 17.82 13.44 17.14 15.1 18.83 16.53 16.53 18.83 15.1 17.14 13.44 17.82 13.63 20.04 10.37 20.04 10.56 17.82 8.9 17.14 7.47 18.83 5.17 16.53 6.86 15.1 6.18 13.44 3.96 13.63 3.96 10.37 6.18 10.56 6.86 8.9 5.17 7.47 7.47 5.17 8.9 6.86 10.56 6.18 10.37 3.96 13.63 3.96 13.44 6.18 15.1 6.86 16.53 5.17 18.83 7.47 17.14 8.9z"/><circle cx="12" cy="12" r="2.6"/>',
+  // The theme and black-and-white: one half filled.
+  contrast: '<circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15a7.5 7.5 0 0 0 0-15z" style="fill:currentColor"/>',
   alert: '<path d="M12 4.5 20 19H4z"/><path d="M12 10v4M12 16.5v.01"/>',
   qr: '<rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><path d="M14 14h2v2M20 14v.01M18 18h2v2M14 20h.01M16 18v2"/>',
   play: '<path d="M8.5 5.5v13l10-6.5z" style="fill:currentColor"/>',
@@ -51,8 +85,9 @@ const P = {
   volumeOff: '<path d="M5 9.5h3l4-3.5v12l-4-3.5H5z"/><path d="m16 9.5 5 5m0-5-5 5"/>',
   expand: '<path d="M5 9V5h4M19 9V5h-4M5 15v4h4M19 15v4h-4"/>',
   shrink: '<path d="M9 5v4H5M15 5v4h4M9 19v-4H5M15 19v-4h4"/>',
+  // `expand` / `shrink`: full screen; `fit`: zoom the board to what is there or chosen.
+  fit: '<path d="M4 8.5v-3A1.5 1.5 0 0 1 5.5 4h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.5"/>',
   loop: '<path d="M5 11V9.5A2.5 2.5 0 0 1 7.5 7H18m0 0-2.5-2.5M18 7l-2.5 2.5M19 13v1.5a2.5 2.5 0 0 1-2.5 2.5H6m0 0 2.5 2.5M6 17l2.5-2.5"/>',
-  reset: '<path d="M5 12a7 7 0 1 0 2.2-5.1L5 9M5 4.5V9h4.5"/>',
   clip: '<circle cx="7" cy="7" r="2.5"/><circle cx="7" cy="17" r="2.5"/><path d="M9 8.6 20 18M9 15.4 20 6"/>',
   music: '<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>',
   board: '<rect x="4" y="4" width="9" height="11" rx="2"/><rect x="15" y="4" width="5" height="6" rx="1.5"/><rect x="15" y="12" width="5" height="8" rx="1.5"/><rect x="4" y="17" width="9" height="3" rx="1.2"/>',
@@ -72,9 +107,16 @@ const P = {
   arrange: '<rect x="4" y="4" width="10" height="7" rx="2"/><rect x="16" y="4" width="4" height="7" rx="1.5"/><rect x="4" y="13" width="6" height="7" rx="2"/><rect x="12" y="13" width="8" height="7" rx="2"/>',
   group: '<path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/><rect x="7.5" y="7.5" width="6" height="6" rx="1.5"/><rect x="10.5" y="10.5" width="6" height="6" rx="1.5"/>',
   ungroup: '<rect x="4" y="4" width="9" height="9" rx="2"/><rect x="11" y="11" width="9" height="9" rx="2" stroke-dasharray="3 3"/>',
+  textAdd: '<path d="M5.5 7.5V5h13v2.5M12 5v14M9 19h6"/>',
+  // The desktop window and its settings.
+  side: '<rect x="4" y="5" width="16" height="14" rx="3"/><path d="M9.5 5v14"/>',
+  pin: '<path d="M9 4h6l-1 5 3 3v1.5H7V12l3-3z"/><path d="M12 13.5V20"/>',
+  through: '<path d="M7 4.5v12l3.2-2.8 2 5 2.4-1-2-4.9h4.4z"/><path d="M18 4.5h2m-2 4h2" />',
+  merge: '<path d="M7 4v5a5 5 0 0 0 5 5h0a5 5 0 0 1 5 5v1M17 4v5a5 5 0 0 1-2 4"/>',
+  backup: '<rect x="4" y="5" width="16" height="4.5" rx="1.5"/><path d="M5.5 9.5v9h13v-9M10 13.5h4"/>',
 };
 let icoSeq = 0;
-const ico = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true">${(P[n] || "").replace(/__ID__/g, () => ++icoSeq)}</svg>`; // (`__ID__`: an id that must differ in each drawing)
+const ico = (n) => `<svg viewBox="0 0 24 24" aria-hidden="true" data-i="${n}">${(P[n] || "").replace(/__ID__/g, () => ++icoSeq)}</svg>`; // (`__ID__`: an id that must differ in each drawing; `data-i`: which icon, for the tests)
 /**
  * The "only on this device" icon inside a sentence: a text carries `ONLY_HERE_MARK` where the icon goes
  * (the text is then written like any other, with the mark as its argument); `withIcon(text)` is that text as HTML (escaped), the mark drawn.

@@ -1,9 +1,9 @@
 // Clips and audio in the library, in real headless Edge with the app as deployed
 // (the phone's / PWA's path: core.wasm in the page, a real library). No playable media is needed: the items are made of
 // plain bytes with the type of a video or an audio file, and a clip's picture is a drawn frame.
-//  1. the grid: a video clip "✂ 0:06" over its frame, an audio file "♪ mp3" with a note, an audio clip "✂ 0:04" with a note,
-//     a video "▶ mp4", a "wma" is audio too
-//  2. the info sheet of a clip: "✂ 클립 · 0:06 · MP4 …", "원본: dance_ref.mp4 (0:12–0:18) [원본 열기]", the length (no file size);
+//  1. the grid: a video clip "clip 0:06" (the icon and the length) over its frame, an audio file "music mp3" with a note,
+//     an audio clip "clip 0:04" with a note, a video "play mp4", a "wma" is audio too
+//  2. the info sheet of a clip: the clip icon and "클립 · 0:06 · MP4 …", "원본: dance_ref.mp4 (0:12–0:18) [원본 열기]", the length (no file size);
 //     [원본 열기] opens the original with the clip's range; "(휴지통)" while it is in the trash; "원본이 삭제됨" when it is gone;
 //     an audio clip's sheet has no preview line
 //  3. the viewer's ⋯ sheet on a clip: share / copy / save are named "원본 전체 …"
@@ -82,12 +82,12 @@ try {
   await a.js(`S.view = "all"; S.sort = "added"; refresh(); true`);
   await a.until(`document.querySelectorAll("#content .card").length >= 6`, 15000);
   await wait(1200);
-  const cards = await a.js(`Object.fromEntries([...document.querySelectorAll("#content .card")].map((n) => [n.dataset.id, { badge: (n.querySelector(".badge") || {}).textContent || "", note: !!n.querySelector(".ph.aud svg"), img: !!n.querySelector("img") }]))`);
-  check(cards[ids.vclip] && cards[ids.vclip].badge === "✂ 0:06" && cards[ids.vclip].img, "a video clip: the badge is ✂ and its length (0:06), over its frame", cards[ids.vclip]);
-  check(cards[ids.vid] && cards[ids.vid].badge === "▶ mp4", "a video keeps ▶ and its type", cards[ids.vid]);
-  check(cards[ids.aud] && cards[ids.aud].badge === "♪ mp3" && cards[ids.aud].note, "an audio file: a note and ♪ with its type", cards[ids.aud]);
-  check(cards[ids.aclip] && cards[ids.aclip].badge === "✂ 0:04" && cards[ids.aclip].note && !cards[ids.aclip].img, "an audio clip: a note (no frame) and ✂ with its length (0:04)", cards[ids.aclip]);
-  check(cards[ids.wma] && /^♪/.test(cards[ids.wma].badge), "a wma is audio: ♪", cards[ids.wma]);
+  const cards = await a.js(`Object.fromEntries([...document.querySelectorAll("#content .card")].map((n) => [n.dataset.id, { badge: ((b) => b ? (b.querySelector("svg") ? b.querySelector("svg").dataset.i + " " : "") + b.textContent : "")(n.querySelector(".badge")), note: !!n.querySelector(".ph.aud svg"), img: !!n.querySelector("img") }]))`);
+  check(cards[ids.vclip] && cards[ids.vclip].badge === "clip 0:06" && cards[ids.vclip].img, "a video clip: the badge is the clip icon and its length (0:06), over its frame", cards[ids.vclip]);
+  check(cards[ids.vid] && cards[ids.vid].badge === "play mp4", "a video keeps the play icon and its type", cards[ids.vid]);
+  check(cards[ids.aud] && cards[ids.aud].badge === "music mp3" && cards[ids.aud].note, "an audio file: a note and the music icon with its type", cards[ids.aud]);
+  check(cards[ids.aclip] && cards[ids.aclip].badge === "clip 0:04" && cards[ids.aclip].note && !cards[ids.aclip].img, "an audio clip: a note (no frame) and the clip icon with its length (0:04)", cards[ids.aclip]);
+  check(cards[ids.wma] && /^music /.test(cards[ids.wma].badge), "a wma is audio: the music icon", cards[ids.wma]);
   check(cards[ids.pic] && cards[ids.pic].badge === "", "a picture has no badge", cards[ids.pic]);
   await shot("1-grid-badges");
 
@@ -99,8 +99,8 @@ try {
   await openInfoOf(ids.vclip);
   check(await origText() === "dance_ref.mp4 (0:12–0:18)", "a clip's sheet: the original, its name and the span", await origText());
   check(await a.js(`!document.querySelector("#info-sheet #i-origopen").hidden`), "…with [원본 열기]");
-  const file = await a.js(`document.querySelector("#info-sheet #i-file").textContent`);
-  check(/^✂ 클립 · 0:06 · MP4/.test(file), "the line under the name: ✂ 클립 · length · type", file);
+  const file = await a.js(`(() => { const f = document.querySelector("#info-sheet #i-file"); return (f.querySelector("svg") || { dataset: {} }).dataset.i + " " + f.textContent; })()`);
+  check(/^clip 클립 · 0:06 · MP4/.test(file), "the line under the name: the clip icon, 클립 · length · type", file);
   const rows = await a.js(`[...document.querySelectorAll("#info-sheet .group .row")].map((r) => r.textContent.replace(/\\s+/g, " ").trim())`);
   check(rows.some((r) => /^길이 *0:06$/.test(r)) && !rows.some((r) => /^파일 크기/.test(r)), "a length row instead of the file size", rows);
   await wait(900);

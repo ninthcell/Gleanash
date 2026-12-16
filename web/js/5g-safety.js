@@ -319,7 +319,7 @@ function openMovePhone() {
 // ---------------------------------------------------- the "more" sheet entries
 const recentlyDeletedCount = () => (L.store ? L.store.recentlyDeleted().length : 0) || "";
 function safetyMoreHtml() {
-  return `<button class="nav st" id="d-recent-deleted">${ico("trash")}<span class="lbl">${t("최근 삭제")}</span><span class="cnt">${recentlyDeletedCount()}</span></button>
+  return `<button class="nav st" id="d-recent-deleted">${ico("history")}<span class="lbl">${t("최근 삭제")}</span><span class="cnt">${recentlyDeletedCount()}</span></button>
     ${publicPc() || L.demo ? "" : `<button class="nav st" id="d-move-phone">${ico("devices")}<span class="lbl">${t("새 폰으로 옮기기")}</span></button>`}`;
 }
 /** Both open over the "more" sheet: closing them returns to it. */

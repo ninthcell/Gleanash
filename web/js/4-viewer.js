@@ -18,7 +18,7 @@ function openViewer(index, opts = {}) {
     <h2 class="sr-only" id="v-title"></h2>
     <div class="stage"><div class="track" id="v-track"></div></div>${DESK() ? `<div class="v-drag" id="v-drag"></div>` : ""}
     <div class="vtop">
-      <button class="rbtn photo st" id="v-back" aria-label="${t("뒤로")}">${ico("back")}</button><span class="sp"></span>
+      <button class="rbtn photo st" id="v-back" aria-label="${DESK() ? t("닫기") : t("뒤로")}">${ico(DESK() ? "close" : "back")}</button><span class="sp"></span>
       <span class="pill photo" id="v-sub"></span><span class="sp"></span>
       <button class="rbtn photo st" id="v-more" aria-label="${t("더 보기")}">${ico("more")}</button>
     </div>
@@ -397,7 +397,7 @@ function openViewer(index, opts = {}) {
     slideNextTo(orig);
   };
   S.viewerOpenOriginal = openOriginalOf; // the info sheet's [원본 열기] (3-sheets.js openClipOriginal)
-  /** The pill under the counter on a clip: "✂ clip · original: name ›" (a tap goes to the original). */
+  /** The pill under the counter on a clip: "clip · original: name ›" (the clip icon first) (a tap goes to the original). */
   const showOrigPill = (it) => {
     const pill = $("#v-orig", v);
     pill.hidden = !it.clip;

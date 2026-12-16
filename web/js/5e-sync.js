@@ -35,12 +35,12 @@ function syncSheetHtml() {
   h += `<div class="list" id="sync-peers">` + st.peers.map((p) => {
     const tr = (p.transfers || []).map(transferHtml).join("");
     const div = p.sync === "diverged";
-    return `<div class="nav dev-row sync-peer" data-peer="${esc(p.peer || p.device)}" data-sync="${p.sync}" data-path="${p.path}">${ico(p.kind === "desktop" ? "image" : "share")}<span class="lbl">${esc(peerName(p))}<br><small style="color:var(--dim)">${deviceKindLabel(p.kind)}${p.role ? " · " + deviceStateLabel(p.role) : ""} · ${p.path === "direct" ? t("직접 연결") : t("릴레이 경유")} · <b class="sync-label">${esc(syncLabel(p.sync))}</b></small>${tr}</span>${div ? `<button class="btn" data-again>${t("다시 비교")}</button>` : ""}</div>`;
+    return `<div class="nav dev-row sync-peer" data-peer="${esc(p.peer || p.device)}" data-sync="${p.sync}" data-path="${p.path}">${ico(p.kind === "desktop" ? "desktop" : "phone")}<span class="lbl">${esc(peerName(p))}<br><small style="color:var(--dim)">${deviceKindLabel(p.kind)}${p.role ? " · " + deviceStateLabel(p.role) : ""} · ${p.path === "direct" ? t("직접 연결") : t("릴레이 경유")} · <b class="sync-label">${esc(syncLabel(p.sync))}</b></small>${tr}</span>${div ? `<button class="btn" data-again>${t("다시 비교")}</button>` : ""}</div>`;
   }).join("") + `</div>`;
   if (st.wanted) h += `<p class="gate-body" id="sync-wanted">${t("받을 파일 {0}개 (그중 {1}개는 지금 연결된 기기에 없음)", st.wanted, st.parked || 0)}</p>`;
   h += `<div class="field"><label>${t("이 기기")} · ${esc(me.name)}</label><p class="note-line" id="sync-this-note">${thisDeviceNote(me.role)}</p></div>`;
   if (st.error) h += `<p class="err" id="sync-err">${esc(t("마지막 오류: {0}", st.error))}</p>`;
-  h += `<div class="actions"><button class="btn" id="sync-again">${ico("restore")}${t("다시 비교")}</button></div>`;
+  h += `<div class="actions"><button class="btn" id="sync-again">${ico("refresh")}${t("다시 비교")}</button></div>`;
   return h;
 }
 let syncSheet = null;

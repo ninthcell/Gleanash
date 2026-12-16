@@ -166,7 +166,7 @@ function playerBar(slide, el, opts = {}) {
     </span>
     <button type="button" class="vb-btn st vb-mute" aria-label="${t("음소거")}">${ico("volume")}</button>
     ${canFull ? `<button type="button" class="vb-btn st vb-full" aria-label="${t("전체 화면")}">${ico("expand")}</button>` : ""}
-    <span class="vb-cap"><button type="button" class="vb-btn st vb-reset" aria-label="${t("구간 초기화")}">${ico("reset")}</button><span class="vb-clip"></span></span>
+    <span class="vb-cap"><button type="button" class="vb-btn st vb-reset" aria-label="${t("구간 초기화")}">${ico("restore")}</button><span class="vb-clip"></span></span>
     <span class="vb-range" aria-live="off"></span><span class="vb-ruler" aria-hidden="true"></span><span class="vb-tip"></span><span class="vb-say" role="status"></span>
     <span class="vb-rates" role="radiogroup" aria-label="${t("재생 속도")}" hidden>${PLAYER_RATES.map((r) => `<button type="button" class="vb-rt st" role="radio" aria-checked="${r === 1}" data-r="${r}">${r}</button>`).join("")}</span>`;
   slide.appendChild(bar);

@@ -1156,7 +1156,7 @@ pub fn status_line(status: &Value, sync: Option<&Value>, opening: bool) -> Strin
                 return tr("오프라인 · 릴레이가 설정되지 않음").into();
             }
             if p["diverged"].as_bool().unwrap_or(false) {
-                return tr("⚠ 다른 기기와 기록이 어긋남 · 다시 비교가 필요합니다").into();
+                return tr("다른 기기와 기록이 어긋남 · 다시 비교가 필요합니다").into();
             }
             let peers = p["peers"].as_array().map(|a| a.len()).unwrap_or(0);
             let mut parts = vec![if peers == 0 {

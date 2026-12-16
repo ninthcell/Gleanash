@@ -60,7 +60,7 @@ async function openRestoreDialog(day) {
   };
   const askPassword = (wrong) => {
     stage = "password";
-    put(`${head("lock", t("스크랩북 비밀번호"))}
+    put(`${head("key", t("스크랩북 비밀번호"))}
       <p class="body-text">${esc(t("이 날짜의 사본을 열려면 스크랩북 비밀번호가 필요합니다"))}</p>
       <input type="password" id="rt-pw" placeholder="${t("스크랩북 비밀번호")}" aria-label="${t("스크랩북 비밀번호")}" autocomplete="current-password">
       <div class="err" id="rt-err" role="alert">${wrong ? esc(t("비밀번호가 틀렸습니다")) : ""}</div>
@@ -297,7 +297,7 @@ async function openMoveToNew() {
       <p class="note-line d-free" id="mv-free" hidden></p>
       <input type="password" id="mv-pw" placeholder="${t("새 스크랩북 비밀번호 (8자 이상)")}" aria-label="${t("새 스크랩북 비밀번호 (8자 이상)")}" autocomplete="new-password">
       <input type="password" id="mv-pw2" placeholder="${t("비밀번호 한 번 더")}" aria-label="${t("비밀번호 한 번 더")}" autocomplete="new-password">
-      <p class="notice warn">${esc(t("⚠ 이 비밀번호를 잊으면 아무도 스크랩북을 열 수 없습니다. 꼭 따로 적어 두세요."))}</p>
+      <div class="notice warn">${ico("alert")}<div>${esc(t("이 비밀번호를 잊으면 아무도 스크랩북을 열 수 없습니다. 꼭 따로 적어 두세요."))}</div></div>
       <p class="body-text sub">${esc(t("옮기면 이 PC에는 새 스크랩북이 열리고, 옛 스크랩북은 지우지 않고 그대로 둡니다. 다른 기기는 새 스크랩북에 기기 추가로 다시 연결해야 합니다"))}</p>
       <div class="err" id="mv-err" role="alert"></div>
       <div class="actions"><button class="btn st" id="mv-no">${t("취소")}</button><button class="btn primary st" id="mv-go">${t("옮기기")}</button></div></div>`,

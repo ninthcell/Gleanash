@@ -41,9 +41,9 @@ function openBoard(id) {
     <p class="bd-empty" hidden>${t("이 보드에는 아직 아무것도 없습니다")}<small>${DESK() ? t("＋로 스크랩북에서 넣거나, 파일을 끌어 놓거나, Ctrl+V로 붙여넣으세요") : t("아래의 ＋를 눌러 스크랩북에서 넣거나 사진을 고르세요")}</small></p>${DESK() ? `<div class="bd-drag"></div>` : ""}
     <div class="bd-drophint" hidden><span class="pill photo">${t("보드에 추가")}</span></div>
     <div class="bd-top">
-      <button class="rbtn photo st" id="bd-back" aria-label="${t("뒤로")}">${ico("back")}</button>
+      <button class="rbtn photo st" id="bd-back" aria-label="${DESK() ? t("닫기") : t("뒤로")}">${ico(DESK() ? "close" : "back")}</button>
       <span class="pill photo bd-name"></span><span class="sp"></span>
-      <button class="rbtn photo st" id="bd-fit" aria-label="${t("전체 보기")}" title="${t("전체 보기")}">${ico("expand")}</button>
+      <button class="rbtn photo st" id="bd-fit" aria-label="${t("전체 보기")}" title="${t("전체 보기")}">${ico("fit")}</button>
       ${DESK() ? `<button class="rbtn photo st" id="bd-add" aria-label="${t("스크랩북에서 넣기")}" title="${t("스크랩북에서 넣기")}">${ico("plus")}</button>` : ""}
     </div>${DESK() ? "" : `<div class="bd-bar photo" role="toolbar"></div>`}`;
   document.body.appendChild(root);
@@ -306,8 +306,8 @@ function boardMountPicture(node) {
   dom.appendChild(pic);
   node.pic = pic;
   // (an audio file without a preview already shows a note in the middle)
-  const kind = item.clip ? `✂ ${fmtClock((item.clip.b - item.clip.a) / 1000)}` : isVideo(item) ? "▶" : isAudio(item) ? (item.has_thumb ? "♪" : "") : item.ext === "gif" ? "GIF" : "";
-  dom.insertAdjacentHTML("beforeend", `${kind ? `<span class="bd-badge bd-kind">${esc(kind)}</span>` : ""}${item.deleted ? `<span class="bd-badge bd-trash" title="${t("휴지통")}">${ico("trash")}</span>` : ""}`);
+  const kind = item.clip ? `${ico("clip")}<span>${esc(fmtClock((item.clip.b - item.clip.a) / 1000))}</span>` : isVideo(item) ? ico("play") : isAudio(item) ? (item.has_thumb ? ico("music") : "") : item.ext === "gif" ? "GIF" : ""; // (HTML)
+  dom.insertAdjacentHTML("beforeend", `${kind ? `<span class="bd-badge bd-kind">${kind}</span>` : ""}${item.deleted ? `<span class="bd-badge bd-trash" title="${t("휴지통")}">${ico("trash")}</span>` : ""}`);
 }
 function boardApplyPicture(node) {
   if (!node.pic) return;
@@ -663,14 +663,14 @@ function boardMenu(b, el, x, y) {
   const copy = pics ? [[pics > 1 ? t("복사 ({0})", pics) : t("복사"), "copy", () => boardCopy(b), { key: "Ctrl+C" }]] : [];
   const items = [
     ...(el && locked ? [ // a locked canvas: looking only
-      ...(el.item ? [[t("아이템 열기"), "image", () => boardOpenItem(b, el), { key: "Enter" }]] : []),
+      ...(el.item ? [[t("아이템 열기"), "eye", () => boardOpenItem(b, el), { key: "Enter" }]] : []),
       ...copy,
-      [t("여기에 맞추기"), "search", () => boardFit(b, [el])],
+      [t("여기에 맞추기"), "fit", () => boardFit(b, [el])],
       "-",
     ] : el ? [
-      ...(el.item ? [[t("아이템 열기"), "image", () => boardOpenItem(b, el), { key: "Enter" }]] : []),
+      ...(el.item ? [[t("아이템 열기"), "eye", () => boardOpenItem(b, el), { key: "Enter" }]] : []),
       ...copy,
-      [t("여기에 맞추기"), "search", () => boardFit(b, boardSelected(b)), { key: "Space" }],
+      [t("여기에 맞추기"), "fit", () => boardFit(b, boardSelected(b)), { key: "Space" }],
       ...boardTextEntries(b, el),
       "-",
       [t("맨 앞으로"), "toFront", () => boardOrder(b, true)],
@@ -680,16 +680,16 @@ function boardMenu(b, el, x, y) {
         [t("좌우로 뒤집기"), "flipH", () => boardFlip(b, 1), { key: "Alt+Shift+H" }],
         [t("상하로 뒤집기"), "flipV", () => boardFlip(b, 2), { key: "Alt+Shift+V" }],
       ] : []),
-      [n > 1 ? t("보드에서 빼기 ({0})", n) : t("보드에서 빼기"), "trash", () => boardRemove(b), { key: "Delete" }],
+      [n > 1 ? t("보드에서 빼기 ({0})", n) : t("보드에서 빼기"), "remove", () => boardRemove(b), { key: "Delete" }],
       "-",
     ] : []),
     ...(!el && !locked && DESK() ? [...boardAddMenu(b, x, y), [t("텍스트 추가"), "textAdd", () => boardTextAdd(b, { x, y }), { key: "Ctrl+N" }], "-"] : []),
     ...undo,
     "-",
     [t("모두 선택"), "selectAll", () => boardSelectAll(b), { key: "Ctrl+A", disabled: locked || !b.els.length }],
-    ...(DESK() || b.picking ? [] : [[t("선택"), "check", () => boardPick(b, true), { disabled: locked || !b.els.length }]]),
+    ...(DESK() || b.picking ? [] : [[t("선택"), "select", () => boardPick(b, true), { disabled: locked || !b.els.length }]]),
     ...(n ? [[t("선택 해제"), "close", () => { boardPick(b, false); boardSelect(b, []); }, DESK() ? { key: "Esc" } : {}]] : []),
-    [t("전체 보기"), "expand", () => boardFit(b, null), n ? {} : { key: "Space" }],
+    [t("전체 보기"), "fit", () => boardFit(b, null), n ? {} : { key: "Space" }],
     ...boardViewEntries(b),
     ...(DESK() ? deskBoardMenu() : []),
     "-",

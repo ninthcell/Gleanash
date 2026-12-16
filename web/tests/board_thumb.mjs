@@ -109,8 +109,8 @@ try {
   console.log("1: the card's picture");
   await a.js(`S.view = "all"; S.sort = "added"; refresh(); true`);
   await shows(["red", "green"], "the card shows the board: the left picture, the right one");
-  const size = await a.js(`({ w: __img(${B}).naturalWidth, h: __img(${B}).naturalHeight, badge: __img(${B}).closest(".card").querySelector(".badge").textContent, ph: !!__img(${B}).closest(".card").querySelector(".ph"), drawn: BT.drawn })`);
-  check(size.w === 640 && size.h === 250 && size.badge === "▦ 보드 · 2" && !size.ph && size.drawn === 1, "long side 640, the badge over it, drawn once", size);
+  const size = await a.js(`({ w: __img(${B}).naturalWidth, h: __img(${B}).naturalHeight, badge: ((b) => b.querySelector("svg").dataset.i + " " + b.textContent)(__img(${B}).closest(".card").querySelector(".badge")), ph: !!__img(${B}).closest(".card").querySelector(".ph"), drawn: BT.drawn })`);
+  check(size.w === 640 && size.h === 250 && size.badge === "board 보드 · 2" && !size.ph && size.drawn === 1, "long side 640, the badge over it, drawn once", size);
   await a.js(`__quiet()`);
   const kept = await a.js(`(async () => {
     const m = (await L.store.blobs.all()).filter((x) => x.kind === "board");

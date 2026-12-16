@@ -241,7 +241,7 @@ function logout() {
         console.error(e);
         err.innerHTML = `${ico("alert")}<div><b>${esc(t("이 기기의 데이터를 다 지우지 못했습니다. 이 앱을 연 다른 탭과 창을 닫고 다시 시도하세요."))}</b><br><small>${esc(String((e && e.message) || e))}</small></div>`;
         err.hidden = false;
-        yes.innerHTML = `${ico("restore")}${t("다시 시도")}`;
+        yes.innerHTML = `${ico("refresh")}${t("다시 시도")}`;
         yes.disabled = false;
         return;
       }
@@ -268,9 +268,9 @@ function openFolderSettings(id) {
     ${closed ? "" : `<button class="nav" id="fs-rename">${ico("edit")}<span class="lbl">${t("폴더 이름 바꾸기")}</span></button>`}
     ${f.locked ? (closed ? `<button class="nav" id="fs-open">${ico("unlock")}<span class="lbl">${t("열기")}</span></button>`
       : `<button class="nav" id="fs-relock">${ico("lock")}<span class="lbl">${t("지금 잠그기")}</span></button>
-         <button class="nav" id="fs-lock">${ico("lock")}<span class="lbl">${esc(t("'{0}' 폴더 비밀번호 바꾸기", f.name))}</span></button>
+         <button class="nav" id="fs-lock">${ico("key")}<span class="lbl">${esc(t("'{0}' 폴더 비밀번호 바꾸기", f.name))}</span></button>
          <button class="nav" id="fs-unlock">${ico("unlock")}<span class="lbl">${t("비밀번호 없애기")}</span></button>`)
-      : `<button class="nav" id="fs-lock">${ico("lock")}<span class="lbl">${esc(t("'{0}' 폴더에 비밀번호 걸기", f.name))}</span></button>`}
+      : `<button class="nav" id="fs-lock">${ico("key")}<span class="lbl">${esc(t("'{0}' 폴더에 비밀번호 걸기", f.name))}</span></button>`}
     ${closed ? "" : `<button class="nav" id="fs-delete">${ico("trash")}<span class="lbl">${t("폴더 삭제")}</span></button>`}</div>`;
     const on = (sel, fn) => { const b = $(sel, body); if (b) b.onclick = fn; };
     on("#fs-open", () => unlockFolder(id)); // a right password opens the folder's view, which closes every layer
@@ -304,9 +304,9 @@ function openLockFolder(id) {
     <p class="gate-body">${t("이 폴더와 하위 폴더의 그림은 이 비밀번호로 만든 별도의 키로 암호화됩니다. 폴더를 열기 전에는 어디에도 보이지 않습니다.")}</p>
     <div class="field"><input type="password" id="lk-pw" placeholder="${t("폴더 비밀번호")}" autocomplete="${auto}"></div>
     <div class="field"><input type="password" id="lk-pw2" placeholder="${t("비밀번호 한 번 더")}" autocomplete="${auto}"></div>
-    <p style="color:var(--star);margin:0;font-size:13px">${t("⚠ 이 비밀번호를 잊으면 폴더 안의 그림을 다시 볼 수 없습니다.")}</p>
+    <div class="notice warn">${ico("alert")}<div>${t("이 비밀번호를 잊으면 폴더 안의 그림을 다시 볼 수 없습니다.")}</div></div>
     <div class="err" id="lk-err"></div>
-    <div class="actions"><button class="btn primary" id="lk-ok">${ico("lock")}${t("비밀번호 걸기")}</button></div>`, forget);
+    <div class="actions"><button class="btn primary" id="lk-ok">${ico("key")}${t("비밀번호 걸기")}</button></div>`, forget);
   sh.id = "lock-folder";
   $("#lk-ok", sh).onclick = async () => {
     const p = $("#lk-pw", sh).value, err = $("#lk-err", sh);

@@ -104,7 +104,7 @@ function syncSummary(st, remote) {
   if (!st.relay) return { s: "off", text: t("오프라인 · 릴레이가 설정되지 않음") };
   if (!st.relayUp) return { s: "off", text: t("오프라인") };
   const peers = st.peers || [];
-  if (st.diverged || peers.some((p) => p.sync === "diverged")) return { s: "err", text: t("⚠ 다른 기기와 기록이 어긋남 · 다시 비교가 필요합니다") };
+  if (st.diverged || peers.some((p) => p.sync === "diverged")) return { s: "err", text: t("다른 기기와 기록이 어긋남 · 다시 비교가 필요합니다") };
   if (!peers.length) return { s: "idle", text: t("연결된 기기 없음") };
   const busy = peers.filter((p) => p.sync !== "in_sync" || (p.transfers || []).length);
   if (busy.length) return { s: "busy", text: peers.length === 1 ? t("기기 1대와 동기화 중") : t("기기 {0}대와 동기화 중", peers.length) };
