@@ -1,6 +1,6 @@
 [package]
 name = "gleanash"
-version = "0.2.2"
+version = "0.2.3"
 edition = "2021"
 description = "Gleanash - end-to-end encrypted image library for Windows, kept on this computer and synced peer to peer with your other devices (other systems use the web app)"
 
