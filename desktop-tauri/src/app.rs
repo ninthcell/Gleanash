@@ -1029,7 +1029,13 @@ fn attach_drop_target<R: Runtime>(app: &AppHandle<R>, w: &WebviewWindow<R>) {
             return;
         }
         let a = app.clone();
-        let n = win::drop_target::attach(container.0 as isize, move |e| on_drop_event(&a, e));
+        // Our own drag out of kept files comes back from the keep folder: its files are own drag files while it runs.
+        let sh = app.state::<Arc<Shell>>().inner().clone();
+        let n = win::drop_target::attach(
+            container.0 as isize,
+            move || sh.drag_running.load(Ordering::SeqCst).then(|| sh.control.drag_keep_dir()).flatten().map(std::path::PathBuf::from),
+            move |e| on_drop_event(&a, e),
+        );
         app.state::<Arc<Shell>>().mark("drop_targets", json!({"windows": n}));
     });
     if let Err(e) = r {
