@@ -7,9 +7,11 @@
 const P = {
   all: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+  toc: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" style="stroke-width:2.6"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   more: '<path d="M6 12h.01M12 12h.01M18 12h.01" style="stroke-width:2.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
   close: '<path d="m6.5 6.5 11 11m0-11-11 11"/>',
   // `back`: leave a screen for the one under it (the phone's viewer, a step of the start screen); `chev`: opens
   // something further (a row, a tree node). Moving through a history is `arrowLeft` / `arrowRight`; closing an
@@ -215,6 +217,8 @@ const cleanTag = (t) => t.trim().replace(/^#+/, "").trim().split(/\s+/).join(" "
 const isVideo = (it) => (it.mime || "").startsWith("video/");
 /** Audio (mp3, wav, ogg ...): played in the viewer with the same bar and loop as a video. */
 const isAudio = (it) => (it.mime || "").startsWith("audio/");
+/** A PDF document: its card and board element show the first page's preview and a PDF badge. */
+const isPdf = (it) => (it.mime || "") === "application/pdf";
 /** Has a timeline: the viewer shows it with the player bar. */
 const isMedia = (it) => isVideo(it) || isAudio(it);
 /** Video types by file extension (shared/src/lib.rs mime_for_ext): a browser gives some of these files

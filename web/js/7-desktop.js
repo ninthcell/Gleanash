@@ -311,6 +311,7 @@ async function deskEnter() {
   document.documentElement.classList.toggle("insp-on", DK.inspector);
   renderShell();
   refresh();
+  if (typeof pdfPosSweepSoon === "function") pdfPosSweepSoon(); // reading positions of gone or now locked PDFs
   plainOpened(); // decrypted temp copies that exist (7f-plain.js)
   // Just restored from a backup: what to do next (7c-backup.js).
   if (DK.afterRestore) { const kind = DK.afterRestore; DK.afterRestore = false; setTimeout(() => openRestored(kind), 300); }

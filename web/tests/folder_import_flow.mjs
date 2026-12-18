@@ -36,6 +36,7 @@ const FILES = [
   ["Pictures/sub/b.png", 2, T0 + 1000],
   ["Pictures/sub/deeper/c.png", 3, T0 + 2000],
   ["Pictures/sub/a-copy.png", 1, T0 + 3000], // the same content as a.png
+  ["Pictures/sub/report.pdf", 9, T0 + 5000],
   ["Pictures/.hidden.png", 4, T0],
   ["Pictures/.git/x.png", 5, T0],
   ["Pictures/Thumbs.db", 6, T0],
@@ -49,8 +50,9 @@ const makeFiles = `(async () => {
   const out = [];
   for (const [rel, seed, time] of ${JSON.stringify(FILES)}) {
     const name = rel.split("/").pop();
-    const bytes = seed === 0 ? new Uint8Array(0) : name.endsWith(".png") ? await png(seed) : new TextEncoder().encode("text " + seed);
-    const f = new File([bytes], name, { type: name.endsWith(".png") ? "image/png" : "", lastModified: time });
+    const pdf = name.endsWith(".pdf");
+    const bytes = seed === 0 ? new Uint8Array(0) : name.endsWith(".png") ? await png(seed) : new TextEncoder().encode(pdf ? "%PDF-1.4\\n% " + seed + "\\n" : "text " + seed);
+    const f = new File([bytes], name, { type: name.endsWith(".png") ? "image/png" : pdf ? "application/pdf" : "", lastModified: time });
     Object.defineProperty(f, "webkitRelativePath", { value: rel });
     out.push(f);
   }
@@ -68,6 +70,7 @@ try {
   await t.js(`openMoreSheet()`);
   check(await t.until(`!!document.querySelector("#d-folderimp")`), "the more sheet has 폴더 가져오기");
   check(await t.js(`document.querySelector("#dir-picker").webkitdirectory === true`), "the picker takes a folder");
+  check(await t.js(`document.querySelector("#picker").accept.includes("application/pdf")`), "the file picker takes PDFs");
   await t.js(`closeTop()`);
   await t.until(`!document.querySelector(".sheet")`);
 
@@ -85,24 +88,25 @@ try {
     return sum;
   };
   const sum = await run(false);
-  check(/^4\b/.test(sum), "four pictures counted (the copy too; dot-files, Thumbs.db, .part and the empty file out)", sum);
+  check(/^5\b/.test(sum), "five media files counted (the copy and the PDF too; dot-files, Thumbs.db, .part and the empty file out)", sum);
   const state = async () => t.js(`(() => {
     const fs = DS.folders();
     const pathOf = (id) => { const p = []; let f = fs.find((x) => x.id === id); while (f) { p.unshift(f.name); f = fs.find((x) => x.id === f.parent); } return p.join("/"); };
-    return { folders: fs.map((f) => pathOf(f.id)).sort(), items: S.lib.items.filter((i) => !i.deleted).map((i) => ({ name: i.name, folders: i.folders.map(pathOf).sort(), added: i.added })).sort((a, b) => a.name.localeCompare(b.name)) };
+    return { folders: fs.map((f) => pathOf(f.id)).sort(), items: S.lib.items.filter((i) => !i.deleted).map((i) => ({ name: i.name, ext: i.ext, mime: i.mime, folders: i.folders.map(pathOf).sort(), added: i.added })).sort((a, b) => a.name.localeCompare(b.name)) };
   })()`);
   const s1 = await state();
   check(JSON.stringify(s1.folders) === JSON.stringify(["Pictures", "Pictures/sub", "Pictures/sub/deeper"]), "the tree under a top folder named like the folder", s1.folders);
-  check(JSON.stringify(s1.items.map((i) => i.name)) === JSON.stringify(["a", "b", "c"]), "items named after their files; the copy merged into a", s1.items);
-  const a = s1.items.find((i) => i.name === "a"), c = s1.items.find((i) => i.name === "c");
+  check(JSON.stringify(s1.items.map((i) => i.name)) === JSON.stringify(["a", "b", "c", "report"]), "items named after their files; the copy merged into a; the PDF taken", s1.items);
+  const a = s1.items.find((i) => i.name === "a"), c = s1.items.find((i) => i.name === "c"), pdf = s1.items.find((i) => i.name === "report");
   check(a && JSON.stringify(a.folders) === JSON.stringify(["Pictures", "Pictures/sub"]), "the copy's folder added to a", a);
   check(c && c.added === T0 + 2000 && JSON.stringify(c.folders) === JSON.stringify(["Pictures/sub/deeper"]), "dated by the file time, in its folder", c);
+  check(pdf && pdf.ext === "pdf" && pdf.mime === "application/pdf" && JSON.stringify(pdf.folders) === JSON.stringify(["Pictures/sub"]), "the PDF saved as application/pdf in its folder", pdf);
   // Again, with the other files: only notes.txt is new; the folders are the same ones.
   const n = await t.js(`S.lib.items.length`);
   await run(true);
   const s2 = await state();
   check(JSON.stringify(s2.folders) === JSON.stringify(s1.folders), "no new folders", s2.folders);
-  check(s2.items.length === 4 && s2.items.some((i) => i.name === "notes"), "only the other file is new", s2.items.map((i) => i.name));
+  check(s2.items.length === 5 && s2.items.some((i) => i.name === "notes"), "only the other file is new", s2.items.map((i) => i.name));
   check((await t.js(`S.lib.items.length`)) === n + 1, "one new record");
   check(t.errors.length === 0, "no exceptions on the page", t.errors);
 } finally {

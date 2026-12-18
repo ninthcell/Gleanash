@@ -319,9 +319,10 @@ function boardStripClick(b, ev) {
 }
 
 // ---------------------------------------------------------------- the board's keys, menu and pointer (8-board.js)
-/** A double click or tap: a text is typed in, anything else (and everything on a locked canvas) is zoomed to. */
+/** A double click or tap: a text is typed in, a PDF opens in the viewer, anything else (and everything on a locked canvas) is zoomed to. */
 function boardDouble(b, hit) {
-  if (hit && boardKind(hit.e).edits && !b.locked) boardTextEdit(b, hit.id);
+  if (hit && hit.item && isPdf(hit.item)) boardOpenItem(b, hit);
+  else if (hit && boardKind(hit.e).edits && !b.locked) boardTextEdit(b, hit.id);
   else boardFit(b, hit && [hit]);
 }
 /** Enter: the selected text is typed in, a picture's item opens (a locked canvas has no selection: the one under the mouse). */

@@ -32,7 +32,7 @@
 //   streamPartial(it)                promise of {url, done} for a video's original still arriving, played
 //                                    from the front received (the viewer asks once fetchOriginal's `on`
 //                                    says it can: {total} > 0 on the web, {partial} on the desktop), or null
-//   heldPicture(it)                  promise of a picture's original (a Blob) when it is on this device, else null
+//   heldPicture(it)                  promise of a picture's (or PDF's) original (a Blob) when it is on this device, else null
 //                                    (never fetched from a peer: the page makes the preview the desktop could not)
 //   setPreview(it, {width, height, palette, palette_w, thumb})
 //                                    store a preview made here for an item that has
@@ -226,9 +226,9 @@ const HWasmSource = (() => {
     },
     /** A video still arriving, played over the front received (4a-stream.js), or null (header not here yet, no service worker). */
     streamPartial: (it) => (isVid(it) ? originalStreamURL(it).catch(() => null) : Promise.resolve(null)),
-    /** A picture's original decrypted here when this device holds it, else null (nothing is fetched). */
+    /** A picture's or PDF's original decrypted here when this device holds it, else null (nothing is fetched). */
     async heldPicture(it) {
-      if (it.pending || !(it.mime || "").startsWith("image/")) return null;
+      if (it.pending || !((it.mime || "").startsWith("image/") || isPdf(it))) return null;
       try { return await originalBlob(it); } catch (_) { return null; }
     },
     /** A preview made here (a video's frame, a picture) for an item that has none: sealed and committed by this page. */

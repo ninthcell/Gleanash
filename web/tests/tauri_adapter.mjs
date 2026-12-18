@@ -230,8 +230,10 @@ check("setPreview: the frame as base64 with its size and shares (the shell seals
   ctx.fetch = async (url, init) => { asked.push({ url, init }); return { ok: true, blob: async () => new Blob([new Uint8Array([9, 9])]) }; };
   const pic = await src.heldPicture({ id: REC.ids[0], ext: "avif", mime: "image/avif" });
   check("heldPicture: the original from /o/<id>, without credentials", pic instanceof Blob && pic.size === 2 && asked.length === 1 && asked[0].url === `http://gl.localhost/o/${REC.ids[0]}` && asked[0].init.credentials === "omit", asked);
+  const doc = await src.heldPicture({ id: REC.ids[0], ext: "pdf", mime: "application/pdf" });
+  check("heldPicture: a PDF's original too (the page renders its first page from it)", doc instanceof Blob && doc.size === 2 && asked.length === 2 && asked[1].url === `http://gl.localhost/o/${REC.ids[0]}`, asked);
   check("heldPicture: null for a video or an address-only item, nothing fetched",
-    (await src.heldPicture({ id: REC.ids[0], mime: "video/mp4" })) === null && (await src.heldPicture({ id: REC.ids[0], mime: "image/avif", pending: true })) === null && asked.length === 1);
+    (await src.heldPicture({ id: REC.ids[0], mime: "video/mp4" })) === null && (await src.heldPicture({ id: REC.ids[0], mime: "image/avif", pending: true })) === null && asked.length === 2);
   ctx.fetch = async () => ({ ok: false, status: 404 });
   check("heldPicture: null when the shell does not serve it", (await src.heldPicture({ id: REC.ids[0], mime: "image/avif" })) === null);
   delete ctx.fetch;
