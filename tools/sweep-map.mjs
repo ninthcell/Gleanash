@@ -196,6 +196,7 @@ const SUITES = {
   "web:board_group": { paths: PAGE, wasm: true },
   "web:board_thumb": { paths: PAGE, wasm: true },
   "web:board_text": { paths: [...PAGE, ...RELAY], wasm: true },
+  "web:board_crop": { paths: [...PAGE, ...RELAY], wasm: true },
   "web:board_window": { paths: PAGE, wasm: true },
   "web:board_add": { paths: PAGE, wasm: true },
   "web:board_library": { paths: PAGE, wasm: true },
