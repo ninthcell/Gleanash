@@ -256,7 +256,7 @@ try {
   check(await a.until(`!!document.querySelector("#row-menu")`, 3000), "a long press opens the element's menu");
   await wait(700);
   const menu = await a.js(`[...document.querySelectorAll("#row-menu .nav .lbl")].map((x) => x.textContent)`);
-  check(J(menu) === J(["아이템 열기", "복사", "여기에 맞추기", "흑백", "맨 앞으로", "맨 뒤로", "좌우로 뒤집기", "상하로 뒤집기", "보드에서 빼기", "실행 취소", "다시 실행", "모두 선택", "선택", "선택 해제", "전체 보기", "전체 흑백", "캔버스 잠금", "보드 닫기"]), "…the element's and the board's entries (and the release did not close it)", menu);
+  check(J(menu) === J(["아이템 열기", "복사", "여기에 맞추기", "그림 자르기", "흑백", "맨 앞으로", "맨 뒤로", "좌우로 뒤집기", "상하로 뒤집기", "보드에서 빼기", "실행 취소", "다시 실행", "모두 선택", "선택", "선택 해제", "전체 보기", "전체 흑백", "캔버스 잠금", "보드 닫기"]), "…the element's and the board's entries (and the release did not close it)", menu);
   await shot("phone-4-menu");
   await a.js(`document.querySelector("#row-menu [data-i='0']").click(); true`);
   check(await a.until(`!!document.querySelector(".viewer")`, 8000), "아이템 열기 shows the viewer");
@@ -613,7 +613,7 @@ try {
   await dio.click(e1b.cx, e1b.cy, "right");
   check(await d.until(`!!document.querySelector(".d-menu")`, 4000), "a right click opens the element's menu");
   const items = await d.js(`[...document.querySelectorAll(".d-menu .mi .lbl")].map((x) => x.textContent)`);
-  check(J(items) === J(["아이템 열기", "복사", "여기에 맞추기", "흑백", "맨 앞으로", "맨 뒤로", "좌우로 뒤집기", "상하로 뒤집기", "보드에서 빼기", "실행 취소", "다시 실행", "모두 선택", "선택 해제", "전체 보기", "전체 흑백", "캔버스 잠금", "항상 위에", "클릭 통과", "보드 닫기"]), "…the element's, the board's and the window's entries", items);
+  check(J(items) === J(["아이템 열기", "복사", "여기에 맞추기", "그림 자르기", "흑백", "맨 앞으로", "맨 뒤로", "좌우로 뒤집기", "상하로 뒤집기", "보드에서 빼기", "실행 취소", "다시 실행", "모두 선택", "선택 해제", "전체 보기", "전체 흑백", "캔버스 잠금", "항상 위에", "클릭 통과", "보드 닫기"]), "…the element's, the board's and the window's entries", items);
   await dshot("desktop-3-menu");
   await d.js(`[...document.querySelectorAll(".d-menu .mi")].find((x) => /여기에 맞추기/.test(x.textContent)).click(); true`);
   await settled(d);
