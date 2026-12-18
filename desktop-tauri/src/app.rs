@@ -15,7 +15,7 @@
 
 use crate::proto::{self, Pool};
 use crate::{lock, win, After, Geometry, Shell};
-use gleanash::control::Event;
+use gleanash::control::{DragTarget, Event};
 use gleanash::i18n::tr;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
@@ -248,7 +248,8 @@ pub async fn shell<R: Runtime>(app: AppHandle<R>, shell: State<'_, Arc<Shell>>, 
             }
         }
         // Drag items out of the window (pointer moved with the button down). A drag that ends nowhere ("none") or
-        // fails removes its copies at once; one that was dropped leaves them to the 15-minute rule.
+        // fails removes its copies at once; one that was dropped leaves them to the 15-minute rule, or keeps them in
+        // the keep folder when dropped on an app with the setting on.
         "drag_out" => {
             // A watcher of an earlier drag stands down (a drag it started goes on).
             swap_unless_started(&shell.drag_watch, 0);
@@ -418,7 +419,7 @@ pub async fn shell<R: Runtime>(app: AppHandle<R>, shell: State<'_, Arc<Shell>>, 
             #[cfg(not(target_os = "macos"))]
             {
                 shell.control.drag_files(&ids).map_err(|e| e.message)?;
-                shell.control.drag_done(&ids, true);
+                shell.control.drag_done(&ids, DragTarget::Shell);
                 Ok(Value::Null)
             }
         }
@@ -523,9 +524,21 @@ fn swap_unless_started(w: &AtomicU64, to: u64) -> bool {
 
 /// How a drag out ended: "copy" (dropped in another program), "inside" (dropped on this window itself: not an
 /// export; `at` is where, in CSS pixels of the page), "none" or "released" (docs/DESKTOP_IPC.md, `drag_out`).
+/// `target` and `kept` are what the page hears at the end (`DragTarget::None`, 0 when nothing was dropped
+/// outside, and on macOS where nothing is written to a copy folder).
 struct DragEnd {
     result: &'static str,
     at: Option<(f64, f64)>,
+    target: DragTarget,
+    kept: usize,
+}
+
+/// Windows: what `win::drag_out` and `pointer_in_window` made of the drag on the main thread.
+#[cfg(not(target_os = "macos"))]
+struct OsDragEnd {
+    result: &'static str,
+    at: Option<(i32, i32)>,
+    target: DragTarget,
 }
 
 /// Make the drag copies of `ids` and their picture, run the system drag, and end it (`drag_done`; a drop on this
@@ -543,18 +556,28 @@ async fn run_drag_out<R: Runtime>(app: &AppHandle<R>, shell: &Arc<Shell>, ids: V
         Ok(x) => x,
         Err(e) => {
             let s = shell.clone();
-            let _ = tauri::async_runtime::spawn_blocking(move || s.control.drag_done(&ids, false)).await;
+            let _ = tauri::async_runtime::spawn_blocking(move || s.control.drag_done(&ids, DragTarget::None)).await;
             return Err(e.message);
         }
     };
     let w = app.get_webview_window(MAIN).ok_or("no window")?;
     let scale = w.scale_factor().unwrap_or(1.0);
     let r = drag_out_on_main(app, w, files, image).await;
-    let (s, dropped) = (shell.clone(), matches!(r, Ok(Ok(("copy", _)))));
-    let _ = tauri::async_runtime::spawn_blocking(move || s.control.drag_done(&ids, dropped)).await;
-    let (result, at) = r??;
-    win::drag_trace(format_args!("drag_out: {result}"));
-    Ok(DragEnd { result, at: at.map(|(x, y)| (x as f64 / scale, y as f64 / scale)) })
+    let (target, kept) = match &r {
+        Ok(Ok(end)) => {
+            let (s, ids2, target) = (shell.clone(), ids.clone(), end.target);
+            let d = tauri::async_runtime::spawn_blocking(move || s.control.drag_done(&ids2, target)).await.map_err(|e| e.to_string())?;
+            (target, d.kept)
+        }
+        _ => {
+            let (s, ids2) = (shell.clone(), ids.clone());
+            let _ = tauri::async_runtime::spawn_blocking(move || s.control.drag_done(&ids2, DragTarget::None)).await;
+            (DragTarget::None, 0)
+        }
+    };
+    let end = r??;
+    win::drag_trace(format_args!("drag_out: {}", end.result));
+    Ok(DragEnd { result: end.result, at: end.at.map(|(x, y)| (x as f64 / scale, y as f64 / scale)), target, kept })
 }
 
 /// macOS: hand `ids` over as file promises and run the system drag (`macdrag`). No copy is made:
@@ -580,11 +603,12 @@ async fn run_drag_out<R: Runtime>(app: &AppHandle<R>, shell: &Arc<Shell>, ids: V
     let r = drag_out_on_main(app, w, shell.control.clone(), promises, pictures).await;
     let (result, at) = r??;
     win::drag_trace(format_args!("drag_out: {result}"));
-    Ok(DragEnd { result, at: at.map(|(x, y)| (x as f64 / scale, y as f64 / scale)) })
+    Ok(DragEnd { result, at: at.map(|(x, y)| (x as f64 / scale, y as f64 / scale)), target: DragTarget::None, kept: 0 })
 }
 
 /// A watched drag (or the page's word that it should go): run it and tell the page, `gl:shell {kind: "drag_out"}`
-/// with `state: "started"` when the system drag begins and `state: "end"` with the result.
+/// with `state: "started"` when the system drag begins and `state: "end"` with the result, the drop target
+/// (`"shell"` | `"app"` | `null`) and how many files were kept in the keep folder.
 async fn drag_out_from_watch<R: Runtime>(app: &AppHandle<R>, shell: &Arc<Shell>, ids: Vec<String>) {
     struct Ended<'a>(&'a Shell);
     impl Drop for Ended<'_> {
@@ -596,9 +620,9 @@ async fn drag_out_from_watch<R: Runtime>(app: &AppHandle<R>, shell: &Arc<Shell>,
     let n = ids.len();
     let r = run_drag_out(app, shell, ids).await;
     let v = match r {
-        Ok(DragEnd { result, at: Some((x, y)) }) => json!({"kind": "drag_out", "state": "end", "result": result, "n": n, "x": x, "y": y}),
-        Ok(DragEnd { result, at: None }) => json!({"kind": "drag_out", "state": "end", "result": result, "n": n}),
-        Err(e) => json!({"kind": "drag_out", "state": "end", "error": e, "n": n}),
+        Ok(DragEnd { result, at: Some((x, y)), target, kept }) => json!({"kind": "drag_out", "state": "end", "result": result, "n": n, "x": x, "y": y, "target": target.as_str(), "kept": kept}),
+        Ok(DragEnd { result, at: None, target, kept }) => json!({"kind": "drag_out", "state": "end", "result": result, "n": n, "target": target.as_str(), "kept": kept}),
+        Err(e) => json!({"kind": "drag_out", "state": "end", "error": e, "n": n, "target": Value::Null, "kept": 0}),
     };
     let _ = app.emit_to(MAIN, EV_SHELL, v);
 }
@@ -639,8 +663,7 @@ fn hwnd_of<R: Runtime>(w: &WebviewWindow<R>) -> Result<isize, String> {
 /// `started` to the page as the system drag begins; a drop on this window itself comes back as "inside", with
 /// where (the window's client pixels).
 #[cfg(not(target_os = "macos"))]
-#[allow(clippy::type_complexity)]
-async fn drag_out_on_main<R: Runtime>(app: &AppHandle<R>, w: WebviewWindow<R>, files: Vec<std::path::PathBuf>, image: Option<gleanash::dragimage::DragImage>) -> Result<Result<(&'static str, Option<(i32, i32)>), String>, String> {
+async fn drag_out_on_main<R: Runtime>(app: &AppHandle<R>, w: WebviewWindow<R>, files: Vec<std::path::PathBuf>, image: Option<gleanash::dragimage::DragImage>) -> Result<Result<OsDragEnd, String>, String> {
     let hwnd = hwnd_of(&w)?;
     let (tx, rx) = std::sync::mpsc::channel();
     let app2 = app.clone();
@@ -652,9 +675,9 @@ async fn drag_out_on_main<R: Runtime>(app: &AppHandle<R>, w: WebviewWindow<R>, f
         };
         let r = win::drag_out(hwnd, &files, image.as_ref(), &started);
         sh.drag_running.store(false, Ordering::SeqCst);
-        let r = r.map(|res| match (res, win::pointer_in_window(hwnd)) {
-            ("copy", Some(at)) => ("inside", Some(at)),
-            (res, _) => (res, None),
+        let r = r.map(|(res, target)| match (res, win::pointer_in_window(hwnd)) {
+            ("copy", Some(at)) => OsDragEnd { result: "inside", at: Some(at), target: DragTarget::None },
+            (res, _) => OsDragEnd { result: res, at: None, target },
         });
         let _ = tx.send(r);
     })

@@ -1541,5 +1541,6 @@
 "Gleanash 아카이브와, 새 스크랩북을 둘 빈 폴더를 고르세요. 아카이브의 내용으로 새 스크랩북이 만들어집니다": {"en": "Pick a Gleanash archive and an empty folder for the new scrapbook. The new scrapbook is made from the archive's contents", "ja": "Gleanash アーカイブと、新しいスクラップブックを置く空のフォルダーを選んでください。アーカイブの内容から新しいスクラップブックが作られます", "zh": "请选择 Gleanash 存档，以及用来存放新剪贴簿的空文件夹。新剪贴簿将由存档内容创建"},
 "이 아카이브는 비밀번호 없이 열립니다. 새 스크랩북의 비밀번호만 정하세요.": {"en": "This archive opens without a password. Just set a password for the new scrapbook.", "ja": "このアーカイブはパスワードなしで開きます。新しいスクラップブックのパスワードだけ決めてください。", "zh": "此存档无需密码即可打开。只需为新剪贴簿设置密码。"},
 "스크랩북의 원본 하나가 손상되어 있어 내보내지 못했습니다": {"en": "An original in the scrapbook is damaged, so it could not be exported", "ja": "スクラップブックのオリジナルが1つ壊れているため、書き出せませんでした", "zh": "剪贴簿中有一个原图已损坏，无法导出"},
-"내보내기 형식은 eagle, folder, archive, archive_plain 중 하나입니다": {"en": "The export format is one of eagle, folder, archive and archive_plain", "ja": "書き出し形式は eagle、folder、archive、archive_plain のいずれかです", "zh": "导出格式必须是 eagle、folder、archive、archive_plain 之一"}
+"내보내기 형식은 eagle, folder, archive, archive_plain 중 하나입니다": {"en": "The export format is one of eagle, folder, archive and archive_plain", "ja": "書き出し形式は eagle、folder、archive、archive_plain のいずれかです", "zh": "导出格式必须是 eagle、folder、archive、archive_plain 之一"},
+"끌어낸 파일 보관 폴더로 쓸 수 없습니다: {0}": {"en": "Cannot use this folder to keep dragged-out files: {0}", "ja": "ドラッグして取り出したファイルの保管先フォルダーとして使えません: {0}", "zh": "无法将此文件夹用作拖出文件的保存文件夹：{0}"}
 }

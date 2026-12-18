@@ -7,6 +7,17 @@ pub use imp::*;
 #[cfg(windows)]
 pub mod drop_target;
 
+/// What lies under the pointer when a drag was dropped somewhere other than this window: the shell (Explorer's
+/// folder windows and the desktop: it copies the file) or any other program (which may keep a reference to it).
+/// Anything unknown counts as an app: leaving the file is safer than losing it.
+pub fn classify_drop_target(exe_name: Option<&str>) -> gleanash::control::DragTarget {
+    use gleanash::control::DragTarget;
+    match exe_name {
+        Some(name) if name.rsplit(['\\', '/']).next().unwrap_or(name).eq_ignore_ascii_case("explorer.exe") => DragTarget::Shell,
+        _ => DragTarget::App,
+    }
+}
+
 pub const RUN_VALUE: &str = "Gleanash";
 #[cfg(windows)]
 const LEGACY_BETA_RUN_VALUE: &str = "Gleanash Beta";
@@ -605,9 +616,10 @@ mod imp {
     /// Drag these files out of the window (Explorer, mail, another app):
     /// the shell's own data object for the files (what Explorer drags) and
     /// `SHDoDragDrop`. Call on the window's (STA, OLE) thread while the mouse
-    /// button is down. "copy" if dropped, "none" if not, "released" when the
-    /// button was already up (the drag is not started: started without a button,
-    /// it would drop at once on whatever is under the pointer).
+    /// button is down. "copy" if dropped (with the drop target: shell or app),
+    /// "none" if not, "released" when the button was already up (the drag is not
+    /// started: started without a button, it would drop at once on whatever is
+    /// under the pointer).
     ///
     /// The drag picture is set on the data object before the drag starts: `image` (the item's
     /// preview, `gleanash::dragimage`), else the generic icon of the first file's type. Left to
@@ -617,7 +629,8 @@ mod imp {
     /// The drop source is ours ([`ButtonSource`]): the pointer was pressed in WebView2's window, which
     /// belongs to another process, so this thread's own view of the button (what the default
     /// source reads) may not have it down (cause D).
-    pub fn drag_out(hwnd: isize, files: &[PathBuf], image: Option<&gleanash::dragimage::DragImage>, started: &dyn Fn()) -> Result<&'static str, String> {
+    pub fn drag_out(hwnd: isize, files: &[PathBuf], image: Option<&gleanash::dragimage::DragImage>, started: &dyn Fn()) -> Result<(&'static str, gleanash::control::DragTarget), String> {
+        use gleanash::control::DragTarget;
         use windows::core::{HSTRING, PCWSTR};
         use windows::Win32::Foundation::HWND as WHWND;
         use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, IDataObject, CLSCTX_INPROC_SERVER};
@@ -630,7 +643,7 @@ mod imp {
         let (physical, logical) = primary_button();
         super::drag_trace(format_args!("drag_out start: {} files, picture {}, button physical {physical} thread {logical}", files.len(), image.is_some()));
         if !physical && !logical {
-            return Ok("released");
+            return Ok(("released", DragTarget::None));
         }
         unsafe {
             let mut pidls: Vec<*mut ITEMIDLIST> = vec![];
@@ -671,7 +684,7 @@ mod imp {
                             started();
                             SHDoDragDrop(Some(WHWND(hwnd as _)), &data, &source, DROPEFFECT_COPY)
                         })
-                        .map(|eff| if eff == DROPEFFECT_NONE { "none" } else { "copy" })
+                        .map(|eff| if eff == DROPEFFECT_NONE { ("none", DragTarget::None) } else { ("copy", drop_target_at_cursor()) })
                         .map_err(|e| e.to_string());
                     super::drag_trace(format_args!("drag_out end: {r:?} after {} ms", t0.elapsed().as_millis()));
                     r
@@ -682,6 +695,31 @@ mod imp {
             }
             result
         }
+    }
+
+    /// The drop target under the cursor now: `WindowFromPoint` -> root window -> its process -> exe name
+    /// ([`super::classify_drop_target`]). Anything that cannot be found counts as an app.
+    fn drop_target_at_cursor() -> gleanash::control::DragTarget {
+        use windows_sys::Win32::Foundation::POINT;
+        let name = unsafe {
+            let mut p = POINT { x: 0, y: 0 };
+            if GetCursorPos(&mut p) == 0 {
+                return gleanash::control::DragTarget::App;
+            }
+            let under = WindowFromPoint(p);
+            if under.is_null() {
+                return gleanash::control::DragTarget::App;
+            }
+            let root = GetAncestor(under, GA_ROOT);
+            let hwnd = if root.is_null() { under } else { root };
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            if pid == 0 {
+                return gleanash::control::DragTarget::App;
+            }
+            snapshot().into_iter().find(|(p, _, _)| *p == pid).map(|(_, _, n)| n)
+        };
+        super::classify_drop_target(name.as_deref())
     }
 
     /// Whether the primary mouse button is down on the hardware (any thread; `drag_watch`).
@@ -961,7 +999,7 @@ mod imp {
     pub fn pointer_in_window(_hwnd: isize) -> Option<(i32, i32)> {
         None
     }
-    pub fn drag_out(_hwnd: isize, _files: &[PathBuf], _image: Option<&gleanash::dragimage::DragImage>, _started: &dyn Fn()) -> Result<&'static str, String> {
+    pub fn drag_out(_hwnd: isize, _files: &[PathBuf], _image: Option<&gleanash::dragimage::DragImage>, _started: &dyn Fn()) -> Result<(&'static str, gleanash::control::DragTarget), String> {
         Err("not on this system".into())
     }
     pub fn primary_down() -> bool {
@@ -1002,5 +1040,23 @@ mod imp {
     pub fn set_window_icons(_hwnd: isize) {}
     pub fn set_opacity(_hwnd: isize, _alpha: u8) -> bool {
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gleanash::control::DragTarget;
+
+    #[test]
+    fn a_drop_target_is_shell_only_for_explorer_and_app_for_anything_unknown() {
+        assert_eq!(classify_drop_target(Some("explorer.exe")), DragTarget::Shell);
+        assert_eq!(classify_drop_target(Some("Explorer.EXE")), DragTarget::Shell);
+        assert_eq!(classify_drop_target(Some(r"C:\Windows\explorer.exe")), DragTarget::Shell);
+        assert_eq!(classify_drop_target(Some("AfterFX.exe")), DragTarget::App);
+        assert_eq!(classify_drop_target(Some("notepad.exe")), DragTarget::App);
+        assert_eq!(classify_drop_target(Some("explorer.exe.bak")), DragTarget::App);
+        assert_eq!(classify_drop_target(Some("")), DragTarget::App);
+        assert_eq!(classify_drop_target(None), DragTarget::App);
     }
 }
