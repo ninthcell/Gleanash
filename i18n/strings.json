@@ -1556,5 +1556,14 @@
 "찾을 내용": {"en":"Find text","ja":"検索する文字列","zh":"查找内容"},
 "목차": {"en":"Contents","ja":"目次","zh":"目录"},
 "{0} / {1}개": {"en":"{0} / {1} matches","ja":"{0} / {1}件","zh":"{0} / {1} 项"},
-"찾는 중…": {"en":"Searching…","ja":"検索中…","zh":"正在查找…"}
+"찾는 중…": {"en":"Searching…","ja":"検索中…","zh":"正在查找…"},
+"끌어낸 파일 보관 폴더로 쓸 수 없습니다: {0}": {"en": "Cannot use this folder to keep dragged-out files: {0}", "ja": "ドラッグして取り出したファイルの保管先フォルダーとして使えません: {0}", "zh": "无法将此文件夹用作拖出文件的保存文件夹：{0}"},
+"끌어낸 파일 보관": {"en": "Keep dragged-out files", "ja": "ドラッグして取り出したファイルを保管", "zh": "保存拖出的文件"},
+"다른 프로그램(After Effects 등)에 끌어 놓은 파일을 이 폴더에 남겨 지우지 않습니다. 남긴 파일은 암호화되지 않은 사본입니다": {"en": "Files dropped on another program (such as After Effects) stay in this folder and are not deleted. Files kept here are unencrypted copies.", "ja": "他のプログラム（After Effects など）にドロップしたファイルはこのフォルダーに残り、削除されません。残したファイルは暗号化されていないコピーです。", "zh": "拖到其他程序（如 After Effects）的文件会留在此文件夹中，不会被删除。保留的文件是未加密的副本。"},
+"보관 폴더": {"en": "Keep folder", "ja": "保管フォルダー", "zh": "保存文件夹"},
+"폴더 바꾸기": {"en": "Change folder", "ja": "フォルダーを変更", "zh": "更改文件夹"},
+"끌어낸 파일 보관 폴더": {"en": "Folder for kept dragged-out files", "ja": "ドラッグして取り出したファイルの保管フォルダー", "zh": "保存拖出文件的文件夹"},
+"이 프로그램은 파일을 복사하지 않고 위치만 기억할 수 있습니다. 끌어낸 파일은 잠시 뒤 지워집니다. 계속 쓸 파일은 내보내기를 쓰거나 설정에서 보관 폴더를 켜세요.": {"en": "This program may only remember the file's location instead of copying it. Dragged-out files are deleted after a short while. To keep using a file, use Export or turn on the keep folder in Settings.", "ja": "このプログラムはファイルをコピーせず、場所だけを覚えている場合があります。ドラッグして取り出したファイルはしばらくすると削除されます。使い続けるファイルは書き出しを使うか、設定で保管フォルダーをオンにしてください。", "zh": "此程序可能只记住文件的位置而不复制文件。拖出的文件会在一段时间后被删除。如需继续使用文件，请使用导出，或在设置中开启保存文件夹。"},
+"설정 열기": {"en": "Open Settings", "ja": "設定を開く", "zh": "打开设置"},
+"보관 폴더에 {0}개를 남겼습니다": {"en": "Kept {0} in the keep folder", "ja": "保管フォルダーに{0}個残しました", "zh": "已在保存文件夹中留下 {0} 个文件"}
 }

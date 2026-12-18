@@ -838,7 +838,7 @@ fn clips_go_out_as_their_original_and_clips_of_counts_the_orphans() {
     let files = c.drag_files(&[c3.clone()]).unwrap();
     assert_eq!(files.len(), 1, "{files:?}");
     assert!(files[0].file_name().unwrap().to_string_lossy().starts_with("theme"), "{files:?}");
-    c.drag_done(&[c3.clone()], false);
+    c.drag_done(&[c3.clone()], DragTarget::None);
 
     // `clips_of`: what loses its original.
     let ids = |v: Value| -> Vec<String> { let mut x: Vec<String> = v["ids"].as_array().unwrap().iter().map(|i| i.as_str().unwrap().to_string()).collect(); x.sort(); x };
@@ -1119,7 +1119,7 @@ fn set_link_makes_a_link_item() {
     assert_eq!(files.len(), 1, "{files:?}");
     assert_eq!(files[0].file_name().unwrap().to_string_lossy(), "A video.url");
     assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), format!("[InternetShortcut]\r\nURL={short}\r\n"));
-    c.drag_done(std::slice::from_ref(&a), false);
+    c.drag_done(std::slice::from_ref(&a), DragTarget::None);
     assert!(!files[0].exists(), "not dropped: gone at once");
 
     // An address-only item is filled; "" keeps its name, and it stays where it was put.
@@ -1823,14 +1823,14 @@ fn a_copy_made_ahead_of_a_drag_is_counted_only_once_it_was_dropped() {
     c.drag_files(&pick(0)).unwrap();
     assert_eq!(ok(&c, json!({"cmd": "plain_copies"}))["n"], json!(0));
     // ...and ends in a drop: now it counts, and the event says so.
-    c.drag_done(&pick(0), true);
+    c.drag_done(&pick(0), DragTarget::Shell);
     wait_event(&ev, 5, |e| matches!(e, Event::PlainCopies { n: 1, .. }));
     let l = ok(&c, json!({"cmd": "plain_copies"}));
     assert_eq!((l["n"].clone(), l["copies"][0]["prepared"].clone()), (json!(1), json!(false)), "{l}");
     // A drag that ends nowhere never counted, and its copy is gone.
     c.prepare_drag(&pick(1)).unwrap();
     c.drag_files(&pick(1)).unwrap();
-    c.drag_done(&pick(1), false);
+    c.drag_done(&pick(1), DragTarget::None);
     assert!(plain_paths(&fx, &ids[1]).is_empty());
     assert_eq!(ok(&c, json!({"cmd": "plain_copies"}))["n"], json!(1));
     // A prepared one that nothing follows goes after the grace time without ever having been counted.
@@ -2217,8 +2217,8 @@ fn a_prepared_drag_that_never_starts_goes_after_thirty_seconds() {
     // The second one's drag starts; the third's drag starts and ends nowhere.
     c.drag_files(&pick(1)).unwrap();
     c.drag_files(&pick(2)).unwrap();
-    let r = c.drag_done(&pick(2), false);
-    assert_eq!(r.deleted, 1);
+    let r = c.drag_done(&pick(2), DragTarget::None);
+    assert_eq!(r.report.deleted, 1);
     assert!(!paths[2].exists(), "dropped nowhere: gone at once");
     fx.now.store(T0 + 29_000, Ordering::SeqCst);
     c.plain_tick();
@@ -2228,7 +2228,7 @@ fn a_prepared_drag_that_never_starts_goes_after_thirty_seconds() {
     assert!(!paths[0].exists(), "no drag came within 30 seconds");
     assert!(paths[1].exists(), "its drag started: the 15 minute rule now");
     // Dropped somewhere: stays for whoever reads it.
-    assert_eq!(c.drag_done(&pick(1), true), Report::default());
+    assert_eq!(c.drag_done(&pick(1), DragTarget::Shell), DragDone::default());
     assert!(paths[1].exists());
     fx.now.store(T0 + 16 * MIN, Ordering::SeqCst);
     c.plain_tick();
@@ -2394,6 +2394,176 @@ fn the_timer_thread_removes_unused_copies_and_stops_when_nothing_waits() {
     assert!(c.plain.running.load(Ordering::SeqCst));
     ok(&c, json!({"cmd": "close"}));
     assert!(fx.pc.list().is_empty());
+}
+
+// ---- kept dragged-out files: the keep folder setting (GL-441)
+
+#[test]
+fn drag_keep_settings_are_saved_read_back_and_bad_folders_refused() {
+    let t = Tmp::new("keep-settings");
+    let c = ctl(&t);
+    let s = ok(&c, json!({"cmd": "settings"}));
+    assert_eq!(s["drag_keep_dir"], Value::Null);
+    assert_eq!(s["drag_keep_supported"], json!(cfg!(windows)));
+    let default = s["drag_keep_default"].as_str().expect("a default folder").to_string();
+    assert!(default.ends_with("Gleanash"), "{default}");
+    assert!(Path::new(&default).is_absolute(), "{default}");
+
+    let keep = t.0.join("nested").join("keep");
+    let r = ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": keep.display().to_string()}));
+    assert_eq!(r["drag_keep_dir"], json!(keep.display().to_string()));
+    assert!(keep.is_dir(), "the missing folder is made");
+    assert!(std::fs::read_to_string(t.0.join("app").join("config.json")).unwrap().contains("drag_keep_dir"));
+    // Saved: a new dispatcher on the same profile reads it back.
+    let c2 = ctl(&t);
+    assert_eq!(ok(&c2, json!({"cmd": "settings"}))["drag_keep_dir"], json!(keep.display().to_string()));
+    // Absent: unchanged. null: off.
+    ok(&c, json!({"cmd": "set_settings", "keep_running": true}));
+    assert_eq!(ok(&c, json!({"cmd": "settings"}))["drag_keep_dir"], json!(keep.display().to_string()));
+    let r = ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": null}));
+    assert_eq!(r["drag_keep_dir"], Value::Null);
+    assert_eq!(ok(&ctl(&t), json!({"cmd": "settings"}))["drag_keep_dir"], Value::Null);
+
+    // A file, a folder below a file, an empty path: refused and nothing saved.
+    let file = t.0.join("a-file");
+    std::fs::write(&file, b"x").unwrap();
+    for bad in [file.display().to_string(), file.join("sub").display().to_string(), String::new()] {
+        let e = call(&c, json!({"cmd": "set_settings", "drag_keep_dir": bad})).unwrap_err();
+        assert_eq!(e.code, "bad_request", "{bad}");
+        assert_eq!(ok(&c, json!({"cmd": "settings"}))["drag_keep_dir"], Value::Null, "not saved: {bad}");
+    }
+}
+
+#[test]
+fn a_drag_kept_in_the_keep_folder_survives_tick_window_close_startup_and_quit() {
+    let t = Tmp::new("keep-app");
+    let (c, fx) = plain_ctl(&t);
+    let keep = t.0.join("Kept");
+    ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": keep.display().to_string()}));
+    let ids = plain_library(&c, &t, 2);
+    let files = c.drag_files(&[ids[0].clone()]).unwrap();
+    assert_eq!(files.len(), 1);
+    let p = files[0].clone();
+    assert_eq!(p.parent().unwrap(), keep.as_path(), "written directly in the keep folder");
+    assert_eq!(p.file_name().unwrap().to_string_lossy(), "p0.png", "named after the item");
+    assert_eq!(plain_paths(&fx, &ids[0]), vec![p.clone()], "tracked until the drop is known");
+    let done = c.drag_done(&[ids[0].clone()], DragTarget::App);
+    assert_eq!((done.kept, done.report), (1, Report::default()));
+    assert!(p.is_file());
+    assert!(fx.pc.list().iter().all(|c| c.path != p), "out of the ledger once kept");
+
+    // The 15-minute tick, closing the window, the next start and quitting: none removes it.
+    fx.now.store(T0 + 60 * MIN, Ordering::SeqCst);
+    assert_eq!(c.plain_tick().deleted, 0);
+    assert!(p.exists());
+    assert_eq!(c.window_closed().deleted, 0);
+    assert!(p.exists());
+    assert_eq!(c.plain_startup().deleted, 0);
+    assert!(p.exists());
+    c.shutdown();
+    assert!(p.exists());
+}
+
+#[test]
+fn a_second_kept_drag_of_the_same_file_gets_a_number() {
+    let t = Tmp::new("keep-name");
+    let (c, fx) = plain_ctl(&t);
+    let keep = t.0.join("Kept");
+    ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": keep.display().to_string()}));
+    let ids = plain_library(&c, &t, 1);
+    let p1 = c.drag_files(&[ids[0].clone()]).unwrap()[0].clone();
+    assert_eq!(p1.file_name().unwrap().to_string_lossy(), "p0.png");
+    assert_eq!(c.drag_done(&[ids[0].clone()], DragTarget::App).kept, 1);
+    let p2 = c.drag_files(&[ids[0].clone()]).unwrap()[0].clone();
+    assert_eq!(p2.file_name().unwrap().to_string_lossy(), "p0 (2).png");
+    assert_ne!(p1, p2);
+    assert_eq!(c.drag_done(&[ids[0].clone()], DragTarget::App).kept, 1);
+    assert!(p1.exists() && p2.exists());
+    assert!(fx.pc.list().is_empty(), "both kept");
+}
+
+#[test]
+fn a_kept_drag_copy_of_a_locked_folder_stays_when_the_folder_locks_again() {
+    let t = Tmp::new("keep-relock");
+    let (c, _fx) = plain_ctl(&t);
+    let keep = t.0.join("Kept");
+    ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": keep.display().to_string()}));
+    let ids = plain_library(&c, &t, 1);
+    let f = ok(&c, json!({"cmd": "folder", "name": "Secret"})).as_str().unwrap().to_string();
+    ok(&c, json!({"cmd": "edit", "ids": [ids[0]], "edit": {"add_folders": [f]}}));
+    ok(&c, json!({"cmd": "lock", "folder": f, "pw": "folderpw1"}));
+    let p = c.drag_files(&[ids[0].clone()]).unwrap()[0].clone();
+    assert_eq!(c.drag_done(&[ids[0].clone()], DragTarget::App).kept, 1);
+    let r = ok(&c, json!({"cmd": "relock", "folder": f}));
+    assert_eq!((r["plain_left"].clone(), r["plain_foreign"].clone()), (json!(0), json!(0)), "{r}");
+    assert!(p.exists());
+}
+
+#[test]
+fn a_drag_to_the_shell_folder_in_the_keep_folder_expires_after_fifteen_minutes() {
+    let t = Tmp::new("keep-shell");
+    let (c, fx) = plain_ctl(&t);
+    let keep = t.0.join("Kept");
+    ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": keep.display().to_string()}));
+    let ids = plain_library(&c, &t, 1);
+    let p = c.drag_files(&[ids[0].clone()]).unwrap()[0].clone();
+    assert!(p.starts_with(&keep));
+    assert_eq!(c.drag_done(&[ids[0].clone()], DragTarget::Shell).kept, 0);
+    assert!(p.exists());
+    fx.now.store(T0 + 14 * MIN, Ordering::SeqCst);
+    c.plain_tick();
+    assert!(p.exists());
+    fx.now.store(T0 + 15 * MIN, Ordering::SeqCst);
+    c.plain_tick();
+    assert!(!p.exists(), "a shell drop follows the usual 15-minute rule");
+}
+
+#[test]
+fn a_cancelled_drag_in_the_keep_folder_goes_at_once() {
+    let t = Tmp::new("keep-cancel");
+    let (c, _fx) = plain_ctl(&t);
+    let keep = t.0.join("Kept");
+    ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": keep.display().to_string()}));
+    let ids = plain_library(&c, &t, 1);
+    let p = c.drag_files(&[ids[0].clone()]).unwrap()[0].clone();
+    assert!(p.starts_with(&keep));
+    let done = c.drag_done(&[ids[0].clone()], DragTarget::None);
+    assert_eq!((done.kept, done.report.deleted), (0, 1));
+    assert!(!p.exists());
+}
+
+#[test]
+fn without_the_setting_a_drag_to_an_app_stays_in_temp_and_expires() {
+    let t = Tmp::new("keep-off");
+    let (c, fx) = plain_ctl(&t);
+    let ids = plain_library(&c, &t, 1);
+    let p = c.drag_files(&[ids[0].clone()]).unwrap()[0].clone();
+    assert!(p.starts_with(fx.pc.root()), "the temp folder");
+    let done = c.drag_done(&[ids[0].clone()], DragTarget::App);
+    assert_eq!(done.kept, 0);
+    assert!(p.exists());
+    fx.now.store(T0 + 15 * MIN, Ordering::SeqCst);
+    c.plain_tick();
+    assert!(!p.exists());
+}
+
+#[test]
+fn an_undecided_drag_file_in_the_keep_folder_goes_at_the_next_start() {
+    let t = Tmp::new("keep-start");
+    let (c, fx) = plain_ctl(&t);
+    let keep = t.0.join("Kept");
+    ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": keep.display().to_string()}));
+    let ids = plain_library(&c, &t, 1);
+    assert_eq!(c.prepare_drag(&[ids[0].clone()]).unwrap(), 1);
+    let p = plain_paths(&fx, &ids[0])[0].clone();
+    assert!(p.starts_with(&keep) && p.is_file());
+    // The drag started but never ended (the app died): a fresh instance's startup removes the undecided file.
+    let (now, open) = (fx.now.clone(), fx.open.clone());
+    let next = PlainCopies::new(&t.0.join("app"), &t.0.join("plain-temp")).with_clock(move || now.load(Ordering::SeqCst)).with_in_use(move |p| open.lock().unwrap().contains(p)).with_legacy(vec![]);
+    let r = next.startup();
+    assert_eq!(r.deleted, 1, "{r:?}");
+    assert!(!p.exists());
+    assert!(next.list().is_empty());
 }
 
 // ------------------------------------------------------------ links
