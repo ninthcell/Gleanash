@@ -1,0 +1,33 @@
+{
+  "_": "Fixed vectors of the date filter and the date histogram. Read by src/listing.rs `date_vectors` and web/tests/tauri_adapter.mjs: listing::DateFilter/select/date_hist, 1-core.js `dateBounds` and the phone's selection must give the same answers. Timestamps are Unix ms in America/New_York (the test sets TZ before any Date call; 2026-03-08 is a 23-hour DST day, 2026-11-01 a 25-hour one). `cases`: S.filters.date, its wire form listing::DateFilter {by, from, to} (ms, [from, to), end day included, null = open), and the ids selected. `hist`: a filters object (without date), by, ascending bounds (or null: counts null), and what listing::date_hist answers.",
+  "tz": "America/New_York",
+  "items": [
+    {"id": "a", "added": 1772946000000, "modified": 1772945999999, "tags": ["t"]},
+    {"id": "b", "added": 1773028799999, "modified": 1773028799999},
+    {"id": "c", "added": 1773028800000, "modified": 1797526800000, "tags": ["t"]},
+    {"id": "d", "added": 1793552400000, "modified": 1793505600000},
+    {"id": "e", "added": 1797483600000, "modified": 1797569999999, "tags": ["t"]},
+    {"id": "f", "added": 1797570000000, "modified": 1797483600000},
+    {"id": "z", "added": 0, "modified": 1797526800000},
+    {"id": "m", "added": 1797526800000, "modified": 1797440400000}
+  ],
+  "cases": [
+    {"note": "spring DST day (23 h): a at 00:00, b one ms before the next day; c at the next midnight stays out", "date": {"by": "added", "from": "2026-03-08", "to": "2026-03-08"}, "wire": {"by": "added", "from": 1772946000000, "to": 1773028800000}, "ids": ["a", "b"]},
+    {"note": "fall DST day (25 h)", "date": {"by": "added", "from": "2026-11-01", "to": "2026-11-01"}, "wire": {"by": "added", "from": 1793505600000, "to": 1793595600000}, "ids": ["d"]},
+    {"note": "a single normal day", "date": {"by": "added", "from": "2026-12-17", "to": "2026-12-17"}, "wire": {"by": "added", "from": 1797483600000, "to": 1797570000000}, "ids": ["e", "m"]},
+    {"note": "open start (to only): z has added 0 and is left out", "date": {"by": "added", "from": "", "to": "2026-03-08"}, "wire": {"by": "added", "from": null, "to": 1773028800000}, "ids": ["a", "b"]},
+    {"note": "open end (from only): z has added 0 and is left out", "date": {"by": "added", "from": "2026-12-17", "to": ""}, "wire": {"by": "added", "from": 1797483600000, "to": null}, "ids": ["e", "f", "m"]},
+    {"note": "modified: z has added 0 but a modified stamp; the end day is included", "date": {"by": "modified", "from": "2026-12-17", "to": "2026-12-17"}, "wire": {"by": "modified", "from": 1797483600000, "to": 1797570000000}, "ids": ["c", "e", "f", "z"]},
+    {"note": "modified, open end", "date": {"by": "modified", "from": "2026-12-16", "to": ""}, "wire": {"by": "modified", "from": 1797397200000, "to": null}, "ids": ["c", "e", "f", "m", "z"]},
+    {"note": "many days, end day included (f at the next midnight stays out)", "date": {"by": "added", "from": "2026-03-07", "to": "2026-12-17"}, "wire": {"by": "added", "from": 1772859600000, "to": 1797570000000}, "ids": ["a", "b", "c", "d", "e", "m"]}
+  ],
+  "hist": [
+    {"note": "added around the spring DST day: a and b on Mar 8, c on Mar 9; min/max leave out z's 0", "filters": {}, "by": "added", "bounds": [1772859600000, 1772946000000, 1773028800000, 1773115200000], "min": 1772946000000, "max": 1797570000000, "counts": [0, 2, 1]},
+    {"note": "modified around Dec 16-18", "filters": {}, "by": "modified", "bounds": [1797397200000, 1797483600000, 1797570000000, 1797656400000], "min": 1772945999999, "max": 1797569999999, "counts": [1, 4, 0]},
+    {"note": "another filter (tag t) before the count", "filters": {"tags": ["t"]}, "by": "added", "bounds": [1772859600000, 1772946000000, 1773028800000, 1773115200000], "min": 1772946000000, "max": 1797483600000, "counts": [0, 1, 1]},
+    {"note": "one interval around Dec 17 of modified", "filters": {}, "by": "modified", "bounds": [1797483600000, 1797570000000], "min": 1772945999999, "max": 1797569999999, "counts": [4]},
+    {"note": "bounds that leave out every stamp", "filters": {}, "by": "added", "bounds": [1797380000000, 1797390000000], "min": 1772946000000, "max": 1797570000000, "counts": [0]},
+    {"note": "0 has no date: not counted even in [0, 1)", "filters": {}, "by": "added", "bounds": [0, 1], "min": 1772946000000, "max": 1797570000000, "counts": [0]},
+    {"note": "no bounds: min/max only, counts null", "filters": {}, "by": "added", "bounds": null, "min": 1772946000000, "max": 1797570000000, "counts": null}
+  ]
+}

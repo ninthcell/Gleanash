@@ -1514,7 +1514,7 @@ function openFilterPop(anchor) {
 /** The panel the popover (desktop) and the filter sheet (phone, 3-sheets.js) share: its markup and its fixed handlers. */
 function filterPanelHtml() {
   return `<div class="fp-head"><b>${t("필터")}</b><span class="fp-n" id="fp-n"></span><button class="btn sm ghost st" id="fp-clear">${t("필터 지우기")}</button></div>
-    <div class="fp-body" id="fp-body"><div id="fp-main"></div><div class="fp-sec" id="fp-color"></div></div>
+    <div class="fp-body" id="fp-body"><div id="fp-main"></div><div class="fp-sec fp-date" id="fp-date"></div><div class="fp-sec" id="fp-color"></div></div>
     <div class="fp-find">${ico("search")}<input id="fp-q" type="search" placeholder="${t("태그·폴더 찾기")}" aria-label="${t("태그·폴더 찾기")}" autocomplete="off" spellcheck="false"></div>
     <div class="fp-lists" id="fp-lists"></div>`;
 }
@@ -1561,6 +1561,7 @@ function renderFilterPop(p = DK.pop) {
   p.querySelectorAll("[data-shape]").forEach((b) => (b.onclick = () => setFilters({ ...S.filters, shapes: toggled(S.filters.shapes, b.dataset.shape) })));
   p.querySelectorAll("[data-ext]").forEach((b) => (b.onclick = () => setFilters({ ...S.filters, exts: toggled(S.filters.exts, b.dataset.ext) })));
   renderFilterLists(p);
+  syncDateSection(p); // the calendar (7h-datepick.js) is not drawn again: hover and a value being typed stay
   syncColorSection(p); // the colour picker (7g-colorpick.js) is not drawn again: a drag in it goes on
   refocus();
 }
@@ -1568,7 +1569,7 @@ function renderFilterPop(p = DK.pop) {
 function keepFocus(p) {
   const a = document.activeElement;
   if (!a || !p.contains(a) || a.tagName === "INPUT") return () => {};
-  const attr = ["data-min", "data-kind", "data-shape", "data-ext", "data-ftag", "data-ffolder"].find((x) => a.hasAttribute(x));
+  const attr = ["data-min", "data-kind", "data-shape", "data-ext", "data-ftag", "data-ffolder", "data-day", "data-by", "data-nav"].find((x) => a.hasAttribute(x));
   const id = a.id, val = attr ? a.getAttribute(attr) : null;
   return () => {
     const b = attr ? [...p.querySelectorAll(`[${attr}]`)].find((x) => x.getAttribute(attr) === val) : id ? p.querySelector("#" + id) : null;
