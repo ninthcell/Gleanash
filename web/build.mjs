@@ -51,7 +51,7 @@ const WASM = wasmBytes();
 
 // ---------------------------------------------------------------- sources
 // One script, so later files may use earlier ones.
-const JS_FILES = ["0-i18n.js", "0-crypto.js", "0-core.js", "0-qr.js", "0-zoom.js", "net.js", "1-core.js", "1a-memdb.js", "1a-store.js", "1a-publicpc.js", "1b-relay.js", "1b-session.js", "1c-sync.js", "1d-syncapp.js", "1e-member.js", "1f-devices.js", "1f-source.js", "1g-tauri.js", "2-main.js", "3-sheets.js", "4-viewer.js", "4a-stream.js", "4b-range.js", "4c-player.js", "4d-lhvc.js", "5-upload.js", "5b-clipboard.js", "5c-install.js", "5d-devices.js", "5e-sync.js", "5f-tabs.js", "5g-safety.js", "5h-video.js", "5h-lanhelp.js", "5i-contest.js", "5i-publicpc.js", "5j-demo.js", "5j-demoui.js", "7-desktop.js", "7b-eagle.js", "7c-backup.js", "7c-restore.js", "7d-transfer.js", "7e-update.js", "7f-plain.js", "7g-colorpick.js", "7h-datepick.js", "8-board.js", "8a-board-edit.js", "8b-board-layout.js", "8c-board-thumb.js", "8d-board-add.js", "8e-board-text.js", "6a-pair-camera.js", "6-boot.js"];
+const JS_FILES = ["0-i18n.js", "0-crypto.js", "0-core.js", "0-qr.js", "0-zoom.js", "net.js", "1-core.js", "1a-memdb.js", "1a-store.js", "1a-publicpc.js", "1b-relay.js", "1b-session.js", "1c-sync.js", "1d-syncapp.js", "1e-member.js", "1f-devices.js", "1f-source.js", "1g-tauri.js", "2-main.js", "3-sheets.js", "4-viewer.js", "4a-stream.js", "4b-range.js", "4c-player.js", "4d-lhvc.js", "4e-pdf.js", "5-upload.js", "5b-clipboard.js", "5c-install.js", "5d-devices.js", "5e-sync.js", "5f-tabs.js", "5g-safety.js", "5h-video.js", "5h-lanhelp.js", "5i-contest.js", "5i-publicpc.js", "5j-demo.js", "5j-demoui.js", "7-desktop.js", "7b-eagle.js", "7c-backup.js", "7c-restore.js", "7d-transfer.js", "7e-update.js", "7f-plain.js", "7g-colorpick.js", "7h-datepick.js", "8-board.js", "8a-board-edit.js", "8b-board-layout.js", "8c-board-thumb.js", "8d-board-add.js", "8e-board-text.js", "6a-pair-camera.js", "6-boot.js"];
 const unlisted = fs.readdirSync(path.join(WEB, "js")).filter((f) => f.endsWith(".js") && !JS_FILES.includes(f));
 if (unlisted.length) throw new Error(`build.mjs: add ${unlisted.join(", ")} to JS_FILES`);
 // Code between `//#dev-create begin` and `//#dev-create end` is only in a --dev-create build.
@@ -68,8 +68,27 @@ const JSQR = read("web/vendor/jsqr/jsQR.js");
 const jsqrSha = crypto.createHash("sha256").update(JSQR.replaceAll("\r\n", "\n")).digest("hex");
 if (jsqrSha !== JSQR_SHA256) throw new Error(`build.mjs: web/vendor/jsqr/jsQR.js is not the pinned jsQR 1.4.0 (sha256 ${jsqrSha})`);
 const QR_DECODER = `/*! jsQR 1.4.0\n${read("web/vendor/jsqr/LICENSE")}\n*/\n${JSQR}`;
-// The open-source notice (tools/licenses.mjs writes the file; 설정 / 더 보기 → 오픈소스 라이선스 loads it as a script:
-// the desktop's CSP lets the page load its own scripts but not fetch from its own origin).
+// The PDF renderer is pdfjs-dist 6.5.438's legacy build (web/vendor/pdfjs/SHA256SUMS pins every shipped
+// file; the manifest itself is pinned here). pdf.js's minimum supported browsers assume the legacy build
+// (Chrome 125, Firefox ESR, Safari 18); our range includes older iOS Safari, so the legacy files are used.
+const PDFJS_SHA256SUMS_SHA256 = "c1a293b91c1d5aa784de64c6634af8a2257a00286bdaf186e1257e01b404f546";
+const PDFJS_DIR = path.join(WEB, "vendor", "pdfjs");
+const PDFJS_SUMS = fs.readFileSync(path.join(PDFJS_DIR, "SHA256SUMS"), "utf8").replace(/\r\n/g, "\n");
+const pdfSumsSha = crypto.createHash("sha256").update(PDFJS_SUMS).digest("hex");
+if (pdfSumsSha !== PDFJS_SHA256SUMS_SHA256) throw new Error(`build.mjs: web/vendor/pdfjs/SHA256SUMS is not the pinned pdfjs-dist 6.5.438 manifest (sha256 ${pdfSumsSha})`);
+const PDFJS_FILES = PDFJS_SUMS.split("\n").filter(Boolean).map((line) => {
+  const m = /^([0-9a-f]{64})  ((?:cmaps|standard_fonts|wasm)\/[A-Za-z0-9_.-]+|pdf\.min\.mjs|pdf\.worker\.min\.mjs)$/.exec(line);
+  if (!m) throw new Error(`build.mjs: bad web/vendor/pdfjs/SHA256SUMS line: ${line}`);
+  const [, want, rel] = m;
+  let body = fs.readFileSync(path.join(PDFJS_DIR, rel));
+  if (rel.endsWith(".mjs")) body = Buffer.from(body.toString("utf8").replace(/\r\n/g, "\n"), "utf8");
+  const got = crypto.createHash("sha256").update(body).digest("hex");
+  if (got !== want) throw new Error(`build.mjs: web/vendor/pdfjs/${rel} sha256 ${got}, expected ${want}`);
+  return { rel, body };
+});
+const PDF_BYTES = PDFJS_FILES.reduce((n, f) => n + f.body.length, 0);
+const FRAME = read("web/pdf-frame.html"), FRAME_JS_SRC = read("web/pdf-frame.js");
+// The open-source notice (tools/licenses.mjs writes the file; 설정 / 더 보기 → 오픈소스 라이선스 loads it as a script).
 const LICENSES = `window.GLEANASH_LICENSES = ${JSON.stringify(JSON.parse(read("web/third-party-licenses.json")))};\n`;
 const CATALOG_TEXT = read("i18n/strings.json");
 const CATALOG = JSON.parse(CATALOG_TEXT);
@@ -82,7 +101,7 @@ const cargoVersion = (read("Cargo.toml").match(/^\[package\][^[]*?^\s*version\s*
 // Everything that ends up in the site, so any change gives a new fingerprint:
 // new asset names (caches bust), a new service worker (the update offer) and
 // a new number in the menu and on the first screen to compare builds with.
-const fp = sha(INDEX, STYLE, SW, MANIFEST, CATALOG_TEXT, ICON_SVG, ...Object.values(ICONS), relay, DEV_CREATE ? "dev-create" : "", WASM, QR_DECODER, LICENSES, ...JS).slice(0, 12);
+const fp = sha(INDEX, STYLE, SW, MANIFEST, CATALOG_TEXT, ICON_SVG, ...Object.values(ICONS), relay, DEV_CREATE ? "dev-create" : "", WASM, QR_DECODER, LICENSES, PDFJS_SUMS, FRAME, FRAME_JS_SRC, ...JS).slice(0, 12);
 const V = `${cargoVersion}-${fp}`;
 
 // ---------------------------------------------------------------- files
@@ -92,9 +111,14 @@ const CORE = `/assets/core-${sha(WASM).slice(0, 10)}.wasm`;
 files.set(CORE, WASM);
 const QR = `/assets/jsqr-${sha(QR_DECODER).slice(0, 10)}.js`;
 files.set(QR, QR_DECODER);
+const PDF_BASE = `/assets/pdfjs-${pdfSumsSha.slice(0, 10)}/`;
+for (const { rel, body } of PDFJS_FILES) files.set(PDF_BASE + rel, body);
+const FRAME_JS = `/assets/pdf-frame-${sha(FRAME_JS_SRC).slice(0, 10)}.js`;
+files.set(FRAME_JS, FRAME_JS_SRC);
+files.set("/pdf-frame.html", must(FRAME, "/pdf-frame.js?v={{V}}", FRAME_JS, "pdf-frame.html script").replaceAll("{{V}}", V));
 const LIC = `/assets/licenses-${sha(LICENSES).slice(0, 10)}.js`;
 files.set(LIC, LICENSES);
-const appJs = `"use strict";\n// Gleanash ${V}\nconst I18N = ${CATALOG_TEXT.trim()};\n/** Relay origin (wss://…) chosen at build time; empty when none was given. */\nconst GLEANASH_RELAY = ${JSON.stringify(relay)};\n/** The core (crate wasm/), fingerprinted. */\nconst GLEANASH_WASM = ${JSON.stringify(CORE)};\nconst GLEANASH_QR_DECODER = ${JSON.stringify(QR)};\n/** The open-source notice (web/third-party-licenses.json as a script), loaded when its screen opens. */\nconst GLEANASH_LICENSES_JS = ${JSON.stringify(LIC)};\n/** A test build (--dev-create): the first screen can start a new library. A deploy build cannot. */\nconst GLEANASH_DEV_CREATE = ${DEV_CREATE};\n${JS.join("\n")}`;
+const appJs = `"use strict";\n// Gleanash ${V}\nconst I18N = ${CATALOG_TEXT.trim()};\n/** Relay origin (wss://…) chosen at build time; empty when none was given. */\nconst GLEANASH_RELAY = ${JSON.stringify(relay)};\n/** The core (crate wasm/), fingerprinted. */\nconst GLEANASH_WASM = ${JSON.stringify(CORE)};\nconst GLEANASH_QR_DECODER = ${JSON.stringify(QR)};\n/** The vendored pdf.js files (fingerprinted directory); web/js/4e-pdf.js loads them. */\nconst GLEANASH_PDF = ${JSON.stringify(PDF_BASE)};\n/** The isolated PDF frame page (web/pdf-frame.html, sandbox="allow-scripts"). */\nconst GLEANASH_PDF_FRAME = "/pdf-frame.html";\n/** The open-source notice (web/third-party-licenses.json as a script), loaded when its screen opens. */\nconst GLEANASH_LICENSES_JS = ${JSON.stringify(LIC)};\n/** A test build (--dev-create): the first screen can start a new library. A deploy build cannot. */\nconst GLEANASH_DEV_CREATE = ${DEV_CREATE};\n${JS.join("\n")}`;
 const APP = `/assets/app-${sha(appJs).slice(0, 10)}.js`;
 const CSS = `/assets/style-${sha(STYLE).slice(0, 10)}.css`;
 files.set(APP, appJs);
@@ -107,7 +131,7 @@ index = must(index, '<link rel="manifest" href="/manifest.webmanifest">', '<link
 index = must(index, '<link rel="apple-touch-icon" href="/icon-192.png">', `<link rel="apple-touch-icon" href="/icon-256.png?v=${V}">`, "index.html touch icon");
 files.set("/index.html", index.replaceAll("{{V}}", V));
 
-const shellAssets = [APP, CSS, CORE, QR, "/icon.svg", "/icon-256.png"];
+const shellAssets = [APP, CSS, CORE, QR, FRAME_JS, "/pdf-frame.html", "/icon.svg", "/icon-256.png", ...PDFJS_FILES.map((f) => PDF_BASE + f.rel)];
 files.set("/sw.js", must(SW, /^const ASSETS = .*$/m, `const ASSETS = ${JSON.stringify(shellAssets)};`, "sw.js ASSETS").replaceAll("{{V}}", V));
 
 // One manifest per language: there is no server to read Accept-Language any
@@ -179,21 +203,24 @@ files.set("/version.json", JSON.stringify({ version: V }) + "\n");
 // its site.
 // What blocks exfiltration is no script injection (`script-src`); plain http:
 // and ws: stay closed. WebRTC data channels are not governed by CSP.
+// `blob:` in script-src and worker-src is for the sandboxed PDF frame (web/pdf-frame.html): in its opaque
+// origin pdf.js is imported from a blob: URL and its worker is a blob worker; the parent page never needs it.
+// `frame-src 'self'` allows that frame page (and the embedded players of link items, made only when ▶ is pressed).
 const csp = [
   "default-src 'none'",
-  "script-src 'self' 'wasm-unsafe-eval'",
+  "script-src 'self' 'wasm-unsafe-eval' blob:",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "media-src 'self' blob:",
-  // The embedded players of link items, made only when ▶ is pressed.
-  "frame-src https://www.youtube-nocookie.com https://player.bilibili.com https://player.vimeo.com https://platform.twitter.com",
+  "frame-src 'self' https://www.youtube-nocookie.com https://player.bilibili.com https://player.vimeo.com https://platform.twitter.com",
   // A `ws://127.0.0.1` relay (local tests, never a deploy) is plain ws, which `wss:` does not cover.
   `connect-src 'self' wss:${relay.startsWith("ws://") ? " " + relay : ""} https:`,
-  "worker-src 'self'",
+  "worker-src 'self' blob:",
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'self'",
-  "frame-ancestors 'none'",
+  // 'self' (not 'none'): the app frames its own sandboxed PDF page (/pdf-frame.html); nothing else may frame it.
+  "frame-ancestors 'self'",
   "object-src 'none'",
 ].join("; ");
 const noCache = "no-cache";
@@ -213,7 +240,7 @@ files.set("/_headers", `# Generated by web/build.mjs (${V}). Cloudflare Pages jo
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 
-${rule([...files.keys()].filter((p) => p === "/index.html" || p === "/sw.js" || p === "/version.json" || p.endsWith(".webmanifest")).concat(["/"]), noCache)}
+${rule([...files.keys()].filter((p) => p === "/index.html" || p === "/pdf-frame.html" || p === "/sw.js" || p === "/version.json" || p.endsWith(".webmanifest")).concat(["/"]), noCache)}
 ${rule([...files.keys()].filter((p) => p.startsWith("/icon") || p === "/favicon.ico"), "public, max-age=86400")}`);
 
 // ---------------------------------------------------------------- write
@@ -237,4 +264,4 @@ for (const [p, body] of files) {
   fs.writeFileSync(f, buf);
 }
 const gz = zlib.gzipSync(WASM, { level: 9 }).length;
-console.log(`Gleanash web ${V} -> ${path.relative(process.cwd(), OUT) || "."} (${files.size} files${relay ? ", relay " + relay : ", no relay origin set"}${DEV_CREATE ? ", DEV-CREATE test build" : ""}; core.wasm ${WASM.length} B, ${gz} B gzipped; app.js ${Buffer.byteLength(appJs)} B)`);
+console.log(`Gleanash web ${V} -> ${path.relative(process.cwd(), OUT) || "."} (${files.size} files${relay ? ", relay " + relay : ", no relay origin set"}${DEV_CREATE ? ", DEV-CREATE test build" : ""}; core.wasm ${WASM.length} B, ${gz} B gzipped; app.js ${Buffer.byteLength(appJs)} B; pdfjs ${PDF_BYTES} B)`);

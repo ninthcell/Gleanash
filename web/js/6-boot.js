@@ -272,6 +272,7 @@ function enterLibrary() {
   if (publicPc()) publicPcUiStart();
   renderShell();
   refresh();
+  if (typeof pdfPosSweepSoon === "function") pdfPosSweepSoon(); // reading positions of gone or now locked PDFs
   if (!DESK()) collapseWelcome(); // the first screen's back steps are behind the library now
   if (L.demo) demoUiStart(); // 5j-demoui.js: the start dialog, at every start of the demo
   if (!L.demo && typeof lnaOnLibrary === "function") lnaOnLibrary().catch(() => {}); // direct connection card (5h-lanhelp.js)
@@ -335,5 +336,5 @@ async function start() {
   enterLibrary();
 }
 
-if (!DESK()) registerServiceWorker(); // no service worker in the desktop shell (its CSP: worker-src 'none')
+if (!DESK()) registerServiceWorker(); // no service worker in the desktop shell (its pages are served by the shell)
 start();

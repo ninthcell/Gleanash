@@ -7,7 +7,7 @@
 //! Skipped: hidden and system files and folders (and everything inside a
 //! hidden folder), names starting with `.`, `Thumbs.db`, `desktop.ini`,
 //! `*.part`, empty files, links and junctions (not followed). By default only
-//! pictures, videos and `.url` links; `all_files` takes every other file too.
+//! pictures, videos, PDFs and `.url` links; `all_files` takes every other file too.
 
 use crate::eagle::{ImportMap, Outcome};
 use crate::i18n::tr;
@@ -20,8 +20,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 /// Extensions taken by default (pictures Gleanash makes previews of, common
-/// videos, Windows link files).
-pub const MEDIA: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff", "svg", "mp4", "mov", "webm", "mkv", "avi", "m4v", "url"];
+/// videos, PDFs, Windows link files).
+pub const MEDIA: &[&str] = &["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff", "svg", "mp4", "mov", "webm", "mkv", "avi", "m4v", "pdf", "url"];
 const MAX_DEPTH: usize = 64;
 
 /// What an import of the folder would bring (`folder_probe`).
@@ -50,7 +50,7 @@ pub struct FolderProbe {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct Options {
-    /// Take every file, not only pictures, videos and links.
+    /// Take every file, not only pictures, videos, PDFs and links.
     pub all_files: bool,
 }
 

@@ -6,12 +6,16 @@
 //! - **Root:** `<temp>\gleanash-plain\<instance key>\<purpose>\<item id>\<name>`.
 //!   The instance key is a short hash of the app data folder, so the release,
 //!   the Beta and a test instance never touch each other's copies.
-//!   Purposes: `open`, `copy`, `drag`.
+//!   Purposes: `open`, `copy`, `drag`. A `drag` copy may instead be written in
+//!   the person's keep folder (`<dir>\<name>`), as an `external` entry in the
+//!   ledger until the drop ends; a file dropped on another app is then kept
+//!   ([`PlainCopies::keep_drag`]: out of the ledger, never removed by the app).
 //! - **Ledger:** `plain-copies.json` in the app data folder (replaced
-//!   atomically), one entry per copy: path (relative to the root), item and
-//!   library id, purpose, created / last used time, size, modified time and
-//!   BLAKE3 right after writing, the locked folder the item belongs to. It
-//!   holds file names, so an entry goes when its copy goes.
+//!   atomically), one entry per copy: path (relative to the root, or absolute
+//!   for a keep-folder entry), item and library id, purpose, created / last
+//!   used time, size, modified time and BLAKE3 right after writing, the locked
+//!   folder the item belongs to. It holds file names, so an entry goes when its
+//!   copy goes.
 //! - **`open` copies** get a random file name (only the extension is kept, so
 //!   no trace the OS keeps names the picture) and the read-only attribute (the
 //!   default app cannot "save" over it). `copy` and `drag` copies keep the
@@ -80,7 +84,8 @@ impl Purpose {
 /// One line of the ledger.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Entry {
-    /// Relative to the instance root, `/`-separated: `<purpose>/<folder>/<name>`.
+    /// Relative to the instance root, `/`-separated: `<purpose>/<folder>/<name>`; for an `external` entry,
+    /// the absolute path in the person's keep folder.
     path: String,
     item: String,
     #[serde(default)]
@@ -107,6 +112,10 @@ struct Entry {
     /// Being written (an entry left like this after a crash is ours, and goes).
     #[serde(default, skip_serializing_if = "is_false")]
     writing: bool,
+    /// The file is in the person's keep folder (dragged out with "keep" on): `path` is absolute and outside
+    /// the instance root. While undecided it is still the app's; once kept it leaves the ledger.
+    #[serde(default, skip_serializing_if = "is_false")]
+    external: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -334,9 +343,50 @@ fn remove_parts(dir: &Path) {
     }
 }
 
+/// Remove the half-written files the app wrote in a folder it shares with the person (the keep folder):
+/// only `gl-<id>.part` of [`crate::export::create_part`], never a file the person named.
+fn remove_our_parts(dir: &Path) {
+    for f in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        let Some(id) = name.strip_prefix("gl-").and_then(|r| r.strip_suffix(".part")) else { continue };
+        if id.len() == 14 && gleanash_store::valid_id(id) && f.file_type().is_ok_and(|t| t.is_file()) {
+            let _ = std::fs::remove_file(f.path());
+        }
+    }
+}
+
 /// A relative ledger path is only plain names (nothing that leaves the root).
 fn rel_ok(rel: &str) -> bool {
     !rel.is_empty() && Path::new(rel).components().all(|c| matches!(c, Component::Normal(_)))
+}
+
+/// A ledger path is usable: a plain relative path under the root, or an absolute file path for an `external`
+/// entry in the keep folder.
+fn entry_ok(e: &Entry) -> bool {
+    if !e.external {
+        return rel_ok(&e.path);
+    }
+    let p = Path::new(&e.path);
+    p.is_absolute() && p.file_name().is_some() && p.components().all(|c| !matches!(c, Component::ParentDir))
+}
+
+/// Whether two folders are the same one (the keep folder may be written with either separator or case on Windows).
+fn same_dir(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// `name.ext` -> (`name`, `.ext`); `name` -> (`name`, ""), as `name (2).ext` is made from it.
+fn split_name(file: &str) -> (String, String) {
+    match file.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
+        _ => (file.to_string(), String::new()),
+    }
 }
 
 enum Verdict {
@@ -442,7 +492,11 @@ impl PlainCopies {
     }
 
     fn abs(&self, e: &Entry) -> PathBuf {
-        self.at(&e.path)
+        if e.external {
+            PathBuf::from(&e.path)
+        } else {
+            self.at(&e.path)
+        }
     }
 
     /// The file at a ledger path (`drag/<id>/<name>`, always `/`): joined part by part, so the path has the
@@ -565,6 +619,7 @@ impl PlainCopies {
                 foreign,
                 pending: !foreign,
                 writing: false,
+                external: false,
             });
         }
         self.prune_all(&dirs);
@@ -612,6 +667,7 @@ impl PlainCopies {
                 foreign: true,
                 pending: false,
                 writing: false,
+                external: false,
             });
         }
     }
@@ -623,9 +679,15 @@ impl PlainCopies {
     /// used again while it is unchanged. Brings the original from another
     /// device first if needed.
     pub fn create(&self, s: &Session, it: &Item, purpose: Purpose, progress: &dyn Fn(String)) -> Res<PathBuf> {
+        self.create_in(s, it, purpose, None, progress)
+    }
+
+    /// [`PlainCopies::create`] with `keep`: for a `drag` copy, the folder the person chose to keep dragged-out files in
+    /// (the file goes there directly, named after the item; `None`: the temp folder).
+    pub fn create_in(&self, s: &Session, it: &Item, purpose: Purpose, keep: Option<&Path>, progress: &dyn Fn(String)) -> Res<PathBuf> {
         let lib = s.lib_id();
         let src = Source { id: &it.id, lib: &lib, file_name: &it.full_name(), ext: &it.ext, vault: it.vault.as_deref(), link: false };
-        self.create_with(&src, purpose, &|path| {
+        self.create_with_keep(&src, purpose, keep, &|path| {
             // A merged entry: whichever of its records has the original here.
             let from = s.original_source(&it.id);
             s.ensure_original(&from, progress).and_then(|_| s.write_original_to(&from, path)).map(|_| ())
@@ -636,12 +698,17 @@ impl PlainCopies {
     /// only for an address the shell may get (the export's check), and the file holds
     /// that address alone. Marked as from the internet, as the export's.
     pub fn create_link(&self, s: &Session, it: &Item, purpose: Purpose) -> Res<PathBuf> {
+        self.create_link_in(s, it, purpose, None)
+    }
+
+    /// [`PlainCopies::create_link`] with `keep` as in [`PlainCopies::create_in`].
+    pub fn create_link_in(&self, s: &Session, it: &Item, purpose: Purpose, keep: Option<&Path>) -> Res<PathBuf> {
         let bytes = crate::export::shortcut(&it.url).ok_or_else(|| tr("웹 주소가 아닙니다").to_string())?;
         let lib = s.lib_id();
         let stem = crate::demo::safe_name(&it.name);
         let file = format!("{}.url", if stem.is_empty() { "link" } else { &stem });
         let src = Source { id: &it.id, lib: &lib, file_name: &file, ext: "url", vault: it.vault.as_deref(), link: true };
-        self.create_with(&src, purpose, &|path| {
+        self.create_with_keep(&src, purpose, keep, &|path| {
             std::fs::write(path, &bytes).map_err(|e| e.to_string())?;
             crate::export::mark_from_internet(path);
             Ok(())
@@ -651,10 +718,16 @@ impl PlainCopies {
     /// [`PlainCopies::create`] with the writing of the file given: `write(path)`
     /// puts the decrypted bytes at `path` (its folder exists).
     pub fn create_with(&self, src: &Source, purpose: Purpose, write: &dyn Fn(&Path) -> Res<()>) -> Res<PathBuf> {
+        self.create_with_keep(src, purpose, None, write)
+    }
+
+    fn create_with_keep(&self, src: &Source, purpose: Purpose, keep: Option<&Path>, write: &dyn Fn(&Path) -> Res<()>) -> Res<PathBuf> {
         // Ids come from records any device may write: only well-formed ones become folder names.
         if !gleanash_store::valid_id(src.id) {
             return Err(tr("이 항목은 열 수 없습니다").into());
         }
+        let keep_dir = if purpose == Purpose::Drag { keep } else { None };
+        let external = keep_dir.is_some();
         let _flight = Flight::take(&self.root, src.id, purpose);
         let now = (self.clock)();
         // Reuse, or choose a new place and enter it before anything is written.
@@ -664,8 +737,13 @@ impl PlainCopies {
             let mut hit = None;
             let mut gone = vec![];
             for (i, e) in l.entries.iter_mut().enumerate() {
-                if e.item != src.id || e.lib != src.lib || e.purpose != purpose || e.foreign || e.writing || !rel_ok(&e.path) {
+                if e.item != src.id || e.lib != src.lib || e.purpose != purpose || e.foreign || e.writing || !entry_ok(e) || e.external != external {
                     continue;
+                }
+                if let Some(dir) = keep_dir {
+                    if !Path::new(&e.path).parent().is_some_and(|p| same_dir(p, dir)) {
+                        continue;
+                    }
                 }
                 match self.verify(e) {
                     Verdict::Intact => {
@@ -698,14 +776,26 @@ impl PlainCopies {
                 Some(crate::demo::safe_file_name(src.file_name))
             };
             let mut chosen = None;
-            for n in 1..=MAX_SIBLINGS {
-                let folder = if n == 1 { src.id.to_string() } else { format!("{}~{n}", src.id) };
+            if let Some(dir) = keep_dir {
                 let file = name.clone().unwrap_or_else(|| random_name(src.ext));
-                let rel = format!("{}/{folder}/{file}", purpose.dir_name());
-                let p = self.at(&rel);
-                if !p.exists() && !l.entries.iter().any(|e| e.path == rel) {
-                    chosen = Some((p, rel));
-                    break;
+                let (stem, ext) = split_name(&file);
+                for n in 1..=MAX_SIBLINGS {
+                    let dest = if n == 1 { dir.join(&file) } else { dir.join(format!("{stem} ({n}){ext}")) };
+                    if !dest.exists() && !l.entries.iter().any(|e| e.external && entry_ok(e) && Path::new(&e.path) == dest.as_path()) {
+                        chosen = Some((dest.clone(), dest.to_string_lossy().into_owned()));
+                        break;
+                    }
+                }
+            } else {
+                for n in 1..=MAX_SIBLINGS {
+                    let folder = if n == 1 { src.id.to_string() } else { format!("{}~{n}", src.id) };
+                    let file = name.clone().unwrap_or_else(|| random_name(src.ext));
+                    let rel = format!("{}/{folder}/{file}", purpose.dir_name());
+                    let p = self.at(&rel);
+                    if !p.exists() && !l.entries.iter().any(|e| e.path == rel) {
+                        chosen = Some((p, rel));
+                        break;
+                    }
                 }
             }
             let (path, rel) = chosen.ok_or_else(|| tr("이 항목은 열 수 없습니다").to_string())?;
@@ -723,6 +813,7 @@ impl PlainCopies {
                 foreign: false,
                 pending: false,
                 writing: true,
+                external,
             });
             // Nowhere to record it: no copy.
             self.save(&l)?;
@@ -731,7 +822,9 @@ impl PlainCopies {
         // The write itself, outside the lock (a video takes a while).
         let made = (|| -> Res<(u64, u64, String)> {
             #[cfg(target_os = "macos")]
-            self.prepare_root();
+            if !external {
+                self.prepare_root();
+            }
             if let Some(d) = path.parent() {
                 std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
             }
@@ -787,6 +880,7 @@ impl PlainCopies {
                         foreign: false,
                         pending: false,
                         writing: false,
+                        external,
                     }),
                 }
                 self.save(&l)?;
@@ -797,13 +891,37 @@ impl PlainCopies {
                 let _ = set_readonly(&path, false);
                 let _ = std::fs::remove_file(&path);
                 if let Some(d) = path.parent() {
-                    remove_parts(d);
+                    if !external {
+                        remove_parts(d);
+                    }
                     self.prune(d);
                 }
                 let _ = self.save(&l);
                 Err(e)
             }
         }
+    }
+
+    /// The `drag` copies of `ids` in the keep folder are kept: out of the ledger, left on disk; the app never
+    /// removes them (an app drop with the setting on). Returns how many files were kept.
+    pub fn keep_drag(&self, ids: &[String]) -> usize {
+        let _g = lock_ledger();
+        let mut l = self.open_ledger();
+        let mut kept = 0;
+        let mut rest = Vec::with_capacity(l.entries.len());
+        for e in l.entries.drain(..) {
+            let mine = e.external && e.purpose == Purpose::Drag && !e.writing && !e.foreign && entry_ok(&e) && ids.iter().any(|i| i == &e.item);
+            if mine {
+                if self.abs(&e).is_file() {
+                    kept += 1;
+                }
+            } else {
+                rest.push(e);
+            }
+        }
+        l.entries = rest;
+        let _ = self.save(&l);
+        kept
     }
 
     /// Is the file what was written? (Refreshes the stored time when only the time changed.)
@@ -839,7 +957,7 @@ impl PlainCopies {
     }
 
     fn infos(&self, l: &Ledger) -> Vec<CopyInfo> {
-        let mut v: Vec<CopyInfo> = l.entries.iter().filter(|e| !e.writing && rel_ok(&e.path)).map(|e| self.info(e)).collect();
+        let mut v: Vec<CopyInfo> = l.entries.iter().filter(|e| !e.writing && entry_ok(e)).map(|e| self.info(e)).collect();
         v.sort_by(|a, b| a.created.cmp(&b.created).then_with(|| a.path.cmp(&b.path)));
         v
     }
@@ -927,7 +1045,7 @@ impl PlainCopies {
         let mut l = self.open_ledger();
         let now = (self.clock)();
         for e in l.entries.iter_mut() {
-            if e.writing || e.foreign || e.purpose == Purpose::Copy || !rel_ok(&e.path) {
+            if e.writing || e.foreign || e.purpose == Purpose::Copy || !entry_ok(e) {
                 continue;
             }
             if (self.in_use)(&self.abs(e)) {
@@ -981,7 +1099,7 @@ impl PlainCopies {
     pub fn discard_foreign(&self, path: &Path) -> Res<()> {
         let _g = lock_ledger();
         let mut l = self.open_ledger();
-        let i = l.entries.iter().position(|e| e.foreign && rel_ok(&e.path) && self.abs(e) == path).ok_or_else(|| tr("이 항목은 열 수 없습니다").to_string())?;
+        let i = l.entries.iter().position(|e| e.foreign && entry_ok(e) && self.abs(e) == path).ok_or_else(|| tr("이 항목은 열 수 없습니다").to_string())?;
         let p = self.abs(&l.entries[i]);
         if p.exists() && (self.in_use)(&p) {
             return Err("another app has this file open".into());
@@ -1004,7 +1122,7 @@ impl PlainCopies {
         // Files in the folders of the chosen copies that the ledger does not
         // know were saved by an app: entered first (they take their item's
         // library from the copy beside them), and never deleted.
-        let dirs: BTreeSet<PathBuf> = l.entries.iter().filter(|e| rel_ok(&e.path) && pick(&self.info(e))).filter_map(|e| self.abs(e).parent().map(Path::to_path_buf)).collect();
+        let dirs: BTreeSet<PathBuf> = l.entries.iter().filter(|e| !e.external && entry_ok(e) && pick(&self.info(e))).filter_map(|e| self.abs(e).parent().map(Path::to_path_buf)).collect();
         for d in dirs.iter().filter(|d| d.exists()) {
             self.adopt_foreign(l, d);
         }
@@ -1012,7 +1130,7 @@ impl PlainCopies {
         let mut kept = Vec::with_capacity(l.entries.len());
         for mut e in std::mem::take(&mut l.entries) {
             // A line that points out of the root is not ours: dropped, never followed.
-            if !rel_ok(&e.path) {
+            if !entry_ok(&e) {
                 continue;
             }
             if !pick(&self.info(&e)) {
@@ -1058,7 +1176,15 @@ impl PlainCopies {
         let meta = match std::fs::symlink_metadata(&p) {
             Ok(m) => m,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                p.parent().inspect(|d| remove_parts(d));
+                p.parent().inspect(|d| {
+                    if e.external {
+                        if e.writing {
+                            remove_our_parts(d);
+                        }
+                    } else {
+                        remove_parts(d);
+                    }
+                });
                 return Outcome::Gone;
             }
             Err(_) => {
@@ -1100,7 +1226,9 @@ impl PlainCopies {
                 return Outcome::Deferred;
             }
         }
-        p.parent().inspect(|d| remove_parts(d));
+        if !e.external {
+            p.parent().inspect(|d| remove_parts(d));
+        }
         Outcome::Gone
     }
 
@@ -1556,7 +1684,7 @@ mod tests {
         {
             let _g = lock_ledger();
             let mut l = f.pc.open_ledger();
-            l.entries.push(Entry { path: rel, item: "wxyz5678".into(), lib: "lib1".into(), purpose: Purpose::Copy, created: 1, used: 1, size: 0, mtime: 0, hash: String::new(), vault: None, foreign: false, pending: false, writing: true });
+            l.entries.push(Entry { path: rel, item: "wxyz5678".into(), lib: "lib1".into(), purpose: Purpose::Copy, created: 1, used: 1, size: 0, mtime: 0, hash: String::new(), vault: None, foreign: false, pending: false, writing: true, external: false });
             f.pc.save(&l).unwrap();
         }
         // A new run: a fresh object over the same files.
@@ -1753,7 +1881,7 @@ mod tests {
         let f = fx("escape");
         let outside = f.temp.join("precious.txt");
         std::fs::write(&outside, b"mine").unwrap();
-        let mk = |rel: &str| Entry { path: rel.into(), item: "abcd1234".into(), lib: "lib1".into(), purpose: Purpose::Copy, created: 1, used: 1, size: 4, mtime: 0, hash: String::new(), vault: None, foreign: false, pending: false, writing: false };
+        let mk = |rel: &str| Entry { path: rel.into(), item: "abcd1234".into(), lib: "lib1".into(), purpose: Purpose::Copy, created: 1, used: 1, size: 4, mtime: 0, hash: String::new(), vault: None, foreign: false, pending: false, writing: false, external: false };
         let l = Ledger { version: 1, entries: vec![mk("../../precious.txt"), mk(&outside.to_string_lossy()), mk("copy/../../precious.txt")] };
         std::fs::write(f.app.join(LEDGER_NAME), serde_json::to_vec(&l).unwrap()).unwrap();
         std::fs::create_dir_all(f.pc.root()).unwrap();

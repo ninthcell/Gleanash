@@ -323,8 +323,8 @@ async function uploadFiles(files, meta, extra = {}) {
 // tree below; files are ordinary adds (sealed on this device, equal content
 // merged: importing again adds nothing new). Left out: names starting with
 // ".", Thumbs.db, desktop.ini, *.part, empty files (a browser does not show
-// hidden attributes or links); by default only pictures, videos and links.
-const FOLDER_MEDIA = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff", "svg", "mp4", "mov", "webm", "mkv", "avi", "m4v", "url"];
+// hidden attributes or links); by default only pictures, videos, PDFs and links.
+const FOLDER_MEDIA = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff", "svg", "mp4", "mov", "webm", "mkv", "avi", "m4v", "pdf", "url"];
 
 /** What a folder holds: {root, media: [{file, dirs, name}], other: [...], skipped}. `dirs`: the folder path below the root. */
 function folderPlan(files) {
@@ -362,7 +362,7 @@ async function webFolderImport(files) {
   const sh = openSheet(`<div class="dialog" id="wfi-sheet"><span class="dlg-ic">${ico("folder")}</span><h3>${t("폴더 가져오기")}</h3>
       <p class="body-text">${esc(t("'{0}' 폴더가 스크랩북 맨 위의 폴더가 되고, 하위 폴더도 같은 모양으로 만들어집니다. 파일은 이 기기에서 암호화해서 추가합니다", p.root || t("폴더")))}</p>
       <div class="group">
-        <div class="row" id="wfi-files"><span class="lbl">${t("그림·동영상·링크")}</span><span class="v">${p.media.length.toLocaleString()} · ${fmtSize(size(p.media))}</span></div>
+        <div class="row" id="wfi-files"><span class="lbl">${t("그림·동영상·PDF·링크")}</span><span class="v">${p.media.length.toLocaleString()} · ${fmtSize(size(p.media))}</span></div>
         <div class="row"><span class="lbl">${t("하위 폴더")}</span><span class="v">${dirs.size.toLocaleString()}</span></div>
         ${p.skipped ? `<div class="row"><span class="lbl">${t("가져오지 않음 (숨김·시스템 파일)")}</span><span class="v">${p.skipped.toLocaleString()}</span></div>` : ""}
       </div>

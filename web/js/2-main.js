@@ -31,7 +31,7 @@ function renderShell() {
     </div>
     <div class="dock" id="dock"></div>
     <button class="fab st" id="fab" aria-label="${t("추가")}" title="${t("추가")}" aria-haspopup="dialog" hidden>${ico("plus")}</button>
-    <input type="file" id="picker" accept="image/*,video/*,audio/*" multiple hidden>
+    <input type="file" id="picker" accept="image/*,video/*,audio/*,application/pdf,.pdf" multiple hidden>
     <input type="file" id="dir-picker" webkitdirectory multiple hidden>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <div class="drop-hint" id="drop-hint"></div>`;
@@ -260,6 +260,7 @@ function onSourceEvent(ev) {
     if (S.view.startsWith("folder:") && !folderOf(S.view.slice(7))) S.view = "all";
     renderDrawerIfOpen(); // counts, folders and tags of the open drawer
     if (typeof refreshDevSheetSoon === "function") refreshDevSheetSoon(); // device names and roles
+    if (typeof pdfPosSweepSoon === "function") pdfPosSweepSoon(); // reading positions of gone or now locked PDFs
     if (!$("#content")) return;
     for (const [a, b] of ev.replaced || []) rekeyCard(a, b); // the same picture: its card stays
     LM.onLibrary(ev, draw);
@@ -742,6 +743,7 @@ function cardBadge(it) {
   if (it.clip) return `<span class="badge clip" title="${esc(t("클립"))}">${ico("clip")}${esc(fmtClock((it.clip.b - it.clip.a) / 1000))}</span>`;
   if (isVideo(it)) return `<span class="badge">${ico("play")}${esc(it.ext)}</span>`;
   if (isAudio(it)) return `<span class="badge">${ico("music")}${esc(it.ext)}</span>`;
+  if (isPdf(it)) return '<span class="badge">PDF</span>';
   return it.ext === "gif" ? '<span class="badge">GIF</span>' : "";
 }
 /** A link item: the link sign bottom left, a small play sign in the middle when its address has a player. */

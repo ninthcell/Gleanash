@@ -457,6 +457,7 @@ fn folder_import_skips_hidden_links_and_other_files() {
     let t = Tmp::new("fimp");
     let root = t.dir("Pictures");
     std::fs::write(root.join("a.png"), picture(1, 9, 9)).unwrap();
+    std::fs::write(root.join("report.pdf"), b"%PDF-1.4\n% test\n").unwrap();
     std::fs::write(root.join(".hidden.png"), picture(2, 9, 9)).unwrap();
     std::fs::write(root.join("Thumbs.db"), b"x").unwrap();
     std::fs::write(root.join("empty.png"), b"").unwrap();
@@ -473,9 +474,10 @@ fn folder_import_skips_hidden_links_and_other_files() {
     std::fs::write(outside.join("d.png"), picture(6, 9, 9)).unwrap();
     let linked = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(root.join("junction")).arg(&outside).output().is_ok_and(|o| o.status.success());
     let c = library(&t, "L");
-    let media = if hidden { 3 } else { 4 };
+    let media = if hidden { 4 } else { 5 };
     let p = ok(&c, json!({"cmd": "folder_probe", "path": root}));
     assert_eq!((p["files"].as_u64(), p["other_files"].as_u64()), (Some(media), Some(1)), "{p}");
+    assert_eq!(p["exts"]["pdf"], 1, "PDF is media: {p}");
     if linked {
         assert_eq!(p["links"], 1, "{p}");
     }
@@ -483,9 +485,11 @@ fn folder_import_skips_hidden_links_and_other_files() {
     assert_eq!(r["added"], media, "{r}");
     let mut names: Vec<String> = items(&c, "all").iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
     names.sort();
-    assert_eq!(names, if hidden { vec!["a", "b", "link"] } else { vec!["a", "b", "c", "link"] });
+    assert_eq!(names, if hidden { vec!["a", "b", "link", "report"] } else { vec!["a", "b", "c", "link", "report"] });
     let link = items(&c, "all").into_iter().find(|i| i["name"] == "link").unwrap();
     assert_eq!((link["ext"].as_str(), link["url"].as_str()), (Some("url"), Some("https://example.org/x")));
+    let pdf = items(&c, "all").into_iter().find(|i| i["name"] == "report").unwrap();
+    assert_eq!((pdf["ext"].as_str(), pdf["mime"].as_str()), (Some("pdf"), Some("application/pdf")));
     let fs = folders(&c);
     let mut paths: Vec<String> = fs.iter().map(|f| folder_path(&fs, f["id"].as_str().unwrap())).collect();
     paths.sort();

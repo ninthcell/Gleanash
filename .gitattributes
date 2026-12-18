@@ -1,0 +1,2 @@
+# Vendored binaries and pinned files: byte-exact (web/build.mjs verifies web/vendor/pdfjs/SHA256SUMS).
+web/vendor/pdfjs/** -text

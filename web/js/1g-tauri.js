@@ -266,9 +266,9 @@ function makeTauriSource(tr) {
       if (it.pending) return null;
       try { return await src.original(it); } catch (_) { return null; }
     },
-    /** A picture's original from the shell when it is on this computer, else null (nothing is fetched from a peer). */
+    /** A picture's or PDF's original from the shell when it is on this computer, else null (nothing is fetched from a peer). */
     async heldPicture(it) {
-      if (it.pending || !(it.mime || "").startsWith("image/")) return null;
+      if (it.pending || !((it.mime || "").startsWith("image/") || isPdf(it))) return null;
       try {
         const o = await src.original(it);
         const r = await fetch(o.url, { credentials: "omit" });

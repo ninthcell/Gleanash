@@ -230,7 +230,7 @@ function boardDropHint(b, on) {
 function boardShellDrag(ev) {
   const b = BOARD, front = boardFront(b);
   if (ev.kind === "drag") {
-    const ours = (ev.paths || []).length > 0 && ev.paths.every((p) => OWN_DRAG_PATH.test(p));
+    const ours = (ev.paths || []).length > 0 && ev.paths.every((p) => isOwnDragPath(p));
     return boardDropHint(b, !!ev.on && !ours && front);
   }
   boardDropHint(b, false);
@@ -241,7 +241,7 @@ function boardShellDrag(ev) {
     if (front && ev.web.token && !ownEmbedDrop(ev.web)) boardAddByShell(b, Math.max(1, ev.web.count | 0), (folder) => DS.webDrop(ev.web.token, folder), boardAddAt(b, { x: ev.x / dpr, y: ev.y / dpr }));
     return;
   }
-  const files = (ev.files || []).filter((p) => !OWN_DRAG_PATH.test(p));
+  const files = (ev.files || []).filter((p) => !isOwnDragPath(p));
   if (files.length && front) boardAddPaths(b, files, boardAddAt(b, { x: ev.x / dpr, y: ev.y / dpr }));
 }
 /** The browser's drag and drop onto the board, and the "＋" of the desktop's bar (8-board.js openBoard). */
@@ -293,7 +293,7 @@ function boardDrawer(b) {
   const btn = (act, icon, label) => `<button class="rbtn sm plain st" data-d="${act}" aria-label="${label}" title="${label}">${ico(icon)}</button>`;
   el.innerHTML = `<div class="bd-dh"><label class="bd-dq">${ico("search")}<input type="search" placeholder="${t("검색")}" aria-label="${t("이름, 태그, 메모, 주소 검색")}" autocomplete="off" enterkeyhint="search"></label>
       ${btn("files", "image", files)}${btn("paste", "paste", t("붙여넣기"))}${btn("close", "close", t("닫기"))}</div>
-    <div class="bd-items"></div><p class="bd-none" hidden></p>${DESK() ? "" : `<input type="file" accept="image/*,video/*,audio/*" multiple hidden>`}`;
+    <div class="bd-items"></div><p class="bd-none" hidden></p>${DESK() ? "" : `<input type="file" accept="image/*,video/*,audio/*,application/pdf,.pdf" multiple hidden>`}`;
   b.root.appendChild(el);
   b.root.classList.add("drawer-open");
   const d = b.drawer = { el, list: $(".bd-items", el), q: "", offset: 0, total: 0, gen: 0, loading: false, nodes: new Map(), items: new Map(), board: null, tag: 0, timer: 0, ghost: null };
@@ -386,7 +386,7 @@ function boardDrawerCell(d, it) {
   n.title = no ? it.name + " · " + boardAddLockedText() : it.name;
   n.setAttribute("aria-label", n.title);
   n._sig = sig;
-  const mark = it.clip ? ico("clip") : isVideo(it) ? ico("play") : isAudio(it) ? ico("music") : it.ext === "gif" ? "GIF" : "";
+  const mark = it.clip ? ico("clip") : isVideo(it) ? ico("play") : isAudio(it) ? ico("music") : isPdf(it) ? "PDF" : it.ext === "gif" ? "GIF" : "";
   n.innerHTML = (it.has_thumb ? `<img alt="" draggable="false" decoding="async" loading="lazy">` : `<span class="ph">${esc((it.ext === "url" || it.pending ? t("링크") : it.ext || t("파일")).toUpperCase())}<small>${esc(it.name)}</small></span>`)
     + (mark ? `<span class="bd-mark">${mark}</span>` : "") + (no ? `<span class="bd-no">${ico("lock")}</span>` : "");
   d.nodes.set(it.id, n);

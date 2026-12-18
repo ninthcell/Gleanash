@@ -114,6 +114,19 @@ pub struct SettingsPatch {
     pub pair_build_relay: Option<bool>,
     /// "Check for new versions automatically" (docs/DESKTOP_UPDATE.md §4-1).
     pub update_auto: Option<bool>,
+    /// Folder for dragged-out files kept for apps (`null`: off). Absent: unchanged; a string: set it.
+    #[serde(default, deserialize_with = "some_option")]
+    pub drag_keep_dir: Option<Option<String>>,
+}
+
+/// Deserialize a field that may be absent, `null` or a value: `None` (absent handled by `default`),
+/// `Some(None)` for `null`, `Some(Some(v))` for a value.
+fn some_option<'de, T, D>(d: D) -> Result<Option<Option<T>>, D::Error>
+where
+    T: Deserialize<'de>,
+    D: serde::Deserializer<'de>,
+{
+    Option::<T>::deserialize(d).map(Some)
 }
 
 fn page() -> usize {
@@ -1244,6 +1257,72 @@ fn archive_err(e: String) -> Error {
     }
 }
 
+/// Where a drag out ended: nowhere (cancelled, dropped on our window, failed), on the shell (Explorer: a folder
+/// window or the desktop copies the file), or on another app (which may keep referencing the file).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DragTarget {
+    #[default]
+    None,
+    Shell,
+    App,
+}
+
+impl DragTarget {
+    /// The event's name (`null` for no drop outside).
+    pub fn as_str(self) -> Option<&'static str> {
+        match self {
+            DragTarget::None => None,
+            DragTarget::Shell => Some("shell"),
+            DragTarget::App => Some("app"),
+        }
+    }
+}
+
+/// What [`Control::drag_done`] did: the clear report and how many files were kept (app drop with the keep
+/// folder setting on).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DragDone {
+    pub report: Report,
+    pub kept: usize,
+}
+
+/// Windows: dragging out writes plain files that an app may keep referencing (macOS hands out file promises).
+pub fn drag_keep_supported() -> bool {
+    cfg!(windows)
+}
+
+/// The default folder for kept dragged-out files: `%USERPROFILE%\Pictures\Gleanash`, based on the system's
+/// known Pictures folder (`FOLDERID_Pictures`). `None` when the system cannot tell where it is.
+pub fn drag_keep_default() -> Option<String> {
+    dirs::picture_dir().or_else(|| dirs::home_dir().map(|h| h.join("Pictures"))).map(|d| d.join("Gleanash").display().to_string())
+}
+
+/// Check a keep folder and make it if it is missing: an absolute path to a directory the app can write a file in.
+fn check_keep_dir(raw: &str) -> Result<PathBuf, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err(tr("폴더를 찾을 수 없습니다").into());
+    }
+    let given = PathBuf::from(raw);
+    if !given.is_absolute() {
+        return Err(trf!("끌어낸 파일 보관 폴더로 쓸 수 없습니다: {0}", raw));
+    }
+    let path: PathBuf = given.components().collect();
+    std::fs::create_dir_all(&path).map_err(|e| trf!("끌어낸 파일 보관 폴더로 쓸 수 없습니다: {0}", e))?;
+    if !path.is_dir() {
+        return Err(trf!("끌어낸 파일 보관 폴더로 쓸 수 없습니다: {0}", path.display()));
+    }
+    let probe = path.join(format!(".gleanash-write-{}.tmp", gleanash_store::new_id()));
+    match std::fs::OpenOptions::new().write(true).create_new(true).open(&probe) {
+        Ok(f) => {
+            drop(f);
+            let _ = std::fs::remove_file(&probe);
+            Ok(path)
+        }
+        Err(e) => Err(trf!("끌어낸 파일 보관 폴더로 쓸 수 없습니다: {0}", e)),
+    }
+}
+
 pub struct Control {
     me: Weak<Control>,
     opts: Options,
@@ -2367,7 +2446,10 @@ impl Control {
                 }
             }
         }
-        let base = root.join(format!("{}-{}", std::process::id(), crate::demo::now_ms()));
+        // A counter too: two demos of one process may start in the same millisecond (parallel tests).
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let base = root.join(format!("{}-{}-{seq}", std::process::id(), crate::demo::now_ms()));
         let (dir, app) = (base.join("library"), base.join("app"));
         let fail = |e: String| {
             let _ = std::fs::remove_dir_all(&base);
@@ -2570,8 +2652,22 @@ impl Control {
         r
     }
 
+    /// The folder dragged-out files are kept in, when the setting is on.
+    fn drag_keep(&self) -> Option<PathBuf> {
+        if !drag_keep_supported() {
+            return None;
+        }
+        self.drag_keep_dir().map(PathBuf::from)
+    }
+
+    /// The saved keep folder (`None`: off).
+    pub fn drag_keep_dir(&self) -> Option<String> {
+        lock(&self.cfg).drag_keep_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()).map(String::from)
+    }
+
     fn drag_files_made(&self, ids: &[String]) -> Result<Vec<PathBuf>, Error> {
         let s = self.need()?;
+        let keep = self.drag_keep();
         let mut out = vec![];
         for it in self.items_of(ids) {
             if it.board.is_some() {
@@ -2579,7 +2675,7 @@ impl Control {
             }
             // A link goes out as an internet shortcut; one whose address the shell may not get, not at all.
             if crate::export::is_address(&it) {
-                if let Ok(p) = self.plain.pc.create_link(&s, &it, Purpose::Drag) {
+                if let Ok(p) = self.plain.pc.create_link_in(&s, &it, Purpose::Drag, keep.as_deref()) {
                     out.push(p);
                 }
                 continue;
@@ -2587,7 +2683,7 @@ impl Control {
             if it.ext == "url" || !it.has_original() {
                 continue;
             }
-            out.push(self.plain.pc.create(&s, &it, Purpose::Drag, &|m| self.emit(Event::OriginalWait { id: it.id.clone(), text: m, partial: false })).map_err(Error::failed)?);
+            out.push(self.plain.pc.create_in(&s, &it, Purpose::Drag, keep.as_deref(), &|m| self.emit(Event::OriginalWait { id: it.id.clone(), text: m, partial: false })).map_err(Error::failed)?);
         }
         Ok(out)
     }
@@ -2683,17 +2779,24 @@ impl Control {
         r.map(|f| f.len())
     }
 
-    /// The drag of `ids` ended. Not dropped anywhere (`dropped` false, or it failed): its copies go at once. Dropped:
-    /// whoever received the files may still read them, so the usual rule counts (unused for 15 minutes).
-    pub fn drag_done(&self, ids: &[String], dropped: bool) -> Report {
+    /// The drag of `ids` ended at `target`. Not dropped outside (`DragTarget::None`, or it failed): its copies go at
+    /// once. Dropped on the shell (`Shell`) or on an app (`App`), or with the keep setting off: whoever received the
+    /// files may still read them, so the usual rule counts (unused for 15 minutes). With the setting on and an app
+    /// drop, the copies from the keep folder are kept: out of the ledger, left where they are, never removed.
+    pub fn drag_done(&self, ids: &[String], target: DragTarget) -> DragDone {
         let ids = &self.file_ids(ids);
         lock(&self.plain.dragging).retain(|i| !ids.contains(i));
-        if dropped {
-            // The copies count from now on (the line, the first-time toast).
-            self.plain_sync(false);
-            return Report::default();
+        if target == DragTarget::None {
+            let report = self.plain_clear(|c| c.purpose == Purpose::Drag && ids.contains(&c.item));
+            return DragDone { report, kept: 0 };
         }
-        self.plain_clear(|c| c.purpose == Purpose::Drag && ids.contains(&c.item))
+        let mut kept = 0;
+        if target == DragTarget::App && self.drag_keep().is_some() {
+            kept = self.plain.pc.keep_drag(ids);
+        }
+        // The copies count from now on (the line, the first-time toast); kept ones left the ledger.
+        self.plain_sync(false);
+        DragDone { report: Report::default(), kept }
     }
 
     /// The window was closed (to the tray): the person is done with what was
@@ -3141,7 +3244,8 @@ impl Control {
                "relay_move": mv, "relay_down_min": down.as_ref().map(|d| d.minutes), "relay_down_host": down.map(|d| d.host),
                "relay_cap": cap.map(|(code, at)| json!({"code": code, "at": at})),
                "relay_link": link, "build_relay": self.build_relay, "pair_build_relay": c.pair_build_relay,
-               "update_auto": c.update_auto})
+               "update_auto": c.update_auto, "drag_keep_dir": c.drag_keep_dir,
+               "drag_keep_default": drag_keep_default(), "drag_keep_supported": drag_keep_supported()})
     }
 
     fn set_settings(&self, p: SettingsPatch) -> Answer {
@@ -3167,6 +3271,12 @@ impl Control {
         }
         if let Some(on) = p.pair_build_relay {
             c.pair_build_relay = on;
+        }
+        if let Some(dir) = &p.drag_keep_dir {
+            c.drag_keep_dir = match dir {
+                None => None,
+                Some(raw) => Some(check_keep_dir(raw).map_err(|e| Error::new("bad_request", e))?.display().to_string()),
+            };
         }
         if let Some(rk) = p.remember_key {
             c.remember_key = rk;

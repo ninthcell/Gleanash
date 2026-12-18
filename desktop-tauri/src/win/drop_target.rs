@@ -13,7 +13,7 @@ use crate::webdrop::{self, Descriptor, Kind, Offer, WebDrop};
 use std::cell::Cell;
 use std::ffi::{c_void, OsString};
 use std::os::windows::ffi::OsStringExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
@@ -261,13 +261,13 @@ unsafe fn list_formats(data: &IDataObject) -> Vec<(String, Option<u64>)> {
 }
 
 /// The drop: what the shell makes of the data object, with the bytes of a browser's picture read.
-unsafe fn read_drop(data: &IDataObject) -> Dropped {
+unsafe fn read_drop(data: &IDataObject, own_keep: Option<&Path>) -> Dropped {
     unsafe {
         let mut formats = list_formats(data);
         let seen = read_offer(data);
         let o = &seen.offer;
         let mut d = Dropped { formats: vec![], ..Default::default() };
-        match webdrop::classify(o) {
+        match webdrop::classify_with(o, own_keep) {
             Kind::Nothing => {}
             Kind::Paths => d.paths = o.paths.clone(),
             Kind::Web => {
@@ -322,13 +322,15 @@ struct Target {
     // Weak on purpose (as wry's): a revoke can fail on a window of the browser process and the target then lives on;
     // it must not keep the handler (and what that holds) alive with it.
     handler: Weak<dyn Fn(Event)>,
+    /// The keep folder of this app's own drag out while one runs (`None` otherwise), held weakly like `handler`.
+    own_keep: Weak<dyn Fn() -> Option<PathBuf>>,
     effect: Cell<DROPEFFECT>,
     entered: Cell<bool>,
 }
 
 impl Target {
-    fn new(hwnd: HWND, handler: Weak<dyn Fn(Event)>) -> Target {
-        Target { hwnd, handler, effect: Cell::new(DROPEFFECT_NONE), entered: Cell::new(false) }
+    fn new(hwnd: HWND, handler: Weak<dyn Fn(Event)>, own_keep: Weak<dyn Fn() -> Option<PathBuf>>) -> Target {
+        Target { hwnd, handler, own_keep, effect: Cell::new(DROPEFFECT_NONE), entered: Cell::new(false) }
     }
 }
 
@@ -337,6 +339,10 @@ impl Target_Impl {
         if let Some(h) = self.handler.upgrade() {
             h(e);
         }
+    }
+
+    fn keep(&self) -> Option<PathBuf> {
+        self.own_keep.upgrade().and_then(|f| f())
     }
 
     fn client(&self, pt: &POINTL) -> (f64, f64) {
@@ -352,9 +358,10 @@ impl IDropTarget_Impl for Target_Impl {
         // The state of the drag before is gone.
         self.entered.set(false);
         self.effect.set(DROPEFFECT_NONE);
+        let keep = self.keep();
         let kind = pdataobj.as_ref().map(|data| {
             let seen = unsafe { read_offer(data) };
-            (webdrop::classify(&seen.offer), seen.offer.paths)
+            (webdrop::classify_with(&seen.offer, keep.as_deref()), seen.offer.paths)
         });
         let Some((kind, paths)) = kind.filter(|(k, _)| *k != Kind::Nothing) else {
             unsafe { *pdweffect = DROPEFFECT_NONE };
@@ -390,7 +397,8 @@ impl IDropTarget_Impl for Target_Impl {
         }
         let Some(data) = pdataobj.as_ref() else { return Ok(()) };
         let (x, y) = self.client(pt);
-        let mut d = unsafe { read_drop(data) };
+        let keep = self.keep();
+        let mut d = unsafe { read_drop(data, keep.as_deref()) };
         (d.x, d.y) = (x, y);
         // A copy: the source never deletes what it dragged (a move of a browser's picture would be refused anyway).
         unsafe { *pdweffect = DROPEFFECT_COPY };
@@ -414,11 +422,13 @@ pub struct Controller {
     targets: Vec<(HWND, IDropTarget)>,
     /// The only strong reference to the handler (the targets hold weak ones).
     handler: Rc<dyn Fn(Event)>,
+    /// The keep folder of this app's own running drag out (the targets hold it weakly).
+    own_keep: Rc<dyn Fn() -> Option<PathBuf>>,
 }
 
 impl Controller {
-    pub fn new(container: HWND, handler: Rc<dyn Fn(Event)>) -> Controller {
-        let mut c = Controller { container, targets: vec![], handler };
+    pub fn new(container: HWND, handler: Rc<dyn Fn(Event)>, own_keep: Rc<dyn Fn() -> Option<PathBuf>>) -> Controller {
+        let mut c = Controller { container, targets: vec![], handler, own_keep };
         let mut all: Vec<HWND> = vec![];
         unsafe extern "system" fn collect(h: HWND, l: LPARAM) -> BOOL {
             unsafe { (*(l.0 as *mut Vec<HWND>)).push(h) };
@@ -426,7 +436,7 @@ impl Controller {
         }
         let _ = unsafe { EnumChildWindows(Some(container), Some(collect), LPARAM(&mut all as *mut Vec<HWND> as isize)) };
         for h in all {
-            let target: IDropTarget = Target::new(h, Rc::downgrade(&c.handler)).into();
+            let target: IDropTarget = Target::new(h, Rc::downgrade(&c.handler), Rc::downgrade(&c.own_keep)).into();
             // Revoke what WebView2 (or anyone) registered, then take the window. A window that is not valid is left.
             if unsafe { RevokeDragDrop(h) } != Err(DRAGDROP_E_INVALIDHWND.into()) && unsafe { RegisterDragDrop(h, &target) }.is_ok() {
                 REGISTERED.fetch_add(1, Ordering::Relaxed);
@@ -465,10 +475,11 @@ unsafe extern "system" fn container_proc(hwnd: HWND, msg: u32, wparam: WPARAM, l
 }
 
 /// Take the drops of the webview whose container window is `container` (`ICoreWebView2Controller::ParentWindow`). Call
-/// on the window's own thread. The targets go when the container is destroyed. Returns how many windows got one.
-pub fn attach(container: isize, handler: impl Fn(Event) + 'static) -> usize {
+/// on the window's own thread. `own_keep`: the keep folder while this app's own drag out runs (`None` otherwise).
+/// The targets go when the container is destroyed. Returns how many windows got one.
+pub fn attach(container: isize, own_keep: impl Fn() -> Option<PathBuf> + 'static, handler: impl Fn(Event) + 'static) -> usize {
     let hwnd = HWND(container as *mut c_void);
-    let c = Box::new(Controller::new(hwnd, Rc::new(handler)));
+    let c = Box::new(Controller::new(hwnd, Rc::new(handler), Rc::new(own_keep)));
     let n = c.targets.len();
     let p = Box::into_raw(c);
     if !unsafe { SetWindowSubclass(hwnd, Some(container_proc), SUBCLASS_ID, p as usize) }.as_bool() {

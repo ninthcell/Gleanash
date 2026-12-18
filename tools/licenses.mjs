@@ -44,6 +44,19 @@ const ALLOWED = new Set(["MIT", "MIT-0", "Apache-2.0", "BSD-2-Clause", "BSD-3-Cl
  */
 const VENDORED = [
   { name: "jsQR", version: "1.4.0", license: "Apache-2.0", repository: "https://github.com/cozmo/jsQR", files: ["web/vendor/jsqr/LICENSE"] },
+  {
+    name: "pdf.js (pdfjs-dist)", version: "6.5.438", license: "Apache-2.0", repository: "https://github.com/mozilla/pdf.js",
+    files: [
+      "web/vendor/pdfjs/LICENSE",
+      "web/vendor/pdfjs/cmaps/LICENSE",
+      "web/vendor/pdfjs/standard_fonts/LICENSE_FOXIT",
+      "web/vendor/pdfjs/standard_fonts/LICENSE_LIBERATION",
+      "web/vendor/pdfjs/wasm/LICENSE_JBIG2",
+      "web/vendor/pdfjs/wasm/LICENSE_OPENJPEG",
+      "web/vendor/pdfjs/wasm/LICENSE_PDFJS_JBIG2",
+      "web/vendor/pdfjs/wasm/LICENSE_PDFJS_OPENJPEG",
+    ],
+  },
   { name: "Rust standard library", version: "", license: "MIT OR Apache-2.0", repository: "https://github.com/rust-lang/rust", copyright: "Copyright (c) The Rust Project Developers", std: ["MIT", "Apache-2.0"] },
 ];
 
