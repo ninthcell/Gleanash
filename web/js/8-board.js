@@ -311,9 +311,22 @@ function boardMountPicture(node) {
 }
 function boardApplyPicture(node) {
   if (!node.pic) return;
-  const { e } = node.el, f = e.f || 0;
+  const { e } = node.el, f = e.f || 0, crop = e.crop;
   node.pic.style.transform = f ? `scale(${f & 1 ? -1 : 1},${f & 2 ? -1 : 1})` : "";
   node.pic.style.filter = e.gray ? "grayscale(1)" : "";
+  // A cropped picture lays the whole image behind the box, the shown part filling it (the box's percentages).
+  for (const img of node.pic.querySelectorAll("img")) {
+    const st = img.style;
+    if (crop) {
+      const [x, y, w, h] = crop;
+      st.left = (-100 * x) / w + "%";
+      st.top = (-100 * y) / h + "%";
+      st.width = 1000000 / w + "%";
+      st.height = 1000000 / h + "%";
+    } else {
+      st.left = st.top = st.width = st.height = "";
+    }
+  }
 }
 /** What may change of an element without a new node: its box, turn and layer, and what its kind says. */
 function boardApply(b, node) {
@@ -352,16 +365,24 @@ function boardThumb(b, node) {
 }
 
 // ---------------------------------------------------------------- originals
+/** The share of the picture's long side that `crop` keeps (1 without one): the shown part's pixels in the preview too. */
+function boardCropShare(item, crop) {
+  if (!crop) return 1;
+  const [, , cw, ch] = crop;
+  if (item.width && item.height) return Math.max((item.width * cw) / 10000, (item.height * ch) / 10000) / Math.max(item.width, item.height);
+  return Math.max(cw, ch) / 10000;
+}
 /** Which pictures should show their original now: ask for the new ones, let the others go. */
 function boardLod(b) {
   const dpr = window.devicePixelRatio || 1, want = [];
   for (const node of b.nodes.values()) {
-    const { item, g } = node.el;
+    const { item, g, e } = node.el;
     if (!node.pic || !item || !boardHasOriginal(item) || !boardOnScreen(b, g, 0.1)) continue;
     const long = Math.max(g.w, g.h) * b.cam.s * dpr, px = Math.max(item.width || 0, item.height || 0);
     const prev = item.has_thumb ? Math.min(BOARD_PREVIEW, px || BOARD_PREVIEW) : 0;
     if (px && px <= prev) continue; // the preview is all of it
-    if (long > prev * (node.orig ? 1 : BOARD_LOD)) want.push({ node, area: g.w * g.h, rank: node.el.rank });
+    // The preview holds this much of its long side in the shown crop: a large crop of a small part gets the original sooner.
+    if (long > prev * boardCropShare(item, e.crop) * (node.orig ? 1 : BOARD_LOD)) want.push({ node, area: g.w * g.h, rank: node.el.rank });
   }
   want.sort((p, q) => q.area - p.area || q.rank - p.rank);
   const keep = new Set(want.slice(0, boardOrigCap()).map((w) => w.node));
@@ -393,6 +414,7 @@ async function boardShowOriginal(node, tok, o) {
   if (node.orig !== tok) return o.done();
   tok.open = o;
   node.pic.appendChild(img);
+  boardApplyPicture(node); // (the crop's placement on the original too)
   node.dom.classList.add("bd-full");
 }
 /** Originals this device does not hold: from a peer, one at a time, the largest first. */
@@ -721,6 +743,7 @@ function boardKey(b, e) {
   else if (boardLayoutKey(e, is)) run = () => { if (!e.repeat) boardLayout(b, boardLayoutKey(e, is)); };
   else if (!ctrl && e.altKey && e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) run = () => { if (!e.repeat) boardFlip(b, e.code === "KeyH" ? 1 : 2); };
   else if (!ctrl && !e.altKey && (e.key === "Delete" || e.key === "Backspace")) run = () => boardRemove(b);
+  else if (ctrl && !e.altKey && e.shiftKey && is("c") && boardCroppedSelected(b).length) run = () => { if (!e.repeat) boardResetCrop(b); };
   else if (ctrl && !e.altKey && !e.shiftKey && is("c") && boardOutIds(b).length) run = () => { if (!e.repeat) boardCopy(b); }; // (inside the key press: the browser asks for it)
   else if (DESK() && ctrl && !e.altKey && !e.shiftKey && is("v")) run = () => { if (!e.repeat) boardDeskPaste(b, boardAddAt(b, b.hover)); }; // (the browser: its paste event)
   else if (e.key === " " && !onButton && !ctrl && !e.altKey) run = () => { if (!e.repeat) boardFit(b, boardSelected(b)); };

@@ -378,6 +378,38 @@ function boardDragOut(b, p) {
 function boardFlip(b, bit) {
   boardChange(b, new Map(boardSelected(b).filter((el) => boardKind(el.e).flips).map((el) => [el.id, { ...el.e, f: (el.e.f || 0) ^ bit, r: boardAngle(36000 - (el.e.r || 0)) }])));
 }
+/** The selected pictures with a crop: what "자르기 되돌리기" works on. */
+const boardCroppedSelected = (b) => boardSelected(b).filter((el) => el.e.t === "img" && el.e.crop);
+/**
+ * Clear the selected pictures' crop and widen each box to the whole picture, keeping the part shown where it was on
+ * screen and at the same size (turned and flipped boxes alike). The whole picture's aspect is `ar × crop w ÷ crop h`;
+ * no item is needed, so a deleted or locked cell resets too. One edit, one undo step.
+ */
+function boardResetCrop(b) {
+  if (b.locked || b.edit) return false;
+  const els = boardCroppedSelected(b);
+  if (!els.length) return false;
+  const changes = els.map((el) => {
+    const e = el.e, g = el.g, f = e.f || 0, [cx, cy, cw, ch] = e.crop;
+    const ar = e.ar || 10000, nw = boardClamp(Math.round((e.w * 10000) / cw), 1, BOARD_MAX_W);
+    const nar = boardClamp(Math.round((ar * cw) / ch), 1, BOARD_MAX_AR);
+    const nwW = nw / BOARD_UNIT, nwH = (nwW * nar) / 10000;
+    // The shown part's middle in the new box (its own axes): flipped when the box is, before the box's turn.
+    const fx = f & 1 ? 1 - (cx + cw / 2) / 10000 : (cx + cw / 2) / 10000;
+    const fy = f & 2 ? 1 - (cy + ch / 2) / 10000 : (cy + ch / 2) / 10000;
+    const lx = (fx - 0.5) * nwW, ly = (fy - 0.5) * nwH;
+    const a = (g.r * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+    const dx = lx * cos - ly * sin, dy = lx * sin + ly * cos; // the old middle from the new box's middle
+    const next = {
+      ...e, w: nw, ar: nar,
+      x: boardCoord((g.x + g.w / 2 - dx - nwW / 2) * BOARD_UNIT),
+      y: boardCoord((g.y + g.h / 2 - dy - nwH / 2) * BOARD_UNIT),
+    };
+    delete next.crop;
+    return [el.id, next];
+  });
+  return boardChange(b, new Map(changes));
+}
 /** A layer key above `z`, and one below it (null: there is none). Keys are letters and digits, compared as text. */
 function boardZAbove(z) {
   for (let i = z.length - 1; i >= 0; i--) { const d = BOARD_Z.indexOf(z[i]); if (d < 61) return z.slice(0, i) + BOARD_Z[d + 1]; }

@@ -1371,6 +1371,7 @@
 "Gleanash 끝내기": {"en": "Quit Gleanash", "ja": "Gleanash を終了", "zh": "退出 Gleanash"},
 "편집": {"en": "Edit", "ja": "編集", "zh": "编辑"},
 "자르기": {"en": "Cut", "ja": "カット", "zh": "剪切"},
+"자르기 되돌리기": {"en": "Reset crop", "ja": "トリミングを元に戻す", "zh": "重置裁剪"},
 "확대/축소": {"en": "Zoom", "ja": "拡大/縮小", "zh": "缩放"},
 "윈도우": {"en": "Window", "ja": "ウインドウ", "zh": "窗口"},
 "이 디스크의 폴더는 다음 실행 때 다시 골라야 합니다": {"en": "A folder on this disk has to be chosen again at the next start.", "ja": "このディスク上のフォルダは、次回の起動時にもう一度選ぶ必要があります。", "zh": "此磁盘上的文件夹需要在下次启动时重新选择。"},
