@@ -335,5 +335,5 @@ async function start() {
   enterLibrary();
 }
 
-if (!DESK()) registerServiceWorker(); // no service worker in the desktop shell (its CSP: worker-src 'none')
+if (!DESK()) registerServiceWorker(); // no service worker in the desktop shell (its pages are served by the shell)
 start();
