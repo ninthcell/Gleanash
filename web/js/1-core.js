@@ -215,6 +215,8 @@ const cleanTag = (t) => t.trim().replace(/^#+/, "").trim().split(/\s+/).join(" "
 const isVideo = (it) => (it.mime || "").startsWith("video/");
 /** Audio (mp3, wav, ogg ...): played in the viewer with the same bar and loop as a video. */
 const isAudio = (it) => (it.mime || "").startsWith("audio/");
+/** A PDF document: its card and board element show the first page's preview and a PDF badge. */
+const isPdf = (it) => (it.mime || "") === "application/pdf";
 /** Has a timeline: the viewer shows it with the player bar. */
 const isMedia = (it) => isVideo(it) || isAudio(it);
 /** Video types by file extension (shared/src/lib.rs mime_for_ext): a browser gives some of these files

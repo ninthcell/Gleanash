@@ -184,6 +184,18 @@ library keys.
   `{blob, width, height}`; `pdfThumb(bytes, width)` opens a temporary offscreen frame
   and resolves the first-page `Blob`. The caller appends the frame's container or
   passes `parent`.
+- **Previews.** A PDF's first page becomes its preview where its card is shown
+  (`web/js/5h-video.js`): when a card with no preview is on screen and the original
+  is on this device (`DS.heldPicture` reads a PDF too), the page draws the first
+  page with `pdfOpen(bytes, {offscreen: true}).thumbSize(640)` and stores the PNG
+  as the item's preview with the first page's shape (the recorded `width`/`height`)
+  and palette (`DS.setPreview`); the preview then syncs like any other. A
+  password-protected or damaged PDF is tried once, keeps the plain PDF card and its
+  "PDF" badge (the grid card, the board element and the library drawer show it like
+  "GIF"), and its reason is kept (`VP.why`, shown in the info sheet). The desktop
+  makes no preview of a PDF (`src/session.rs` `make_preview`), so the page fills it
+  there as it does for videos and pictures. A board element keeps to the preview
+  (`boardHasOriginal` stays image-only).
 
 ## Code
 
@@ -280,6 +292,7 @@ pass another Chromium-based browser's exe) and remove their temporary profiles.
 | `node web/tests/embed_links.mjs` | `webUrl` and `embedLink` (`1-core.js`) over `embed_links.json`: the YouTube, Bilibili, Vimeo and X address forms with start time, part and Vimeo's unlisted key, other domains, bad ids, non-web values and the 2,000-character limit; the desktop's twin (`src/embedlink.rs`, `cargo test -p gleanash --lib embedlink::`) reads the same table |
 | `node web/tests/embed_viewer.mjs` | the embedded players of link items in the viewer, headless and without a network (a local proxy refuses and records every outside request): ▶ and no request before it, the iframe's address, `referrerpolicy` and `sandbox`, gone on the next slide, X's height only from its own frame, the offline note, `frame-src` in `_headers` and `tauri.conf.json` |
 | `node web/tests/pdf_frame.mjs [browser.exe] [--port N] [--dist dir]` | the isolated PDF render frame with the deployed CSP, samples built in memory at run time (a two-page Korean text PDF printed by Edge from a test HTML page, a Type0 CMap PDF, a link PDF, and a CVE-2024-4367 FontMatrix-shape PDF whose payload is assembled from split strings and only posts a marker if evaluated): `ready{pages}`, first-page `thumb` PNG size (160×207, 120×155), `render` size and painted Korean text pixels, `pdfThumb`, CMap bytes fetched through the parent, https-only link hand-off, inside the opaque frame indexedDB/localStorage/sessionStorage and parent/top DOM/storage/globals are `SecurityError`, no dialog/marker/CSP violation from the FontMatrix shape, and the same open/thumb after an offline reload from the service worker shell |
+| `node web/tests/pdf_preview.mjs [browser.exe] [--port 20945] [--shots=dir]` | PDF first-page previews (the `5h-video.js` queue with the isolated frame, a local relay for the second peer; every PDF is built in memory at run time): a PDF added without a preview (as the desktop adds one) keeps the plain PDF card and "PDF" badge until the visible card's queue draws the first page as a 640-px PNG in the page's shape (640 × 828 for a letter page), with a palette, sealed under the item's file key, the card showing it in that shape; the library drawer cell and a mood board element carry the "PDF" badge, the board element shows the preview and opens no original; a second browser joins through the relay and its card shows the preview fetched from the first; a broken PDF and a password-protected PDF are tried once and remembered with their reason (`pdf: invalid`, `pdf: password`), no retry, the frame closed; results in `--shots` (`grid-pdf.png`, `board-pdf.png`) |
 | `node web/tests/device_list.mjs` | the device list's logical-device projection (`1f-devices.js`): a member's rotated records are one row, the local platform wins for this device, offline members stay, a user's 연결 끊기 hides only the removed member (a not-yet-admitted restored PC and memberless records stay), a re-admitted member returns, and a peer whose record has not arrived is one row |
 | `node web/tests/board_layout.mjs` | the pure functions of `js/8b-board-layout.js`: each align and arrange (random with a seed), overlapping and turned elements, 500 of them, groups (nested, gone, looped), the keys |
 | `node web/tests/device_name.mjs` | the name a web device gives itself (`deviceName`, from `ENV`): an iPhone stays `iPhone` though its user agent says "like Mac OS X"; an iPad, including one on the desktop site ("MacIntel" with touch points), is `iPad`; an installed app says `Gleanash · …`; Mac, Android and Windows get their browser and OS |

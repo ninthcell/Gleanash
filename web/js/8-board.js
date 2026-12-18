@@ -306,7 +306,7 @@ function boardMountPicture(node) {
   dom.appendChild(pic);
   node.pic = pic;
   // (an audio file without a preview already shows a note in the middle)
-  const kind = item.clip ? `${ico("clip")}<span>${esc(fmtClock((item.clip.b - item.clip.a) / 1000))}</span>` : isVideo(item) ? ico("play") : isAudio(item) ? (item.has_thumb ? ico("music") : "") : item.ext === "gif" ? "GIF" : ""; // (HTML)
+  const kind = item.clip ? `${ico("clip")}<span>${esc(fmtClock((item.clip.b - item.clip.a) / 1000))}</span>` : isVideo(item) ? ico("play") : isAudio(item) ? (item.has_thumb ? ico("music") : "") : isPdf(item) ? "PDF" : item.ext === "gif" ? "GIF" : ""; // (HTML)
   dom.insertAdjacentHTML("beforeend", `${kind ? `<span class="bd-badge bd-kind">${kind}</span>` : ""}${item.deleted ? `<span class="bd-badge bd-trash" title="${t("휴지통")}">${ico("trash")}</span>` : ""}`);
 }
 function boardApplyPicture(node) {

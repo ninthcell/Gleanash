@@ -742,6 +742,7 @@ function cardBadge(it) {
   if (it.clip) return `<span class="badge clip" title="${esc(t("클립"))}">${ico("clip")}${esc(fmtClock((it.clip.b - it.clip.a) / 1000))}</span>`;
   if (isVideo(it)) return `<span class="badge">${ico("play")}${esc(it.ext)}</span>`;
   if (isAudio(it)) return `<span class="badge">${ico("music")}${esc(it.ext)}</span>`;
+  if (isPdf(it)) return '<span class="badge">PDF</span>';
   return it.ext === "gif" ? '<span class="badge">GIF</span>' : "";
 }
 /** A link item: the link sign bottom left, a small play sign in the middle when its address has a player. */

@@ -386,7 +386,7 @@ function boardDrawerCell(d, it) {
   n.title = no ? it.name + " · " + boardAddLockedText() : it.name;
   n.setAttribute("aria-label", n.title);
   n._sig = sig;
-  const mark = it.clip ? ico("clip") : isVideo(it) ? ico("play") : isAudio(it) ? ico("music") : it.ext === "gif" ? "GIF" : "";
+  const mark = it.clip ? ico("clip") : isVideo(it) ? ico("play") : isAudio(it) ? ico("music") : isPdf(it) ? "PDF" : it.ext === "gif" ? "GIF" : "";
   n.innerHTML = (it.has_thumb ? `<img alt="" draggable="false" decoding="async" loading="lazy">` : `<span class="ph">${esc((it.ext === "url" || it.pending ? t("링크") : it.ext || t("파일")).toUpperCase())}<small>${esc(it.name)}</small></span>`)
     + (mark ? `<span class="bd-mark">${mark}</span>` : "") + (no ? `<span class="bd-no">${ico("lock")}</span>` : "");
   d.nodes.set(it.id, n);

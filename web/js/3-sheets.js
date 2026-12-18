@@ -471,8 +471,8 @@ function bindInfo(root, it, after = () => closeAll()) {
     // Painted again while it is shown (infoOrigRefresh): an archive's acknowledgment ends "only on this device" with the
     // sheet still open (the memo and folder edited here reached the archive, the line still said so).
     if (o) o._paint = () => DS.originalState(cur()).then((s) => {
-      // A video that got no frame here says why (one line: the person can tell it to whoever fixes it). Only a video: an audio file has no frame to take.
-      const why = isVideo(it) && !it.has_thumb ? videoPreviewWhy(it.id) : "";
+      // A video or PDF that got no preview here says why (one line: the person can tell it to whoever fixes it). An audio file has no frame to take.
+      const why = (isVideo(it) || isPdf(it)) && !it.has_thumb ? videoPreviewWhy(it.id) : "";
       const sign = s === t("이 기기에만 있음"); // the sign the card shows
       // Why it stays only here when no device can take it.
       const big = sign && tooBigToSend(+it.size || 0) ? " · " + tooBigText() : "";
