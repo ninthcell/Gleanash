@@ -153,7 +153,7 @@ function boardBox(sel) {
 }
 /** The handles, over the pictures and the same size at every zoom (a small selection gets a wider frame, so it can still be dragged). */
 function boardFrame(b) {
-  const f = b.frameEl, sel = b.sel.size && !b.picking && !b.edit ? boardSelected(b) : [];
+  const f = b.frameEl, sel = b.sel.size && !b.picking && !b.edit && !b.crop ? boardSelected(b) : [];
   f.hidden = !sel.length;
   if (!sel.length) return;
   const box = boardBox(sel), { s, x, y } = b.cam, min = b.touch ? 64 : 44;
@@ -177,6 +177,9 @@ const boardDragging = (b) => !!(b.grab && b.grab.moved);
  */
 function boardGrab(b, e, p) {
   if (b.locked) return null; // a drag pans
+  if (b.crop) return boardCropGrab(b, e, p); // the crop mode's handles, frame and pan
+  const keyCrop = boardCropKeyGrab(b, e, p); // C + drag, V + drag and Shift+V + drag
+  if (keyCrop) return keyCrop;
   const handle = e.target.closest && e.target.closest(".bd-h");
   if (handle) return boardResizeGrab(b, handle.dataset.h, p);
   const hit = boardHit(b, p.x, p.y), add = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -386,7 +389,7 @@ const boardCroppedSelected = (b) => boardSelected(b).filter((el) => el.e.t === "
  * no item is needed, so a deleted or locked cell resets too. One edit, one undo step.
  */
 function boardResetCrop(b) {
-  if (b.locked || b.edit) return false;
+  if (b.locked || b.edit || b.crop) return false;
   const els = boardCroppedSelected(b);
   if (!els.length) return false;
   const changes = els.map((el) => {

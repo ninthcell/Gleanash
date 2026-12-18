@@ -929,6 +929,28 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .mboard .bd-h[data-h="rot"]::before { content: ""; position: absolute; left: 50%; top: 50%; height: 28px; border-left: 1px solid rgba(94, 162, 255, .7); }
 .mboard.touch .bd-h[data-h="rot"] { top: -36px; }
 .mboard.touch .bd-h[data-h="rot"]::before { height: 36px; }
+.mboard .bd-cropfull { position: absolute; z-index: 0; overflow: hidden; opacity: .35; pointer-events: none; }
+.mboard .bd-cropfull img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.mboard .bd-cropbox { position: absolute; z-index: 2; border: 1px solid var(--bd-sel); background: rgba(94, 162, 255, .14); pointer-events: none; }
+.mboard .bd-cropbox[hidden] { display: none; }
+.mboard .bd-cropframe { position: absolute; z-index: 2; box-sizing: border-box; border: 1px solid rgba(94, 162, 255, .85); pointer-events: none; }
+.mboard .bd-ch { position: absolute; width: 28px; height: 28px; margin: -14px 0 0 -14px; pointer-events: auto; }
+.mboard.touch .bd-ch { width: 64px; height: 64px; margin: -32px 0 0 -32px; }
+.mboard .bd-ch::after { content: ""; position: absolute; left: 50%; top: 50%; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; box-sizing: border-box; border: 2px solid var(--bd-sel); border-radius: 2px; background: #fff; }
+.mboard .bd-ch[data-ch="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.mboard .bd-ch[data-ch="n"] { left: 50%; top: 0; cursor: ns-resize; }
+.mboard .bd-ch[data-ch="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.mboard .bd-ch[data-ch="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+.mboard .bd-ch[data-ch="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.mboard .bd-ch[data-ch="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+.mboard .bd-ch[data-ch="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.mboard .bd-ch[data-ch="w"] { left: 0; top: 50%; cursor: ew-resize; }
+.mboard .bd-cropbar { position: absolute; z-index: 3; left: 50%; top: calc(var(--safe-t) + 12px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - 16px); padding: 5px 10px; border-radius: 999px; background: var(--on-photo); border: 1px solid var(--on-photo-edge); color: #1e2228; white-space: nowrap; }
+.mboard .bd-cropbar .crop-btn { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(30, 34, 40, .1); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.mboard .bd-cropbar .crop-btn.primary { background: #2f6fd0; color: #fff; }
+.mboard .bd-crophint { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.mboard.bd-cropping .bd-frame, .mboard.bd-cropping .bd-bar, .mboard.bd-cropping .bd-style, .mboard.bd-cropping .bd-top,
+.mboard.bd-cropping .bd-el.bd-on::after { display: none; }
 .mboard .bd-bar { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 12px); z-index: 2; transform: translateX(-50%); display: flex; gap: 2px; max-width: calc(100% - 16px); padding: 4px; border-radius: 999px; background: var(--on-photo); border: 1px solid var(--on-photo-edge); }
 .mboard .bd-bar .rbtn { flex: 0 1 40px; width: 40px; min-width: 0; height: 40px; color: #1e2228; --state-rgb: 30, 34, 40; }
 .mboard .bd-bar .rbtn:disabled { opacity: .35; }
@@ -1622,6 +1644,7 @@ html.desk.insp-on .d-plain { right: calc(var(--insp-w) + var(--insp-gap) + 18px)
 .desk .mboard .bd-drawer { top: 92px; }
 .desk .mboard .bd-busy { top: 92px; }
 .desk .mboard .bd-style { top: 92px; }
+.desk .mboard .bd-cropbar { top: 52px; }
 body:has(.mboard) .d-caption .cap-btn:not(.close:hover) { color: #d6d8dc; --state-rgb: 255, 255, 255; } /* the window's buttons over the dark board */
 /* The board's window: the bar and the window buttons hide, and a line says clicks pass through. */
 .desk .mboard .bd-top, .d-caption { transition: opacity .15s; }
