@@ -260,6 +260,7 @@ function onSourceEvent(ev) {
     if (S.view.startsWith("folder:") && !folderOf(S.view.slice(7))) S.view = "all";
     renderDrawerIfOpen(); // counts, folders and tags of the open drawer
     if (typeof refreshDevSheetSoon === "function") refreshDevSheetSoon(); // device names and roles
+    if (typeof pdfPosSweepSoon === "function") pdfPosSweepSoon(); // reading positions of gone or now locked PDFs
     if (!$("#content")) return;
     for (const [a, b] of ev.replaced || []) rekeyCard(a, b); // the same picture: its card stays
     LM.onLibrary(ev, draw);

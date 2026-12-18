@@ -1,4 +1,118 @@
 // ------------------------------------------------------------------ viewer (swipe, pinch, double tap; on the desktop wheel zoom, drag, arrows, Esc)
+// ------------------------------------------------------------------ PDF reading position (this device only)
+// The position a PDF was left at is kept in localStorage (`pdfPos`), keyed by the shown item id:
+// {page, offset (0..1 within the page), zoom, at, ch (the original's content hash)}. It is never
+// synced (the records do not change), and an item in a locked folder (or under one) leaves no
+// entry here, so what was read and how far does not stay in plain storage. Only the 200 most
+// recent entries are kept; page 1 at offset 0 is nothing read yet, so no entry is kept for it.
+const PDF_POS_KEY = "pdfPos", PDF_POS_MAX = 200;
+function pdfPosAll() {
+  try {
+    const x = JSON.parse(localStorage.getItem(PDF_POS_KEY) || "{}");
+    return x && typeof x === "object" && !Array.isArray(x) ? x : {};
+  } catch (_) { return {}; }
+}
+function pdfPosSave(all) {
+  try {
+    if (Object.keys(all).length) localStorage.setItem(PDF_POS_KEY, JSON.stringify(all));
+    else localStorage.removeItem(PDF_POS_KEY);
+  } catch (_) { /* private mode: for this opening only */ }
+}
+function pdfPosRemove(id) {
+  if (!id) return;
+  const all = pdfPosAll();
+  if (Object.prototype.hasOwnProperty.call(all, id)) { delete all[id]; pdfPosSave(all); }
+}
+const pdfPosNum = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+/** A stored entry of the expected shape (an old or broken value is dropped). */
+const pdfPosOk = (v) => !!v && typeof v === "object" && Number.isInteger(v.page) && v.page >= 1 && v.page <= 100000 &&
+  pdfPosNum(v.offset, 0, 1) && pdfPosNum(v.zoom, 1, 8) && pdfPosNum(v.at, 0, 1e15) && typeof v.ch === "string";
+/** Is the item in a locked folder, or in a folder inside one? (Opened or closed: any lock counts.) */
+function pdfPosLocked(it) {
+  if (!it) return false;
+  if (it.vault) return true;
+  for (const fid of it.folders || []) {
+    const seen = new Set();
+    for (let f = folderOf(fid); f && !seen.has(f.id); f = f.parent ? folderOf(f.parent) : null) {
+      seen.add(f.id);
+      if (f.locked) return true;
+    }
+  }
+  return false;
+}
+/** The saved position for `it`, or null (a different content hash, a locked item, or a stale entry is dropped). */
+function pdfPosRead(it, ch) {
+  if (!it) return null;
+  const id = it.id, h = ch || it.ch || "";
+  if (pdfPosLocked(it)) { pdfPosRemove(id); return null; }
+  const all = pdfPosAll();
+  if (!Object.prototype.hasOwnProperty.call(all, id)) return null;
+  const v = all[id];
+  const stale = !pdfPosOk(v) || (!!v.ch && !!h && v.ch !== h) || (v.page === 1 && v.offset === 0);
+  if (stale) { delete all[id]; pdfPosSave(all); return null; }
+  return { page: v.page, offset: v.offset, zoom: v.zoom };
+}
+/** Remember where `it` was left (nothing for page 1 offset 0, nothing while it is in a locked folder). */
+function pdfPosStore(it, st, ch) {
+  if (!it || !st) return;
+  const id = it.id;
+  if (pdfPosLocked(it) || (st.page === 1 && st.offset === 0)) { pdfPosRemove(id); return; }
+  if (!Number.isInteger(st.page) || st.page < 1 || st.page > 100000 || !pdfPosNum(st.offset, 0, 1) || !pdfPosNum(st.zoom, 1, 8)) return;
+  const all = pdfPosAll();
+  all[id] = { page: st.page, offset: st.offset, zoom: st.zoom, at: Date.now(), ch: ch || it.ch || "" };
+  const ids = Object.keys(all);
+  if (ids.length > PDF_POS_MAX) {
+    ids.sort((a, b) => ((all[a] && all[a].at) || 0) - ((all[b] && all[b].at) || 0));
+    for (const k of ids.slice(0, ids.length - PDF_POS_MAX)) delete all[k];
+  }
+  pdfPosSave(all);
+}
+let pdfSweepTimer = 0, pdfSweepRunning = false, pdfSweepAgain = false;
+/** Drop entries for items that no longer exist or are now in a locked folder (boot, library changes, cleanup). */
+function pdfPosSweep() {
+  if (typeof DS === "undefined" || !DS || !DS.ready || !DS.ready()) return;
+  if (pdfSweepRunning) { pdfSweepAgain = true; return; }
+  const all = pdfPosAll();
+  const ids = Object.keys(all);
+  if (!ids.length) return;
+  const drop = (id) => {
+    const v = all[id];
+    return !pdfPosOk(v) || v.page === 1 && v.offset === 0;
+  };
+  let changed = false;
+  const pending = [];
+  for (const id of ids) {
+    let it = null;
+    try { it = (DS.get && DS.get(id)) || (DS.item && DS.item(id)); } catch (_) { it = null; }
+    if (it && typeof it.then === "function") { pending.push({ id, p: it }); continue; }
+    if (!it || pdfPosLocked(it) || drop(id)) { delete all[id]; changed = true; }
+  }
+  if (!pending.length) { if (changed) pdfPosSave(all); return; }
+  pdfSweepRunning = true;
+  Promise.all(pending.map(async ({ id, p }) => {
+    let it = null;
+    try { it = await p; } catch (_) { it = null; }
+    return { id, it };
+  })).then((rows) => {
+    let ch = changed;
+    for (const { id, it } of rows) {
+      if (!Object.prototype.hasOwnProperty.call(all, id)) continue;
+      if (!it || pdfPosLocked(it) || drop(id)) { delete all[id]; ch = true; }
+    }
+    if (ch) pdfPosSave(all);
+  }).finally(() => {
+    pdfSweepRunning = false;
+    if (pdfSweepAgain) { pdfSweepAgain = false; pdfPosSweep(); }
+  });
+}
+/** Sweep soon: synchronously on the web (library lookups are in memory), shortly after on the desktop. */
+function pdfPosSweepSoon() {
+  if (typeof DS === "undefined" || !DS || !DS.ready || !DS.ready()) return;
+  if (DS.kind === "wasm") { pdfPosSweep(); return; }
+  clearTimeout(pdfSweepTimer);
+  pdfSweepTimer = setTimeout(() => { pdfSweepTimer = 0; pdfPosSweep(); }, 300);
+}
+
 /**
  * `opts.list`: the viewer walks this list instead of the grid's (`S.list`), which it then leaves alone: the items of a
  * mood board (8-board.js). Without it a mood board's card opens the board screen, not the viewer.
@@ -145,13 +259,43 @@ function openViewer(index, opts = {}) {
   const pdfOut = $("#v-pdf-out", v);
   const pdfIn = $("#v-pdf-in", v);
   let pdf = null, pdfToken = 0, pdfState = null, pdfPwPrompt = false;
+  let pdfItem = null, pdfCh = "", pdfRestoring = false, pdfSaveTimer = 0;
+  /** Base64 SHA-256 of the PDF bytes (the content hash the web items carry; the desktop's item has none). */
+  const pdfHash = async (bytes) => {
+    try { return HCrypto.b64e(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))); } catch (_) { return ""; }
+  };
   const pdfErrorText = (code) => code === "password"
     ? t("이 PDF는 비밀번호가 걸려 있어 열 수 없습니다. 파일을 저장해 다른 앱에서 여세요")
     : t("PDF를 열 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식입니다");
+  /** The item as it is shown now (after a merge, under the shown id; folders may have changed). */
+  const pdfItemNow = (it) => {
+    if (!it) return null;
+    try {
+      const fid = DS.follow ? DS.follow(it.id) : it.id;
+      return entryOf(fid) || entryOf(it.id) || (fid !== it.id ? { ...it, id: fid } : it);
+    } catch (_) { return it; }
+  };
+  /** Write the current position now (leaving the slide, closing, hidden page). */
+  const flushPdfPos = () => {
+    clearTimeout(pdfSaveTimer); pdfSaveTimer = 0;
+    if (!pdfItem || !pdfState || pdfRestoring) return;
+    const cur = pdfItemNow(pdfItem) || pdfItem;
+    pdfPosStore(cur, pdfState, cur.ch || pdfCh);
+  };
+  const schedulePdfSave = () => {
+    if (!pdfItem || !pdfState || pdfRestoring) return;
+    clearTimeout(pdfSaveTimer);
+    pdfSaveTimer = setTimeout(() => { pdfSaveTimer = 0; flushPdfPos(); }, 1000);
+  };
   const closePdf = () => {
+    flushPdfPos();
+    clearTimeout(pdfSaveTimer); pdfSaveTimer = 0;
     pdfToken++;
     if (pdf) { try { pdf.close(); } catch (_) { /* gone */ } pdf = null; }
     pdfState = null;
+    pdfItem = null;
+    pdfCh = "";
+    pdfRestoring = false;
     pdfPwPrompt = false;
     if (pdfBar) pdfBar.hidden = true;
   };
@@ -195,6 +339,12 @@ function openViewer(index, opts = {}) {
     if (!box) return;
     const run = ++pdfToken;
     const alive = () => run === pdfToken && at === idx && v.isConnected && box.isConnected;
+    let resume = null;
+    if (pdfPosLocked(it)) pdfPosRemove(it.id); // (also dropped when the bytes are here, if the folder was locked in between)
+    pdfItem = it;
+    pdfCh = it.ch || "";
+    pdfRestoring = false;
+    clearTimeout(pdfSaveTimer); pdfSaveTimer = 0;
     const stateBox = document.createElement("div");
     stateBox.className = "vstate";
     stateBox.dataset.state = "fetching";
@@ -205,6 +355,10 @@ function openViewer(index, opts = {}) {
       stateBox.remove();
       if (pdf) { try { pdf.close(); } catch (_) { /* gone */ } pdf = null; }
       pdfState = null;
+      pdfItem = null;
+      pdfCh = "";
+      pdfRestoring = false;
+      clearTimeout(pdfSaveTimer); pdfSaveTimer = 0;
       if (pdfBar) pdfBar.hidden = true;
       pdfShowError(slide, it, code);
     };
@@ -224,13 +378,24 @@ function openViewer(index, opts = {}) {
         h.unlock(pw);
       });
     };
-    const openBytes = (bytes) => {
+    const openBytes = async (bytes) => {
       if (!alive()) return;
+      const ch = it.ch || await pdfHash(bytes);
+      if (!alive()) return;
+      const cur = pdfItemNow(it) || it;
+      pdfItem = cur;
+      pdfCh = ch;
+      resume = pdfPosRead(cur, ch); // (drops an entry for a locked item, a different hash, or page 1 offset 0)
+      pdfRestoring = !!resume;
       stateBox.remove();
       let h;
       h = pdfOpen(bytes, {
         viewer: true, parent: box, title: it.name,
-        onView: (st) => { if (alive() && h === pdf) updatePdfUi(st); },
+        onView: (st) => {
+          if (!alive() || h !== pdf) return;
+          updatePdfUi(st);
+          if (!pdfRestoring) schedulePdfSave();
+        },
         onNav: (dir) => { if (alive() && h === pdf) go(dir); },
         onClose: () => { if (alive() && h === pdf) closeTop(); },
         onLink: (u) => { if (alive() && h === pdf) confirmPdfLink(u, alive); },
@@ -238,6 +403,24 @@ function openViewer(index, opts = {}) {
         onError: (code) => { if (alive() && h === pdf) fail(code); },
       });
       pdf = h;
+      pdfItem = cur;
+      if (resume) {
+        h.ready.then(({ pages }) => {
+          if (!alive() || h !== pdf) return;
+          const page = Math.max(1, Math.min(pages || 1, resume.page));
+          return h.goto({ page, offset: resume.offset, zoom: resume.zoom }).then((s) => {
+            if (!alive() || h !== pdf) return;
+            pdfRestoring = false;
+            updatePdfUi({ ...s, pages: pages || (pdfState && pdfState.pages) || 0 });
+          }, () => {
+            if (!alive() || h !== pdf) return;
+            pdfRestoring = false;
+            schedulePdfSave();
+          });
+        }, () => { if (alive() && h === pdf) pdfRestoring = false; });
+      } else {
+        h.ready.then(() => { if (alive() && h === pdf) { pdfRestoring = false; } }, () => { if (alive() && h === pdf) pdfRestoring = false; });
+      }
       h.ready.catch((e) => { if (alive() && h === pdf) fail((e && e.code) || "open"); });
     };
     const readHeld = async () => {
@@ -379,8 +562,10 @@ function openViewer(index, opts = {}) {
     focused = id;
     if (DS.focusOriginal) DS.focusOriginal(id);
   };
-  const onVisible = () => tellFocus();
+  const onVisible = () => { tellFocus(); if (document.visibilityState === "hidden") flushPdfPos(); };
+  const onPageHide = () => flushPdfPos();
   document.addEventListener("visibilitychange", onVisible);
+  window.addEventListener("pagehide", onPageHide);
   const fill = () => {
     const shownNow = seq.list[idx];
     closePdf();
@@ -682,11 +867,12 @@ function openViewer(index, opts = {}) {
     else if (DESK() && e.key === "Delete") { e.preventDefault(); trashHere(); }
     else if (DESK() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") { e.preventDefault(); const it = seq.list[idx]; if (it) copyItems([it.id]); }
   };
-  const close = () => { closePdf(); if (S.viewerPdf === pdfApi) S.viewerPdf = null; if (player) player.destroy(); player = null; if (ui) ui.destroy(); onScreen = null; tellFocus(); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("message", onEmbedMessage); window.removeEventListener("online", onNetwork); window.removeEventListener("offline", onNetwork); S.onReplaced = null; S.viewerKeep = null; S.viewerOpenOriginal = null; S.viewerInfoClosed = null; setThemeColorViewer(false); if (BOARD) setThemeColorViewer(true); v.remove(); fetches.forEach((f) => f.cancel()); urls.forEach((u) => u.done()); document.body.style.overflow = BOARD ? "hidden" : ""; document.removeEventListener("keydown", onKey, true); if (DESK() && !opts.list) deskViewerClosed(seq.list[idx]); };
+  const close = () => { closePdf(); if (S.viewerPdf === pdfApi) S.viewerPdf = null; if (player) player.destroy(); player = null; if (ui) ui.destroy(); onScreen = null; tellFocus(); clearTimeout(pdfSaveTimer); pdfSaveTimer = 0; document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pagehide", onPageHide); window.removeEventListener("message", onEmbedMessage); window.removeEventListener("online", onNetwork); window.removeEventListener("offline", onNetwork); S.onReplaced = null; S.viewerKeep = null; S.viewerOpenOriginal = null; S.viewerInfoClosed = null; setThemeColorViewer(false); if (BOARD) setThemeColorViewer(true); v.remove(); fetches.forEach((f) => f.cancel()); urls.forEach((u) => u.done()); document.body.style.overflow = BOARD ? "hidden" : ""; document.removeEventListener("keydown", onKey, true); if (DESK() && !opts.list) deskViewerClosed(seq.list[idx]); };
   document.addEventListener("keydown", onKey, true);
   // The picture on screen merged into an entry with another id: keep showing it under that id.
   S.onReplaced = (a, b) => {
     for (let i = 0; i < seq.list.length; i++) if (seq.list[i] && seq.list[i].id === a) { const n = entryOf(b); if (n) seq.list[i] = n; }
+    if (pdfItem && pdfItem.id === a) { const n = entryOf(b); pdfItem = n || { ...pdfItem, id: b }; }
     const it = seq.list[idx];
     if (it && it.id === b) $("#v-title", v).textContent = it.name;
   };
