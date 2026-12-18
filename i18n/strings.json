@@ -964,7 +964,7 @@
 "가져온 폴더": {"en": "Imported folder", "ja": "取り込んだフォルダー", "zh": "导入的文件夹"},
 "가져올 폴더": {"en": "Folder to import", "ja": "取り込むフォルダー", "zh": "要导入的文件夹"},
 "그 폴더에 접근할 수 있는 사람과 프로그램은 누구나 볼 수 있습니다. 다 쓴 뒤에는 직접 지우거나 안전한 곳으로 옮기세요.": {"en": "Anyone and any program that can access that folder can see them. When you are done, delete them or move them somewhere safe.", "ja": "そのフォルダーにアクセスできる人やプログラムは誰でも見ることができます。使い終わったら削除するか、安全な場所に移してください。", "zh": "任何能访问该文件夹的人和程序都能看到它们。用完后请自行删除或移到安全的地方。"},
-"그림·동영상·링크": {"en": "Pictures, videos, links", "ja": "画像・動画・リンク", "zh": "图片、视频、链接"},
+"그림·동영상·PDF·링크": {"en": "Pictures, videos, PDFs, links", "ja": "画像・動画・PDF・リンク", "zh": "图片、视频、PDF、链接"},
 "내보내기 멈추기": {"en": "Stop exporting", "ja": "書き出しを止める", "zh": "停止导出"},
 "내보내기 형식은 eagle, folder, archive 중 하나입니다": {"en": "The export format is one of eagle, folder, archive", "ja": "書き出し形式は eagle、folder、archive のいずれかです", "zh": "导出格式须为 eagle、folder、archive 之一"},
 "내보내기가 중단되었습니다": {"en": "The export was interrupted", "ja": "書き出しが中断されました", "zh": "导出已中断"},
