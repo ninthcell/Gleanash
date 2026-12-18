@@ -12,7 +12,8 @@ html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
 #links .link { position: absolute; pointer-events: auto; cursor: pointer; }
 #view { position: fixed; inset: 0; display: none; background: #202124; }
 #view.on { display: block; }
-#scroll { position: absolute; inset: 0; overflow-y: scroll; overflow-x: hidden; background: #202124; overscroll-behavior: contain; touch-action: pan-y; outline: none; -webkit-overflow-scrolling: touch; user-select: none; -webkit-user-select: none; }
+#scroll { position: absolute; inset: 0; overflow-y: scroll; overflow-x: hidden; background: #202124; overscroll-behavior: contain; touch-action: pan-y; outline: none; -webkit-overflow-scrolling: touch; user-select: text; -webkit-user-select: text; }
+#pages .pg:not(.loaded), #pages .pg:not(.loaded) * { user-select: none; -webkit-user-select: none; }
 #scroll.zoomed { overflow-x: auto; }
 #pages { position: relative; margin: 0 auto; width: 100%; box-sizing: border-box; padding: 88px 0 88px; }
 #pages .pg { position: relative; width: 100%; margin: 0 auto 8px; background: #f1f2f4; overflow: hidden; }
@@ -21,8 +22,17 @@ html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
 #pages .pg canvas { display: block; width: 100%; height: 100%; }
 #pages .pg::after { content: attr(data-page); position: absolute; inset: 0; display: grid; place-items: center; color: #a9adb3; font: 600 14px system-ui, sans-serif; pointer-events: none; }
 #pages .pg.loaded::after { content: ""; }
-#pages .pg .links { position: absolute; inset: 0; pointer-events: none; }
+#pages .pg .links { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
 #pages .pg .links .link { position: absolute; pointer-events: auto; cursor: pointer; }
+#pages .pg .textLayer { position: absolute; inset: 0; z-index: 2; overflow: clip; text-align: initial; line-height: 1; text-size-adjust: none; -webkit-text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; pointer-events: none; --scale-round-x: 1px; --scale-round-y: 1px; }
+#pages .pg .textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0 0; pointer-events: auto; user-select: text; -webkit-user-select: text; }
+#pages .pg .textLayer > :not(.markedContent), #pages .pg .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0; font-size: calc(var(--total-scale-factor) * var(--font-height)); transform: scaleX(var(--scale-x, 1)) rotate(var(--rotate, 0deg)); }
+#pages .pg .textLayer span.markedContent { top: 0; height: 0; pointer-events: none; }
+#pages .pg .textLayer ::selection { background: rgba(64, 140, 255, .42); }
+#pages .pg .textLayer br::selection { background: transparent; }
+#pages .pg .find-hits { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+#pages .pg .find-hit { position: absolute; background: rgba(255, 213, 79, .42); border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 193, 7, .45); }
+#pages .pg .find-hit.cur { background: rgba(255, 145, 0, .58); box-shadow: 0 0 0 2px rgba(255, 145, 0, .85); }
 </style>
 </head>
 <body>

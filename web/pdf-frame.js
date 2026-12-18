@@ -12,6 +12,10 @@
   const MAX_ASSET = 4 * 1024 * 1024;
   const MAX_WIDTH = 8192;
   const MAX_PAGE = 100000;
+  const MAX_COPY = 1000000;
+  const MAX_QUERY = 200;
+  const MAX_OUTLINE_NODES = 2000;
+  const MAX_OUTLINE_DEPTH = 16;
   const ASSET_PATH = /^(?:cmaps|standard_fonts|wasm)\/[A-Za-z0-9_.-]+$/;
   const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const isAB = (v, max) => v instanceof ArrayBuffer && v.byteLength > 0 && v.byteLength <= max;
@@ -145,6 +149,23 @@
     }
   }
 
+  // Text selected in a rendered page is copied by the parent: an opaque-origin sandbox has no reliable
+  // clipboard access (navigator.clipboard.writeText is refused or missing), so the frame hands the text
+  // over as a validated message. Only plain text crosses the boundary.
+  document.addEventListener("copy", (e) => {
+    const sel = window.getSelection ? window.getSelection() : null;
+    const text = sel ? String(sel).slice(0, MAX_COPY) : "";
+    if (!text) return;
+    e.preventDefault();
+    let written = null;
+    try { written = navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard.writeText(text) : null; } catch (_) { written = null; }
+    if (written && typeof written.then === "function") {
+      written.then(() => send({ gl: GL, t: "copied", ok: true }), () => send({ gl: GL, t: "copy", text }));
+    } else {
+      send({ gl: GL, t: "copy", text });
+    }
+  });
+
   async function destroyDoc() {
     stopViewer();
     pendingPassword = null;
@@ -192,6 +213,55 @@
       });
       if (links.isConnected) links.appendChild(el);
     }
+  }
+
+  // ---------------------------------------------------------------- document outline
+  // The outline of a PDF is untrusted input: titles are kept as plain strings (shortened) and every item is
+  // reduced to a 1-based page number, or an http(s) address when the entry is an external link.
+  async function loadOutline() {
+    if (!doc) return [];
+    let raw;
+    try { raw = await doc.getOutline(); } catch (_) { return []; }
+    if (!Array.isArray(raw) || !raw.length) return [];
+    let count = 0;
+    const convert = async (items, depth) => {
+      if (!Array.isArray(items) || depth > MAX_OUTLINE_DEPTH) return [];
+      const out = [];
+      for (const it of items) {
+        if (count >= MAX_OUTLINE_NODES) break;
+        if (!it || typeof it.title !== "string") continue;
+        const title = it.title.replace(/\s+/g, " ").trim().slice(0, 500);
+        if (!title) continue;
+        let page = 0, url = null;
+        try {
+          if (typeof it.url === "string" && it.url) {
+            url = isHttpUrl(it.url);
+          } else if (it.dest !== undefined && it.dest !== null) {
+            let dest = it.dest;
+            if (typeof dest === "string") dest = await doc.getDestination(dest);
+            if (Array.isArray(dest) && dest.length) {
+              const ref = dest[0];
+              if (ref && typeof ref === "object") {
+                const idx = await doc.getPageIndex(ref);
+                if (Number.isInteger(idx) && idx >= 0 && idx < doc.numPages) page = idx + 1;
+              } else if (Number.isInteger(ref) && ref >= 0 && ref < doc.numPages) {
+                page = ref + 1;
+              }
+            }
+          }
+        } catch (_) { page = 0; url = null; }
+        const children = await convert(it.items, depth + 1);
+        if (!page && !url && !children.length) continue;
+        count++;
+        const node = { title };
+        if (page) node.page = page;
+        if (url) node.url = url;
+        if (children.length) node.children = children;
+        out.push(node);
+      }
+      return out;
+    };
+    try { return await convert(raw, 0); } catch (_) { return []; }
   }
 
   // ---------------------------------------------------------------- document operations
@@ -256,6 +326,8 @@
     pendingPassword = null;
     clearLinks();
     if (m.viewer) await startViewer();
+    const outline = m.viewer ? await loadOutline() : [];
+    send({ gl: GL, t: "outline", items: outline });
     send({ gl: GL, t: "ready", pages: d.numPages });
   }
 
@@ -329,19 +401,30 @@
   const clampZoom = (z) => clamp(z, 1, VIEW_ZOOM_MAX);
   const round4 = (x) => Math.round(x * 1e4) / 1e4;
 
+  function dropTextLayer(p) {
+    if (p.textLayerTask) { try { p.textLayerTask.cancel(); } catch (_) { /* gone */ } p.textLayerTask = null; }
+    if (p.textLayer) { p.textLayer.remove(); p.textLayer = null; }
+    if (p.hitLayer) { p.hitLayer.remove(); p.hitLayer = null; }
+    p.textDivs = null;
+  }
+
   function stopViewer() {
     const v = viewer;
     if (!v) return;
     viewer = null;
+    if (v.find) v.find.token++;
     if (v.raf) cancelAnimationFrame(v.raf);
     if (v.scrollRaf) cancelAnimationFrame(v.scrollRaf);
     try { v.scroll.removeEventListener("scroll", v.onScroll); } catch (_) { /* gone */ }
     try { window.removeEventListener("keydown", v.onKey); window.removeEventListener("resize", v.onResize); } catch (_) { /* gone */ }
+    try { document.removeEventListener("selectionchange", v.onSelection); } catch (_) { /* gone */ }
     if (v.ro) { try { v.ro.disconnect(); } catch (_) { /* gone */ } }
     for (const p of v.pages) {
       p.gen++;
       if (p.task) { try { p.task.cancel(); } catch (_) { /* gone */ } p.task = null; }
+      dropTextLayer(p);
       if (p.canvas) { try { p.canvas.width = 0; p.canvas.height = 0; } catch (_) { /* gone */ } }
+      if (p.links) { p.links.remove(); p.links = null; }
     }
     const viewEl = document.getElementById("view");
     if (viewEl) { viewEl.classList.remove("on"); viewEl.replaceChildren(); }
@@ -380,14 +463,15 @@
       pages: [], ratios: new Array(n).fill(ratio), tops: new Array(n).fill(0), heights: new Array(n).fill(0),
       baseW: 1, zoom: 1, total: 0, jobs: [], active: 0, needFrom: 0, needTo: -1,
       scrollRaf: 0, pinching: false, lastSent: "", pts: new Map(), g: null, lastTap: 0,
-      onScroll: null, onKey: null, onResize: null, ro: null, lastH: 0,
+      onScroll: null, onKey: null, onResize: null, onSelection: null, ro: null, lastH: 0,
+      find: { q: "", matches: [], byPage: null, index: -1, token: 0, id: 0 },
     };
     for (let i = 0; i < n; i++) {
       const el = document.createElement("div");
       el.className = "pg";
       el.dataset.page = String(i + 1);
       el.style.aspectRatio = String(1 / ratio);
-      const p = { num: i + 1, el, canvas: null, links: null, task: null, gen: 0, rendering: false, renderedKey: "", ratio };
+      const p = { num: i + 1, el, canvas: null, links: null, task: null, gen: 0, rendering: false, renderedKey: "", ratio, textLayer: null, textLayerTask: null, textDivs: null, hitLayer: null };
       v.pages.push(p);
       pagesEl.appendChild(el);
     }
@@ -522,6 +606,7 @@
     p.gen++;
     if (p.task) { try { p.task.cancel(); } catch (_) { /* gone */ } p.task = null; }
     p.rendering = false;
+    dropTextLayer(p);
     if (p.canvas) { try { p.canvas.width = 0; p.canvas.height = 0; } catch (_) { /* gone */ } p.canvas.remove(); p.canvas = null; }
     if (p.links) { p.links.remove(); p.links = null; }
     p.el.classList.remove("loaded");
@@ -547,7 +632,7 @@
     for (let i = 0; i < v.n; i++) {
       if (i < freeFrom || i > freeTo) {
         const p = v.pages[i];
-        if (p.canvas || p.links || p.task || p.renderedKey || p.rendering) freeViewPage(p);
+        if (p.canvas || p.links || p.task || p.renderedKey || p.rendering || p.textLayer) freeViewPage(p);
       }
     }
     const key = v.baseW + "|" + v.zoom;
@@ -579,6 +664,7 @@
     p.rendering = true;
     const myGen = ++p.gen;
     const key = v.baseW + "|" + v.zoom;
+    dropTextLayer(p);
     try {
       const page = await doc.getPage(p.num);
       if (viewer !== v || myGen !== p.gen) return;
@@ -623,11 +709,38 @@
       const cssViewport = page.getViewport({ scale: cssW / base.width });
       await addLinks(page, cssViewport, links);
       if (viewer !== v || myGen !== p.gen) return;
+      await renderTextLayer(v, p, page, cssW / base.width, myGen);
+      if (viewer !== v || myGen !== p.gen) return;
       p.renderedKey = key;
       p.el.classList.add("loaded");
+      paintPageHits(v, p);
     } finally {
       if (p.gen === myGen) p.rendering = false;
     }
+  }
+
+  async function renderTextLayer(v, p, page, scale, myGen) {
+    dropTextLayer(p);
+    let textContent;
+    try { textContent = await page.getTextContent(); } catch (_) { return; }
+    if (viewer !== v || myGen !== p.gen) return;
+    const container = document.createElement("div");
+    container.className = "textLayer";
+    container.style.setProperty("--total-scale-factor", String(scale));
+    let task;
+    try {
+      task = new pdfjs.TextLayer({ textContentSource: textContent, container, viewport: page.getViewport({ scale }) });
+    } catch (_) { return; }
+    container.style.width = "100%";
+    container.style.height = "100%";
+    p.textLayerTask = task;
+    p.textLayer = container;
+    p.el.appendChild(container);
+    try { await task.render(); } catch (_) { return; }
+    if (viewer !== v || myGen !== p.gen || p.textLayer !== container) return;
+    p.textLayerTask = null;
+    p.textDivs = task.textDivs;
+    paintPageHits(v, p);
   }
 
   function viewerKey(v, key) {
@@ -648,12 +761,228 @@
     setViewerZoom(v, v.zoom > 1.01 ? 1 : 2.5, x, y);
   }
 
+  // ---------------------------------------------------------------- finding text
+  function normaliseFind(s) {
+    return String(s).toLowerCase().replace(/\s+/g, " ").trim();
+  }
+
+  async function pageFindText(page) {
+    const tc = await page.getTextContent();
+    const items = [];
+    for (const it of tc.items || []) {
+      if (it && typeof it.str === "string") items.push(it);
+    }
+    let norm = "";
+    const map = [];
+    for (let ii = 0; ii < items.length; ii++) {
+      const it = items[ii], s = it.str;
+      if (it.hasEOL && norm.length && !norm.endsWith(" ")) {
+        norm += " ";
+        map.push({ item: ii, off: s.length });
+      }
+      for (let oi = 0; oi < s.length; oi++) {
+        const ch = s[oi];
+        if (/\s/.test(ch) || ch === "\u00a0" || ch === "\u200b") {
+          if (!norm.length || norm.endsWith(" ")) continue;
+          norm += " ";
+          map.push({ item: ii, off: oi });
+        } else {
+          const low = ch.toLowerCase();
+          for (let k = 0; k < low.length; k++) { norm += low[k]; map.push({ item: ii, off: oi }); }
+        }
+      }
+    }
+    return { items, norm, map };
+  }
+
+  function firstTextNode(el) {
+    if (!el) return null;
+    for (const n of el.childNodes) {
+      if (n.nodeType === 3 && n.nodeValue && n.nodeValue.length) return n;
+      if (n.nodeType === 1) { const f = firstTextNode(n); if (f) return f; }
+    }
+    return null;
+  }
+
+  function paintPageHits(v, p) {
+    if (p.hitLayer) { p.hitLayer.remove(); p.hitLayer = null; }
+    const f = v && v.find;
+    if (!f || !f.q || !f.matches.length || !p.textLayer || !p.textDivs) return;
+    const by = f.byPage && f.byPage.get(p.num);
+    if (!by || !by.length) return;
+    const pr = p.el.getBoundingClientRect();
+    let rects = 0;
+    for (const idx of by) {
+      const m = f.matches[idx];
+      const se = p.textDivs[m.startItem], ee = p.textDivs[m.endItem];
+      const sn = firstTextNode(se), en = firstTextNode(ee);
+      if (!sn || !en) continue;
+      const range = document.createRange();
+      try {
+        range.setStart(sn, clamp(m.startOff, 0, sn.length));
+        range.setEnd(en, clamp(m.endOff + 1, 0, en.length));
+      } catch (_) { continue; }
+      for (const r of range.getClientRects()) {
+        if (!(r.width > 0.5 && r.height > 0.5)) continue;
+        if (rects++ >= 400) break;
+        if (!p.hitLayer) {
+          p.hitLayer = document.createElement("div");
+          p.hitLayer.className = "find-hits";
+          p.el.appendChild(p.hitLayer);
+        }
+        const d = document.createElement("div");
+        d.className = "find-hit" + (idx === f.index ? " cur" : "");
+        d.style.left = (r.left - pr.left) + "px";
+        d.style.top = (r.top - pr.top) + "px";
+        d.style.width = r.width + "px";
+        d.style.height = r.height + "px";
+        p.hitLayer.appendChild(d);
+      }
+    }
+  }
+
+  function paintFindHits(v) {
+    if (viewer !== v) return;
+    for (const p of v.pages) {
+      if (p.textLayer || p.hitLayer) paintPageHits(v, p);
+    }
+  }
+
+  function selectFindMatch(v, idx, scrollTo) {
+    const f = v.find;
+    if (!f || !f.matches.length) return null;
+    f.index = clamp(idx, 0, f.matches.length - 1);
+    const m = f.matches[f.index];
+    if (scrollTo) {
+      const h = v.heights[m.page - 1] || 0;
+      const target = v.tops[m.page - 1] + clamp(m.offset - 0.12, 0, 1) * h;
+      v.scroll.scrollTop = Math.max(0, target);
+      updateViewVisible(v, true);
+      sendView(v, true);
+    }
+    paintFindHits(v);
+    return m;
+  }
+
+  function sendFound(m, f, extra) {
+    const idx = f.matches.length ? f.index + 1 : 0;
+    const mm = f.matches.length ? f.matches[f.index] : null;
+    const msg = {
+      gl: GL, t: "found", id: m.id,
+      index: idx, total: f.matches.length,
+      page: mm ? mm.page : 0, offset: mm ? round4(mm.offset) : 0,
+    };
+    if (extra) Object.assign(msg, extra);
+    send(msg);
+  }
+
+  async function startFind(m) {
+    const v = viewer;
+    if (!v) { send({ gl: GL, t: "found", id: m.id, index: 0, total: 0, page: 0, offset: 0, cancelled: true }); return; }
+    const f = v.find;
+    const token = ++f.token;
+    const q = normaliseFind(m.q);
+    if (!q) {
+      f.q = ""; f.matches = []; f.byPage = null; f.index = -1; f.id = m.id;
+      paintFindHits(v);
+      sendFound(m, f);
+      return;
+    }
+    if (q === f.q && f.matches.length && m.dir !== 0) {
+      const n = f.matches.length;
+      const idx = m.dir > 0 ? (f.index + 1 + n) % n : (f.index - 1 + n) % n;
+      const mm = selectFindMatch(v, idx, true);
+      sendFound(m, f);
+      return;
+    }
+    if (q === f.q && f.matches.length && m.dir === 0) {
+      // A repeated query with dir 0 starts again from the page on screen.
+    }
+    f.q = q; f.matches = []; f.byPage = null; f.index = -1; f.id = m.id;
+    paintFindHits(v);
+    const cur = viewPos(v);
+    const matches = [];
+    const base = doc;
+    if (!base) { sendFound(m, f); return; }
+    for (let pn = 1; pn <= v.n; pn++) {
+      if (token !== f.token || viewer !== v) return;
+      let page, txt;
+      try {
+        page = await base.getPage(pn);
+        if (token !== f.token || viewer !== v) return;
+        txt = await pageFindText(page);
+      } catch (_) { continue; }
+      if (token !== f.token || viewer !== v) return;
+      const vp1 = page.getViewport({ scale: 1 });
+      let from = 0;
+      while (true) {
+        const at = txt.norm.indexOf(q, from);
+        if (at < 0) break;
+        const a = txt.map[at], b = txt.map[at + q.length - 1];
+        if (a && b) {
+          let offset = 0;
+          const tr = txt.items[a.item] && txt.items[a.item].transform;
+          if (Array.isArray(tr) && tr.length >= 6) {
+            const pt = vp1.convertToViewportPoint(tr[4], tr[5]);
+            offset = clamp(pt[1] / (vp1.height || 1), 0, 1);
+          }
+          matches.push({
+            page: pn, startItem: a.item, startOff: a.off,
+            endItem: b.item, endOff: b.off, offset,
+          });
+        }
+        from = at + Math.max(1, q.length);
+      }
+      send({ gl: GL, t: "finding", id: m.id, page: pn, pages: v.n });
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    if (token !== f.token || viewer !== v) return;
+    f.matches = matches;
+    f.byPage = new Map();
+    for (let i = 0; i < matches.length; i++) {
+      const pg = matches[i].page;
+      if (!f.byPage.has(pg)) f.byPage.set(pg, []);
+      f.byPage.get(pg).push(i);
+    }
+    if (!matches.length) { f.index = -1; paintFindHits(v); sendFound(m, f); return; }
+    let idx;
+    if (m.dir < 0) {
+      idx = matches.length - 1;
+      for (let i = matches.length - 1; i >= 0; i--) {
+        const mm = matches[i];
+        if (mm.page < cur.page || (mm.page === cur.page && mm.offset <= cur.offset + 0.01)) { idx = i; break; }
+      }
+    } else {
+      idx = 0;
+      for (let i = 0; i < matches.length; i++) {
+        const mm = matches[i];
+        if (mm.page > cur.page || (mm.page === cur.page && mm.offset >= cur.offset - 0.01)) { idx = i; break; }
+      }
+    }
+    selectFindMatch(v, idx, true);
+    sendFound(m, f);
+  }
+
   function bindViewerInput(v) {
     const scroll = v.scroll;
+    v.onSelection = () => {
+      if (viewer !== v || !v.g) return;
+      const sel = window.getSelection ? window.getSelection() : null;
+      if (!sel || sel.isCollapsed) return;
+      for (const id of [...v.pts.keys()]) { try { scroll.releasePointerCapture(id); } catch (_) { /* gone */ } }
+      v.pts.clear();
+      v.g = null;
+    };
+    document.addEventListener("selectionchange", v.onSelection);
     v.onKey = (e) => {
       if (viewer !== v) return;
-      if (e.target && e.target.closest && e.target.closest("input, textarea")) return;
       const k = e.key;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && k.toLowerCase() === "f") {
+        e.preventDefault();
+        send({ gl: GL, t: "findKey" });
+        return;
+      }
+      if (e.target && e.target.closest && e.target.closest("input, textarea")) return;
       if (VIEW_KEYS.has(k)) {
         e.preventDefault();
         viewerKey(v, k);
@@ -678,7 +1007,7 @@
     }, { passive: false });
 
     scroll.addEventListener("dblclick", (e) => {
-      if (e.target.closest && e.target.closest(".link")) return;
+      if (e.target.closest && e.target.closest(".link, .textLayer")) return;
       e.preventDefault();
       viewerToggleZoom(v, e.clientX, e.clientY);
     });
@@ -686,7 +1015,12 @@
     scroll.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       const onLink = !!(e.target.closest && e.target.closest(".link"));
-      try { scroll.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ }
+      const onText = !!(e.target.closest && e.target.closest(".textLayer"));
+      const sel = window.getSelection ? window.getSelection() : null;
+      // Mouse dragging over the text layer selects text (native); touch uses a long press, and once a
+      // selection exists it owns the pointer. The scroll gesture stays out of both.
+      if (onText && (e.pointerType === "mouse" || (sel && !sel.isCollapsed))) return;
+      if (!onText) { try { scroll.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ } }
       v.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (v.pts.size === 1) {
         v.g = {
@@ -848,6 +1182,12 @@
       case "key": {
         if (typeof m.key !== "string" || !VIEW_KEYS.has(m.key) || !viewer) return;
         viewerKey(viewer, m.key);
+        break;
+      }
+      case "find": {
+        if (!isInt(m.id, 0, 0xffffffff) || typeof m.q !== "string" || m.q.length > MAX_QUERY) return;
+        if (m.dir !== -1 && m.dir !== 0 && m.dir !== 1) return;
+        startFind(m);
         break;
       }
       case "password": {

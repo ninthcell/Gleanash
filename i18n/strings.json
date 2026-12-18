@@ -1551,5 +1551,10 @@
 "PDF를 열 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식입니다": {"en":"Cannot open the PDF. The file is damaged or in an unsupported format","ja":"PDFを開けません。ファイルが破損しているか、対応していない形式です","zh":"无法打开 PDF。文件已损坏或格式不受支持"},
 "PDF 비밀번호": {"en":"PDF password","ja":"PDFのパスワード","zh":"PDF 密码"},
 "이 PDF는 비밀번호가 걸려 있습니다. 비밀번호를 넣어 주세요": {"en":"This PDF is password-protected. Enter its password","ja":"このPDFにはパスワードがかかっています。パスワードを入力してください","zh":"此 PDF 设有密码。请输入密码"},
-"PDF의 링크 열기": {"en":"Open the PDF link","ja":"PDFのリンクを開く","zh":"打开 PDF 中的链接"}
+"PDF의 링크 열기": {"en":"Open the PDF link","ja":"PDFのリンクを開く","zh":"打开 PDF 中的链接"},
+"찾기": {"en":"Find","ja":"検索","zh":"查找"},
+"찾을 내용": {"en":"Find text","ja":"検索する文字列","zh":"查找内容"},
+"목차": {"en":"Contents","ja":"目次","zh":"目录"},
+"{0} / {1}개": {"en":"{0} / {1} matches","ja":"{0} / {1}件","zh":"{0} / {1} 项"},
+"찾는 중…": {"en":"Searching…","ja":"検索中…","zh":"正在查找…"}
 }

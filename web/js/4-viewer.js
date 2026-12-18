@@ -141,10 +141,23 @@ function openViewer(index, opts = {}) {
     <div class="v-pdf" id="v-pdf" hidden>
       <label class="v-pdf-page"><input id="v-pdf-page" type="number" min="1" value="1" inputmode="numeric" aria-label="${t("쪽")}"><span aria-hidden="true">/</span><span id="v-pdf-total">0</span></label>
       <span class="sp"></span>
+      <button class="rbtn photo st v-pdf-b" id="v-pdf-find" type="button" aria-label="${t("찾기")}" title="${t("찾기")}">${ico("search")}</button>
+      <button class="rbtn photo st v-pdf-b" id="v-pdf-toc" type="button" aria-label="${t("목차")}" title="${t("목차")}" hidden>${ico("toc")}</button>
       <button class="rbtn photo st v-pdf-b" id="v-pdf-out" type="button" aria-label="${t("축소")}" title="${t("축소")}">${ico("minus")}</button>
       <button class="pill photo v-pdf-pct" id="v-pdf-pct" type="button" aria-label="${t("맞추기")}" title="${t("맞추기")}">100%</button>
       <button class="rbtn photo st v-pdf-b" id="v-pdf-in" type="button" aria-label="${t("확대")}" title="${t("확대")}">${ico("plus")}</button>
     </div>
+    <div class="v-pdf-find" id="v-pdf-findbar" hidden>
+      <input id="v-pdf-fq" type="text" maxlength="200" autocomplete="off" spellcheck="false" inputmode="search" placeholder="${t("찾을 내용")}" aria-label="${t("찾기")}">
+      <span class="v-pdf-fcount" id="v-pdf-fcount" aria-live="polite"></span>
+      <button class="rbtn photo st v-pdf-b" id="v-pdf-fprev" type="button" aria-label="${t("이전")}" title="${t("이전")}">${ico("back")}</button>
+      <button class="rbtn photo st v-pdf-b" id="v-pdf-fnext" type="button" aria-label="${t("다음")}" title="${t("다음")}">${ico("chev")}</button>
+      <button class="rbtn photo st v-pdf-b" id="v-pdf-fclose" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button>
+    </div>
+    <aside class="v-pdf-toc" id="v-pdf-tocpanel" hidden aria-label="${t("목차")}">
+      <div class="v-pdf-toc-h"><b>${t("목차")}</b><button class="rbtn photo st v-pdf-b" id="v-pdf-toc-close" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button></div>
+      <div class="v-pdf-toc-list" id="v-pdf-toc-list"></div>
+    </aside>
     ${DESK() ? `<button class="v-side prev" id="v-prev" aria-label="${t("이전")}">${ico("back")}</button><button class="v-side next" id="v-next" aria-label="${t("다음")}">${ico("chev")}</button><span class="pill photo v-zoom" id="v-zoom" hidden></span>` : ""}`;
   document.body.appendChild(v);
   // The viewer covers the toolbar, so its top moves the window instead: the strip above the buttons, and the
@@ -250,16 +263,33 @@ function openViewer(index, opts = {}) {
     return `<div class="linkcard"><p><b>${esc((it.ext || t("파일")).toUpperCase())}</b></p><p>${esc(it.name)}</p><button class="btn primary" data-save="${esc(it.id)}">${saveLabel(it)}</button></div>`;
   };
   // ---- PDF documents: the bytes go to the isolated render frame (4e-pdf.js), which owns the
-  // continuous scroll, the page canvases and the zoom gestures; this side adds the page/zoom
-  // controls, the password and link prompts, the fetch with progress, and the reading position.
+  // continuous scroll, the page canvases and text layers, find and the zoom gestures; this side
+  // adds the page/zoom/find controls, the outline panel, the password and link prompts, the fetch
+  // with progress, and the reading position.
   const pdfBar = $("#v-pdf", v);
   const pdfPageIn = $("#v-pdf-page", v);
   const pdfTotalEl = $("#v-pdf-total", v);
   const pdfZoomEl = $("#v-pdf-pct", v);
   const pdfOut = $("#v-pdf-out", v);
   const pdfIn = $("#v-pdf-in", v);
+  const pdfFindBtn = $("#v-pdf-find", v), pdfFindBar = $("#v-pdf-findbar", v), pdfFindIn = $("#v-pdf-fq", v);
+  const pdfFindCount = $("#v-pdf-fcount", v), pdfFindPrev = $("#v-pdf-fprev", v), pdfFindNext = $("#v-pdf-fnext", v), pdfFindClose = $("#v-pdf-fclose", v);
+  const pdfTocBtn = $("#v-pdf-toc", v), pdfTocPanel = $("#v-pdf-tocpanel", v), pdfTocList = $("#v-pdf-toc-list", v), pdfTocClose = $("#v-pdf-toc-close", v);
   let pdf = null, pdfToken = 0, pdfState = null, pdfPwPrompt = false;
   let pdfItem = null, pdfCh = "", pdfRestoring = false, pdfSaveTimer = 0;
+  let pdfOutline = [], pdfTocOpen = false, pdfFindOpen = false, pdfFindQ = "", pdfFindSeq = 0, pdfFindTimer = 0;
+  let pdfFindBusy = false, pdfFindState = { index: 0, total: 0, page: 0 };
+  const resetPdfTools = () => {
+    pdfFindSeq++; clearTimeout(pdfFindTimer); pdfFindTimer = 0;
+    pdfFindOpen = false; pdfFindQ = ""; pdfFindBusy = false; pdfFindState = { index: 0, total: 0, page: 0 };
+    if (pdfFindBar) pdfFindBar.hidden = true;
+    if (pdfFindIn) pdfFindIn.value = "";
+    if (pdfFindCount) pdfFindCount.textContent = "";
+    pdfOutline = []; pdfTocOpen = false;
+    if (pdfTocBtn) pdfTocBtn.hidden = true;
+    if (pdfTocPanel) pdfTocPanel.hidden = true;
+    if (pdfTocList) pdfTocList.replaceChildren();
+  };
   /** Base64 SHA-256 of the PDF bytes (the content hash the web items carry; the desktop's item has none). */
   const pdfHash = async (bytes) => {
     try { return HCrypto.b64e(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))); } catch (_) { return ""; }
@@ -298,6 +328,7 @@ function openViewer(index, opts = {}) {
     pdfRestoring = false;
     pdfPwPrompt = false;
     if (pdfBar) pdfBar.hidden = true;
+    resetPdfTools();
   };
   const updatePdfUi = (st) => {
     pdfState = st;
@@ -334,6 +365,120 @@ function openViewer(index, opts = {}) {
       document.body.appendChild(a); a.click(); a.remove();
     }
   };
+  // ---- PDF find and outline (the frame searches and returns page-numbered matches; everything from
+  // the PDF is shown as text, never as HTML).
+  const pdfFindButtons = () => {
+    const off = pdfFindBusy || !pdfFindState.total;
+    if (pdfFindPrev) pdfFindPrev.disabled = off;
+    if (pdfFindNext) pdfFindNext.disabled = off;
+  };
+  const setPdfFindCount = (s) => { if (pdfFindCount) pdfFindCount.textContent = s; };
+  const closePdfFind = () => {
+    if (!pdfFindOpen && pdfFindBar && pdfFindBar.hidden) return;
+    pdfFindSeq++; clearTimeout(pdfFindTimer); pdfFindTimer = 0;
+    pdfFindOpen = false; pdfFindBusy = false; pdfFindQ = ""; pdfFindState = { index: 0, total: 0, page: 0 };
+    if (pdfFindBar) pdfFindBar.hidden = true;
+    setPdfFindCount("");
+    pdfFindButtons();
+    if (pdf) pdf.find("", 0).catch(() => {});
+  };
+  const openPdfFind = () => {
+    if (!pdf) return;
+    pdfFindOpen = true;
+    if (pdfFindBar) pdfFindBar.hidden = false;
+    if (pdfTocPanel) pdfTocPanel.hidden = true;
+    pdfTocOpen = false;
+    if (pdfFindIn) { pdfFindIn.focus(); pdfFindIn.select(); }
+  };
+  const runPdfFind = (dir) => {
+    const h = pdf;
+    if (!h || !pdfFindOpen) return;
+    const q = pdfFindIn ? pdfFindIn.value : "";
+    const run = ++pdfFindSeq;
+    clearTimeout(pdfFindTimer); pdfFindTimer = 0;
+    if (!q.trim()) {
+      pdfFindBusy = false; pdfFindQ = ""; pdfFindState = { index: 0, total: 0, page: 0 };
+      setPdfFindCount(""); pdfFindButtons();
+      h.find("", 0).catch(() => {});
+      return;
+    }
+    pdfFindBusy = true; pdfFindQ = q;
+    setPdfFindCount(t("찾는 중…")); pdfFindButtons();
+    h.find(q, dir, ({ page, pages }) => {
+      if (run !== pdfFindSeq || h !== pdf) return;
+      setPdfFindCount(t("찾는 중…") + " " + page + " / " + pages);
+    }).then((res) => {
+      if (run !== pdfFindSeq || h !== pdf) return;
+      pdfFindBusy = false;
+      pdfFindState = { index: res.index, total: res.total, page: res.page };
+      setPdfFindCount(t("{0} / {1}개", res.index, res.total));
+      pdfFindButtons();
+    }, (err) => {
+      if (run !== pdfFindSeq || h !== pdf) return;
+      pdfFindBusy = false;
+      if (!(err && err.code === "cancelled")) {
+        pdfFindState = { index: 0, total: 0, page: 0 };
+        setPdfFindCount(t("{0} / {1}개", 0, 0));
+      }
+      pdfFindButtons();
+    });
+  };
+  const onPdfFindInput = () => {
+    if (!pdf || !pdfFindOpen) return;
+    clearTimeout(pdfFindTimer); pdfFindTimer = 0;
+    const run = ++pdfFindSeq;
+    pdf.find("", 0).catch(() => {}); // (cancel a search still running for the previous query)
+    pdfFindBusy = true; pdfFindQ = ""; pdfFindState = { index: 0, total: 0, page: 0 };
+    setPdfFindCount((pdfFindIn && pdfFindIn.value.trim()) ? t("찾는 중…") : "");
+    pdfFindButtons();
+    pdfFindTimer = setTimeout(() => {
+      pdfFindTimer = 0;
+      if (run === pdfFindSeq) runPdfFind(0);
+    }, 220);
+  };
+  const closePdfToc = () => {
+    pdfTocOpen = false;
+    if (pdfTocPanel) pdfTocPanel.hidden = true;
+  };
+  const paintPdfToc = () => {
+    if (!pdfTocList) return;
+    pdfTocList.replaceChildren();
+    const build = (items, depth) => {
+      const ul = document.createElement("ul");
+      ul.className = "v-pdf-toc-l";
+      for (const it of items) {
+        const li = document.createElement("li");
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "v-pdf-toc-item";
+        b.style.paddingLeft = (12 + depth * 16) + "px";
+        b.textContent = it.title;
+        if (!it.page && !it.url) b.disabled = true;
+        b.onclick = () => {
+          if (it.page) {
+            if (pdf) pdf.goto({ page: it.page, offset: 0 }).catch(() => {});
+            closePdfToc();
+          } else if (it.url) {
+            confirmPdfLink(it.url, () => !!pdf && v.isConnected && isPdf(seq.list[idx]));
+            closePdfToc();
+          }
+        };
+        li.appendChild(b);
+        if (Array.isArray(it.children) && it.children.length) li.appendChild(build(it.children, depth + 1));
+        ul.appendChild(li);
+      }
+      return ul;
+    };
+    pdfTocList.appendChild(build(pdfOutline, 0));
+  };
+  const togglePdfToc = () => {
+    if (!pdf || !pdfOutline.length) return;
+    if (pdfTocOpen) { closePdfToc(); return; }
+    closePdfFind();
+    pdfTocOpen = true;
+    if (pdfTocPanel) pdfTocPanel.hidden = false;
+    paintPdfToc();
+  };
   const openPdfSlide = (slide, it, at) => {
     const box = slide.querySelector(".pdf-view");
     if (!box) return;
@@ -341,6 +486,7 @@ function openViewer(index, opts = {}) {
     const alive = () => run === pdfToken && at === idx && v.isConnected && box.isConnected;
     let resume = null;
     if (pdfPosLocked(it)) pdfPosRemove(it.id); // (also dropped when the bytes are here, if the folder was locked in between)
+    resetPdfTools();
     pdfItem = it;
     pdfCh = it.ch || "";
     pdfRestoring = false;
@@ -360,6 +506,7 @@ function openViewer(index, opts = {}) {
       pdfRestoring = false;
       clearTimeout(pdfSaveTimer); pdfSaveTimer = 0;
       if (pdfBar) pdfBar.hidden = true;
+      resetPdfTools();
       pdfShowError(slide, it, code);
     };
     const askPassword = (h) => {
@@ -397,13 +544,25 @@ function openViewer(index, opts = {}) {
           if (!pdfRestoring) schedulePdfSave();
         },
         onNav: (dir) => { if (alive() && h === pdf) go(dir); },
-        onClose: () => { if (alive() && h === pdf) closeTop(); },
+        onClose: () => {
+          if (!alive() || h !== pdf) return;
+          if (pdfFindOpen) closePdfFind();
+          else if (pdfTocOpen) closePdfToc();
+          else closeTop();
+        },
+        onFindKey: () => { if (alive() && h === pdf) openPdfFind(); },
         onLink: (u) => { if (alive() && h === pdf) confirmPdfLink(u, alive); },
         onPassword: () => { if (alive() && h === pdf) askPassword(h); },
         onError: (code) => { if (alive() && h === pdf) fail(code); },
       });
       pdf = h;
       pdfItem = cur;
+      h.outline().then((items) => {
+        if (!alive() || h !== pdf) return;
+        pdfOutline = Array.isArray(items) ? items : [];
+        if (pdfTocBtn) pdfTocBtn.hidden = !pdfOutline.length;
+        if (pdfTocOpen) paintPdfToc();
+      }, () => {});
       if (resume) {
         h.ready.then(({ pages }) => {
           if (!alive() || h !== pdf) return;
@@ -490,6 +649,25 @@ function openViewer(index, opts = {}) {
   if (pdfOut) pdfOut.onclick = () => { if (pdf && pdfState) pdf.setZoom(Math.max(1, pdfState.zoom / 1.25)).catch(() => {}); };
   if (pdfIn) pdfIn.onclick = () => { if (pdf && pdfState) pdf.setZoom(Math.min(8, pdfState.zoom * 1.25)).catch(() => {}); };
   if (pdfZoomEl) pdfZoomEl.onclick = () => { if (pdf) pdf.setZoom(1).catch(() => {}); };
+  if (pdfFindBtn) pdfFindBtn.onclick = () => { if (pdfFindOpen) { if (pdfFindIn) { pdfFindIn.focus(); pdfFindIn.select(); } } else openPdfFind(); };
+  if (pdfFindPrev) pdfFindPrev.onclick = () => runPdfFind(-1);
+  if (pdfFindNext) pdfFindNext.onclick = () => runPdfFind(1);
+  if (pdfFindClose) pdfFindClose.onclick = () => closePdfFind();
+  if (pdfFindIn) {
+    pdfFindIn.addEventListener("input", onPdfFindInput);
+    pdfFindIn.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault(); e.stopPropagation();
+        if (pdfFindTimer) { clearTimeout(pdfFindTimer); pdfFindTimer = 0; }
+        runPdfFind(e.shiftKey ? -1 : 1);
+      } else if (e.key === "Escape") {
+        e.preventDefault(); e.stopPropagation();
+        closePdfFind();
+      }
+    });
+  }
+  if (pdfTocBtn) pdfTocBtn.onclick = () => togglePdfToc();
+  if (pdfTocClose) pdfTocClose.onclick = () => closePdfToc();
   const pdfApi = {
     /** Current {page, offset (0..1 within the page), zoom}, or null when no PDF is open. */
     get: () => (pdf ? pdf.position() : Promise.resolve(null)),
@@ -845,6 +1023,12 @@ function openViewer(index, opts = {}) {
     setTimeout(() => { idx = n; render(); }, 220);
   };
   const onKey = (e) => {
+    const pdfHere0 = !!(pdf && isPdf(seq.list[idx]));
+    if (pdfHere0 && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+      e.preventDefault(); e.stopPropagation();
+      openPdfFind();
+      return;
+    }
     if (e.target.closest && e.target.closest("input, textarea") || (v.classList.contains("with-info") && e.key !== "Escape")) return;
     if (DESK() && layers[layers.length - 1].close !== close) return; // a sheet over the viewer has the keys
     if (e.target.closest && e.target.closest(".vb-scrub") && /^(Arrow|Home$|End$)/.test(e.key)) return; // the focused scrub bar keeps its arrows
@@ -860,7 +1044,11 @@ function openViewer(index, opts = {}) {
     }
     if (pdfHere && e.key === " " && !e.repeat) { e.preventDefault(); e.stopPropagation(); pdf.key(e.shiftKey ? "PageUp" : "PageDown"); return; }
     if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1);
-    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTop(); }
+    else if (e.key === "Escape") {
+      e.preventDefault(); e.stopPropagation();
+      if (pdfHere && (pdfFindOpen || pdfTocOpen)) { if (pdfFindOpen) closePdfFind(); else closePdfToc(); return; }
+      closeTop();
+    }
     // Space: a video plays / pauses, a picture closes (as before)
     else if (DESK() && e.key === " ") { e.preventDefault(); e.stopPropagation(); if (!isMedia(seq.list[idx])) closeTop(); else if (player && !e.repeat) player.toggle(); }
     else if (DESK() && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "0")) { e.preventDefault(); zoomAt(e.key === "0" ? 1 : z.s * (e.key === "-" ? 0.8 : 1.25), innerWidth / 2, innerHeight / 2); }

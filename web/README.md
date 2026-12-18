@@ -167,15 +167,22 @@ library keys.
     buffers), `open{bytes, password?, viewer?}`, `password{password}`, `render{id, page, width}`,
     `thumb{id, width}`, `goto{id, page, offset?, zoom?}`, `zoom{id, scale}`,
     `state{id}`, `key{key}` (the continuous viewer: `PageUp`, `PageDown`, `Home`, `End`,
-    `ArrowLeft`, `ArrowRight`, `Escape`), and asset replies `asset{path, bytes}` /
-    `assetError{path}`.
+    `ArrowLeft`, `ArrowRight`, `Escape`), `find{id, q, dir}` (search the document; `dir` 0
+    starts from the page shown, 1 next match, -1 previous; an empty `q` cancels a search),
+    and asset replies `asset{path, bytes}` / `assetError{path}`.
   - frame → parent: `loaded{version}`, `ready{pages}`, `rendered{id, page, width,
     height, pixelWidth, pixelHeight}`, `thumb{id, page, width, height, mime, bytes}`
     (first page, PNG), `password{wrong}`, `error{id?, code}`, `link{url}`,
     `view{page, offset, zoom, pages}`, `viewed{id, page, offset, zoom, pages}` (the
     answer to `goto`/`zoom`/`state`), `nav{dir}` (a horizontal swipe or Left/Right asks
-    the parent to move to the previous/next item, `dir` -1/1), `close` (Escape), and
-    asset requests `asset{path}`. The parent accepts only messages whose `source` is the
+    the parent to move to the previous/next item, `dir` -1/1), `close` (Escape),
+    `findKey` (Ctrl+F inside the frame), `outline{items}` (the document outline before
+    `ready`: nodes `{title, page?, url?, children?}`, page numbers resolved in the frame,
+    external addresses only `http(s)`, at most 2,000 nodes and depth 16), `finding{id, page,
+    pages}` (search progress per page), `found{id, index, total, page, offset}` (`index`
+    1-based, 0 for none; `page` 0 when none), `copy{text}` (plain text of a selection when
+    the opaque frame's clipboard write is refused, up to 1,000,000 characters), `copied{ok}`
+    (the frame wrote it), and asset requests `asset{path}`. The parent accepts only messages whose `source` is the
     frame's window and whose `origin` is `"null"`; the frame accepts only messages from
     `parent`, the first must be `init` (it records that origin), and every later one
     must come from the same origin. Asset paths are restricted to
@@ -186,30 +193,47 @@ library keys.
     URL again and hands it to the host (`onLink`).
 - **Viewer mode.** `open{viewer: true}` turns the frame into a continuous vertical
   column of page-sized slots (fitted to its width). Only the visible pages plus two
-  before and after get a canvas; canvases more than four pages away are freed and the
-  slot stays as a page-sized placeholder. A canvas is drawn at `baseWidth × zoom ×
-  devicePixelRatio`, so zooming in re-renders the visible pages larger. The frame owns
-  the vertical scroll and the PDF's zoom gestures (pinch, ctrl+wheel, double click/tap;
+  before and after get a canvas and a pdf.js text layer (`TextLayer`; Korean CMaps are
+  asked through the parent as for rendering); canvases and text layers more than four
+  pages away are freed and the slot stays as a page-sized placeholder. A canvas is drawn
+  at `baseWidth × zoom × devicePixelRatio`, so zooming in re-renders the visible pages
+  larger with a matching text layer. Mouse drags over the text layer select text; a
+  touch long-press starts selection (the scroll gesture stays out of a selection); a
+  copy event with selected text hands it to the parent (`copy{text}`, as the opaque
+  frame's `navigator.clipboard.writeText` is refused with `NotAllowedError`), and the
+  parent writes the clipboard with a toast. Find (`getTextContent` page by page, case
+  ignored, whitespace collapsed, cancellable by a new query or an empty one) scrolls to
+  the match, highlights every match on the rendered pages (the current one stronger)
+  and reports progress and `found`. The outline becomes page-numbered nodes for the
+  parent (external links only `http(s)`, confirmed like a link). The frame owns the
+  vertical scroll and the PDF's zoom gestures (pinch, ctrl+wheel, double click/tap;
   its own scroll keys), reports `view{page, offset, zoom, pages}` as it moves, and
   sends `nav`/`close` when a horizontal swipe or Left/Right/Escape happens inside it
   (while zoomed in, horizontal drags pan the page instead of changing items). Its
   `goto` scrolls to `page + offset × pageHeight` (offset 0..1); `state` answers the
   current position.
 - **API.** `pdfOpen(bytes, {parent, title, viewer, onLink, onPassword, onError, onView,
-  onNav, onClose})` returns a handle `{el, ready, render(page, width), thumb(width),
+  onNav, onClose, onFindKey, onCopy})` returns a handle `{el, ready, render(page, width), thumb(width),
   thumbSize(width), position(), goto({page, offset?, zoom?}), setZoom(scale), key(key),
-  unlock(password), close()}`; `ready` is `{pages}`, `thumb` a PNG `Blob`, `thumbSize`
-  `{blob, width, height}`, `position()` is `{page, offset, zoom}`; `pdfThumb(bytes,
-  width)` opens a temporary offscreen frame and resolves the first-page `Blob`. The
-  caller appends the frame's container or passes `parent`.
+  outline(), find(q, dir, onProgress), unlock(password), close()}`; `ready` is `{pages}`,
+  `thumb` a PNG `Blob`, `thumbSize` `{blob, width, height}`, `position()` is `{page,
+  offset, zoom}`, `outline()` resolves the cleaned outline, `find` resolves `{index,
+  total, page, offset}` (`index` 1-based, 0 for none; a new call cancels the old search);
+  `pdfThumb(bytes, width)` opens a temporary offscreen frame and resolves the first-page
+  `Blob`. The caller appends the frame's container or passes `parent`.
 - **The viewer's PDF slide** (`web/js/4-viewer.js`): the original bytes are read
   (`DS.heldPicture`, then `DS.original`, with the viewer's fetch-from-a-peer progress
   pill when the cache does not hold it) and handed to `pdfOpen(bytes, {viewer: true})`.
-  The floating bar shows a go-to-page field and `n / m` pages, zoom − / 100 % / +.
-  Keyboard PageUp/PageDown/Home/End scroll the document (Space does PageDown on the
-  desktop); Left/Right and horizontal swipes still move to the previous/next item.
-  `link{url}` asks first and then opens the address the way link items do (the desktop
-  shell's `open_url`, a new tab in the browser). A password-protected PDF asks for
+  The floating bar shows a go-to-page field and `n / m` pages, a find button, a
+  contents button (only when the PDF has an outline), and zoom − / 100 % / +. Find opens
+  a bar with an input, `k / N개`, previous/next and close; Ctrl+F (also inside the
+  frame) opens it while a PDF is shown, Enter / Shift+Enter step, Escape closes it.
+  The outline panel lists the nodes as text (hierarchy by indent); a node with a page
+  goes there, an http(s) node asks first like a link, anything else is dropped or
+  disabled. Keyboard PageUp/PageDown/Home/End scroll the document (Space does PageDown
+  on the desktop); Left/Right and horizontal swipes still move to the previous/next
+  item. `link{url}` asks first and then opens the address the way link items do (the
+  desktop shell's `open_url`, a new tab in the browser). A password-protected PDF asks for
   its password; a wrong one asks again; a damaged file shows the message with the
   existing save button. A PDF item opened from a mood board (item menu, Enter, double
   click/tap) uses the same slide. While a PDF is shown, `S.viewerPdf` exposes
@@ -332,6 +356,7 @@ pass another Chromium-based browser's exe) and remove their temporary profiles.
 | `node web/tests/pdf_preview.mjs [browser.exe] [--port 20945] [--shots=dir]` | PDF first-page previews (the `5h-video.js` queue with the isolated frame, a local relay for the second peer; every PDF is built in memory at run time): a PDF added without a preview (as the desktop adds one) keeps the plain PDF card and "PDF" badge until the visible card's queue draws the first page as a 640-px PNG in the page's shape (640 × 828 for a letter page), with a palette, sealed under the item's file key, the card showing it in that shape; the library drawer cell and a mood board element carry the "PDF" badge, the board element shows the preview and opens no original; a second browser joins through the relay and its card shows the preview fetched from the first; a broken PDF and a password-protected PDF are tried once and remembered with their reason (`pdf: invalid`, `pdf: password`), no retry, the frame closed; results in `--shots` (`grid-pdf.png`, `board-pdf.png`) |
 | `node web/tests/pdf_viewer.mjs [browser.exe] [--port N] [--dist dir] [--shots dir]` | the PDF slide in the viewer (`4-viewer.js` + `4e-pdf.js` + `pdf-frame.js`), Gleanash Go in headless Edge with a real library; PDFs are built in memory at run time: a 300-page PDF opens with `n / 300`, the go-to-page input moves to 150, zoom re-renders at higher resolution, PageUp/PageDown/Home/End scroll the document without moving to another item, `S.viewerPdf.get/goto` return and restore `{page, offset, zoom}`, scrolling to the end keeps live canvases bounded and prints the canvas counts and heap sizes as numbers, with far pages left as page-sized placeholders, Left/Right and a horizontal swipe still move between items, a PDF whose original is not here shows the fetch pill with a progress bar and opens once it arrives, a broken PDF shows the message and save button, a password-protected one asks (wrong then right), a link asks before opening, and double-clicking a PDF on a mood board opens the viewer; `--shots` saves `viewer-pdf.png` |
 | `node web/tests/pdf_resume.mjs [browser.exe] [--port N] [--dist dir]` | the PDF reading position in the viewer (`js/4-viewer.js`), Gleanash Go in headless Edge; PDFs are built in memory at run time: page 40 with an offset and zoom is stored 1 s later with the content hash, closing and reopening resumes it, a reload and a pagehide reload still resume, a different `ch` starts on page 1, page 1 at offset 0 removes the entry, an item in a locked folder leaves no entry and locking its folder removes an existing entry, emptying the trash removes the entry, and above 200 entries the oldest by `at` is dropped |
+| `node web/tests/pdf_text.mjs [browser.exe] [--port N] [--dist dir] [--shots dir]` | PDF text selection/copy, find and outline in the viewer, Gleanash Go in headless Edge; PDFs are built in memory at run time (a Korean/English two-page PDF printed by Edge with `generateDocumentOutline`, a hand-built PDF with HTML-looking page text and outline titles plus an https and a javascript outline link, a PDF with no outline, and a 300-page PDF): rendered pages get a pdf.js text layer with Korean text; a selection and a mouse drag over it select text (the drag does not pan/swipe), the copied Korean text equals the original on the clipboard (the frame's clipboard write is refused and the parent writes `copy{text}`); find is case-insensitive and normalises whitespace, shows `k / N개`, next/previous move to the match's page and highlight it, Escape/close clears the highlights, Ctrl+F works in the page and inside the frame; the outline panel lists headings as text, a click goes to the page, a PDF without an outline hides the contents button, an https outline link asks first and javascript: ones are dropped/disabled; malicious `<img onerror>` strings in outline and find never make elements or run in the parent; scrolling to the end keeps live text layers and canvases bounded (numbers printed, far pages drop both); no CSP violation; `--shots` saves `pdf-find.png` and `pdf-toc.png` |
 | `node web/tests/device_list.mjs` | the device list's logical-device projection (`1f-devices.js`): a member's rotated records are one row, the local platform wins for this device, offline members stay, a user's 연결 끊기 hides only the removed member (a not-yet-admitted restored PC and memberless records stay), a re-admitted member returns, and a peer whose record has not arrived is one row |
 | `node web/tests/board_layout.mjs` | the pure functions of `js/8b-board-layout.js`: each align and arrange (random with a seed), overlapping and turned elements, 500 of them, groups (nested, gone, looped), the keys |
 | `node web/tests/device_name.mjs` | the name a web device gives itself (`deviceName`, from `ENV`): an iPhone stays `iPhone` though its user agent says "like Mac OS X"; an iPad, including one on the desktop site ("MacIntel" with touch points), is `iPad`; an installed app says `Gleanash · …`; Mac, Android and Windows get their browser and OS |

@@ -3,13 +3,15 @@
 // script bug cannot reach the library's keys, IndexedDB, this page's DOM or storage; it sees the one PDF
 // passed to `open` and replies only through validated postMessage objects (contract: web/README.md "PDF").
 //
-//   const h = pdfOpen(bytes, { onLink, onPassword, onError, parent, title, viewer }); // handle, iframe appended
+//   const h = pdfOpen(bytes, { onLink, onPassword, onError, onView, onNav, onClose, onFindKey, onCopy, parent, title, viewer });
 //   const ready = await h.ready;        // { pages }
 //   const thumb = await h.thumb(320);   // Blob (image/png, first page)
 //   const info = await h.render(1, 600); // { page, width, height, pixelWidth, pixelHeight }
-//   // viewer mode (opts.viewer): continuous scroll in the frame; onView(state), onNav(dir), onClose
+//   // viewer mode (opts.viewer): continuous scroll in the frame; onView(state), onNav(dir), onClose, onFindKey
 //   const pos = await h.position();     // { page, offset, zoom } (offset is 0..1 within the page)
 //   await h.goto({ page: 5, offset: 0.5, zoom: 2 }); await h.setZoom(1); h.key("PageDown");
+//   const outline = await h.outline();  // [{ title, page?, url?, children? }]
+//   const hit = await h.find("사과", 1, ({ page, pages }) => {}); // { index, total, page, offset }
 //   h.unlock("password"); h.close();
 //   const blob = await pdfThumb(bytes, 320); // one-shot first-page preview
 (() => {
@@ -18,6 +20,10 @@
   const MAX_ASSET = 4 * 1024 * 1024;
   const MAX_WIDTH = 8192;
   const MAX_PAGE = 100000;
+  const MAX_COPY = 1000000;
+  const MAX_QUERY = 200;
+  const MAX_OUTLINE_NODES = 2000;
+  const MAX_OUTLINE_DEPTH = 16;
   const ASSET_PATH = /^(?:cmaps|standard_fonts|wasm)\/[A-Za-z0-9_.-]+$/;
   const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
@@ -33,6 +39,47 @@
       return u.protocol === "http:" || u.protocol === "https:" ? u.href : null;
     } catch (_) { return null; }
   };
+  const say = (msg, kind) => { try { if (typeof toast === "function") toast(t(msg), kind); } catch (_) { /* no ui */ } };
+  const clipboardWrite = async (text) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_) { /* fall through */ }
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:-10000px;top:0;opacity:0;pointer-events:none";
+      document.body.appendChild(ta);
+      const prev = document.activeElement;
+      ta.focus(); ta.select();
+      const ok = document.execCommand("copy");
+      ta.remove();
+      try { if (prev && prev.focus) prev.focus(); } catch (_) { /* gone */ }
+      return !!ok;
+    } catch (_) { return false; }
+  };
+  /** An outline from the frame, reduced to safe strings, page numbers and http(s) addresses only. */
+  function cleanOutline(items, depth = 0, count = { n: 0 }) {
+    if (!Array.isArray(items) || depth > MAX_OUTLINE_DEPTH) return [];
+    const out = [];
+    for (const it of items) {
+      if (count.n >= MAX_OUTLINE_NODES) break;
+      if (!isObj(it) || typeof it.title !== "string" || !it.title || it.title.length > 2000) continue;
+      const node = { title: it.title };
+      if (isInt(it.page, 1, MAX_PAGE)) node.page = it.page;
+      const u = httpUrl(it.url);
+      if (u) node.url = u;
+      const children = it.children === undefined ? [] : cleanOutline(it.children, depth + 1, count);
+      if (children.length) node.children = children;
+      if (!node.page && !node.url && !children.length) continue;
+      count.n++;
+      out.push(node);
+    }
+    return out;
+  }
 
   // The desktop shell (Tauri) loads /pdf-frame.html by URL: WebView2's custom protocol does not serve its
   // script to an about:srcdoc frame. In the browser the frame gets the page text through srcdoc: a
@@ -91,6 +138,8 @@
     let loadedResolve;
     const loaded = new Promise((res) => { loadedResolve = res; });
     const pending = new Map(); // request id -> { kind, resolve, reject, timer }
+    const outlineWaiters = []; // resolvers waiting for the frame's outline message
+    let outlineKnown = false, outlineValue = [], activeFind = null;
     const bytesP = toPdfBytes(input).then((buf) => ({ buf }), (err) => ({ err }));
     const modulesP = pdfModules();
 
@@ -147,6 +196,9 @@
         case "close":
           if (typeof opts.onClose === "function") { try { opts.onClose(); } catch (_) { /* caller */ } }
           break;
+        case "findKey":
+          if (typeof opts.onFindKey === "function") { try { opts.onFindKey(); } catch (_) { /* caller */ } }
+          break;
         case "rendered": {
           if (!isInt(m.id, 0, 0xffffffff)) return;
           const p = pending.get(m.id);
@@ -191,6 +243,48 @@
           if (u && typeof opts.onLink === "function") { try { opts.onLink(u); } catch (_) { /* caller */ } }
           break;
         }
+        case "outline": {
+          if (outlineKnown) break;
+          outlineKnown = true;
+          outlineValue = cleanOutline(m.items);
+          for (const w of outlineWaiters.splice(0)) { clearTimeout(w.timer); w.resolve(outlineValue); }
+          break;
+        }
+        case "finding": {
+          if (!isInt(m.id, 0, 0xffffffff) || !isInt(m.page, 1, MAX_PAGE) || !isInt(m.pages, 1, MAX_PAGE)) return;
+          if (activeFind && activeFind.id === m.id && typeof activeFind.onProgress === "function") {
+            try { activeFind.onProgress({ page: m.page, pages: m.pages }); } catch (_) { /* caller */ }
+          }
+          break;
+        }
+        case "found": {
+          if (!isInt(m.id, 0, 0xffffffff)) return;
+          const p = pending.get(m.id);
+          if (!p || p.kind !== "find") return;
+          if (!isInt(m.index, 0, 1000000) || !isInt(m.total, 0, 1000000) || m.index > m.total) return;
+          if (!isInt(m.page, 0, MAX_PAGE) || !isOffset(m.offset)) return;
+          if (m.total > 0 && (m.page < 1 || m.index < 1)) return;
+          pending.delete(m.id); clearTimeout(p.timer);
+          if (activeFind && activeFind.id === m.id) activeFind = null;
+          p.resolve({ index: m.index, total: m.total, page: m.page, offset: m.offset });
+          break;
+        }
+        case "copy": {
+          if (typeof m.text !== "string" || !m.text.length || m.text.length > MAX_COPY) return;
+          const text = m.text;
+          clipboardWrite(text).then((ok) => {
+            if (!ok) say("복사하지 못했습니다", "err");
+            else if (typeof opts.onCopy === "function") { try { opts.onCopy(); } catch (_) { /* caller */ } }
+            else say("복사했습니다");
+          });
+          break;
+        }
+        case "copied": {
+          if (m.ok !== true) return;
+          if (typeof opts.onCopy === "function") { try { opts.onCopy(); } catch (_) { /* caller */ } }
+          else say("복사했습니다");
+          break;
+        }
         case "asset": {
           if (!isAssetPath(m.path)) return;
           const path = m.path;
@@ -227,17 +321,18 @@
       (opts.parent || document.body).appendChild(iframe);
     }).catch((err) => settleReady(false, err));
 
-    const request = (kind, msg) => new Promise((resolve, reject) => {
+    const request = (kind, msg, timeoutMs = 30000) => new Promise((resolve, reject) => {
       const id = nextId++;
       const timer = setTimeout(() => {
         if (!pending.has(id)) return;
         pending.delete(id);
+        if (kind === "find" && activeFind && activeFind.id === id) activeFind = null;
         reject(Object.assign(new Error("pdf frame timeout: " + kind), { code: "timeout" }));
-      }, 30000);
+      }, timeoutMs);
       pending.set(id, { kind, resolve, reject, timer });
       ready.then(() => {
         if (closed) return;
-        post(Object.assign({ gl: GL, id }, msg));
+        if (pending.get(id)) post(Object.assign({ gl: GL, id }, msg));
       }, (err) => {
         if (pending.has(id)) { pending.delete(id); clearTimeout(timer); reject(err); }
       });
@@ -274,6 +369,57 @@
         const keys = ["PageUp", "PageDown", "Home", "End", "ArrowLeft", "ArrowRight", "Escape"];
         if (typeof key === "string" && keys.includes(key)) post({ gl: GL, t: "key", key });
       },
+      /** The document's outline (`[{title, page?, url?, children?}]`); [] when it has none. */
+      outline() {
+        if (outlineKnown) return Promise.resolve(outlineValue);
+        if (closed) return Promise.reject(new Error("pdf frame closed"));
+        return new Promise((resolve, reject) => {
+          const w = { resolve, reject, timer: setTimeout(() => {
+            const i = outlineWaiters.indexOf(w);
+            if (i >= 0) outlineWaiters.splice(i, 1);
+            resolve([]);
+          }, 15000) };
+          outlineWaiters.push(w);
+        });
+      },
+      /**
+       * Find `q` in the document. `dir`: 0 starts a search from the page shown, 1 next match, -1 previous.
+       * An empty `q` cancels a search. Resolves `{index (1-based, 0 for none), total, page, offset}`.
+       */
+      find(q, dir = 0, onProgress) {
+        if (typeof q !== "string" || q.length > MAX_QUERY) return Promise.reject(new RangeError("pdf find: query"));
+        if (dir !== -1 && dir !== 0 && dir !== 1) return Promise.reject(new RangeError("pdf find: dir"));
+        if (activeFind) {
+          const old = activeFind;
+          activeFind = null;
+          const rec = pending.get(old.id);
+          if (rec) {
+            pending.delete(old.id); clearTimeout(rec.timer);
+            rec.reject(Object.assign(new Error("pdf find cancelled"), { code: "cancelled" }));
+          }
+        }
+        if (closed) return Promise.reject(new Error("pdf frame closed"));
+        const id = nextId++;
+        const rec = { kind: "find", id, onProgress: typeof onProgress === "function" ? onProgress : null };
+        const promise = new Promise((resolve, reject) => {
+          rec.resolve = resolve; rec.reject = reject;
+          rec.timer = setTimeout(() => {
+            if (!pending.has(id)) return;
+            pending.delete(id);
+            if (activeFind && activeFind.id === id) activeFind = null;
+            reject(Object.assign(new Error("pdf frame timeout: find"), { code: "timeout" }));
+          }, 120000);
+        });
+        pending.set(id, rec);
+        activeFind = rec;
+        ready.then(() => {
+          if (closed) return;
+          if (pending.get(id)) post({ gl: GL, id, t: "find", q, dir });
+        }, (err) => {
+          if (pending.has(id)) { pending.delete(id); clearTimeout(rec.timer); if (activeFind === rec) activeFind = null; rec.reject(err); }
+        });
+        return promise;
+      },
       unlock(password) {
         if (typeof password === "string" && password.length <= 1024) post({ gl: GL, t: "password", password });
       },
@@ -281,6 +427,8 @@
         if (closed) return;
         closed = true;
         window.removeEventListener("message", onMessage);
+        for (const w of outlineWaiters.splice(0)) { clearTimeout(w.timer); w.reject(new Error("pdf frame closed")); }
+        activeFind = null;
         for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error("pdf frame closed")); }
         pending.clear();
         iframe.remove();

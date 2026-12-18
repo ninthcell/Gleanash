@@ -859,10 +859,36 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .viewer .v-pdf .v-pdf-page input { width: 3.4em; height: 32px; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .22); border-radius: 9px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; text-align: center; padding: 0 2px; -moz-appearance: textfield; }
 .viewer .v-pdf .v-pdf-page input::-webkit-outer-spin-button, .viewer .v-pdf .v-pdf-page input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .viewer .v-pdf .v-pdf-b { width: 36px; height: 36px; }
-.viewer .v-pdf .v-pdf-b:disabled { opacity: .4; }
+.viewer .v-pdf .v-pdf-b:disabled, .viewer .v-pdf-find .v-pdf-b:disabled, .viewer .v-pdf-toc .v-pdf-b:disabled { opacity: .4; }
 .viewer .v-pdf .v-pdf-pct { height: 36px; min-width: 54px; justify-content: center; font-variant-numeric: tabular-nums; cursor: pointer; }
 .viewer .v-pdf .pill.photo, .viewer .v-pdf .rbtn.photo { background-color: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #f2f3f5; --state-rgb: 255, 255, 255; }
+.viewer .v-pdf-find {
+  position: absolute; left: 50%; bottom: calc(var(--safe-b) + 68px); transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 6px 8px; border-radius: 999px;
+  background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .14); color: #f2f3f5;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.viewer .v-pdf-find input { width: min(180px, 38vw); height: 32px; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .22); border-radius: 9px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; padding: 0 8px; outline: none; }
+.viewer .v-pdf-find input::placeholder { color: rgba(242, 243, 245, .55); }
+.viewer .v-pdf-find .v-pdf-fcount { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 42px; text-align: center; color: #d6d8dc; }
+.viewer .v-pdf-find .v-pdf-b { width: 32px; height: 32px; }
+.viewer .v-pdf-find .pill.photo, .viewer .v-pdf-find .rbtn.photo, .viewer .v-pdf-toc .pill.photo, .viewer .v-pdf-toc .rbtn.photo { background-color: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #f2f3f5; --state-rgb: 255, 255, 255; }
+.viewer .v-pdf-toc {
+  position: absolute; right: 16px; top: calc(var(--safe-t) + var(--ios-top-blur) + 62px); bottom: calc(var(--safe-b) + 72px); z-index: 3;
+  width: min(320px, calc(100% - 32px)); display: flex; flex-direction: column; overflow: hidden;
+  background: rgba(20, 22, 26, .88); border: 1px solid rgba(255, 255, 255, .14); border-radius: 16px; color: #f2f3f5;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.viewer .v-pdf-toc-h { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 8px 8px 8px 14px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
+.viewer .v-pdf-toc-h b { font-size: 14px; font-weight: 600; }
+.viewer .v-pdf-toc-list { flex: 1; overflow-y: auto; padding: 6px 0 8px; overscroll-behavior: contain; }
+.viewer .v-pdf-toc-l { list-style: none; margin: 0; padding: 0; }
+.viewer .v-pdf-toc-item { display: block; width: 100%; box-sizing: border-box; border: 0; background: none; color: inherit; text-align: left; font: inherit; font-size: 13px; line-height: 1.35; padding: 7px 12px; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.viewer .v-pdf-toc-item:hover, .viewer .v-pdf-toc-item:focus-visible { background: rgba(255, 255, 255, .1); outline: none; }
+.viewer .v-pdf-toc-item:disabled { opacity: .5; cursor: default; }
 .desk .viewer .v-pdf { bottom: 24px; }
+.desk .viewer .v-pdf-find { bottom: 76px; }
+.desk .viewer .v-pdf-toc { top: 92px; bottom: 76px; right: 20px; }
 .viewer .vtop { position: absolute; left: 16px; right: 16px; top: calc(var(--safe-t) + var(--ios-top-blur) + 11px);z-index: 2; display: flex; align-items: center; gap: 8px; transition: opacity .2s; }
 .viewer .vtop .sp { flex: 1; }
 .viewer .vtop .rbtn svg { stroke-width: 2; }
