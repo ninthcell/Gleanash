@@ -280,6 +280,43 @@ fn demo_library_and_filters() {
 }
 
 #[test]
+fn date_filter_and_date_hist() {
+    let t = Tmp::new("datehist");
+    let c = ctl(&t);
+    let ev = c.subscribe();
+    ok(&c, json!({"cmd": "demo"}));
+    wait_event(&ev, 30, |_| ok(&c, json!({"cmd": "counts"}))["all"] == 23);
+    let total = ok(&c, json!({"cmd": "list", "query": {"view": "all"}, "limit": 100}))["total"].as_u64().unwrap();
+    assert_eq!(total, 23);
+    // First call without bounds: min/max only, counts null.
+    let head = ok(&c, json!({"cmd": "date_hist", "query": {"view": "all"}, "by": "added"}));
+    assert!(head["rev"].is_u64(), "{head}");
+    let (min, max) = (head["min"].as_i64().unwrap(), head["max"].as_i64().unwrap());
+    assert!(min > 0 && max >= min && head["counts"].is_null(), "{head}");
+    let bounds = json!([min, max + 1]);
+    let h = ok(&c, json!({"cmd": "date_hist", "query": {"view": "all"}, "by": "added", "bounds": bounds}));
+    assert_eq!(h["min"], head["min"]);
+    assert_eq!(h["max"], head["max"]);
+    assert_eq!(h["counts"], json!([total]));
+    // The date filter in `list`: [min, max+1) is every live item; an open end past max is none.
+    let listed = |f: Value| ok(&c, json!({"cmd": "list", "query": {"filters": f}, "limit": 100}))["total"].as_u64().unwrap();
+    assert_eq!(listed(json!({"date": {"by": "added", "from": min, "to": max + 1}})), total);
+    assert_eq!(listed(json!({"date": {"by": "added", "from": max + 1}})), 0);
+    assert!(listed(json!({"date": {"by": "added", "from": min, "to": min + 1}})) >= 1);
+    // date_hist leaves a date filter in its query out (the calendar counts without its own filter).
+    let ignored = ok(&c, json!({"cmd": "date_hist", "query": {"filters": {"date": {"by": "added", "from": max + 1}}}, "by": "added", "bounds": bounds}));
+    assert_eq!(ignored["counts"], json!([total]));
+    // modified carries its own min/max (the demo updates an item's modified time).
+    let mhead = ok(&c, json!({"cmd": "date_hist", "query": {"view": "all"}, "by": "modified"}));
+    let (mm, mx) = (mhead["min"].as_i64().unwrap(), mhead["max"].as_i64().unwrap());
+    let mh = ok(&c, json!({"cmd": "date_hist", "query": {"view": "all"}, "by": "modified", "bounds": [mm, mx + 1]}));
+    assert_eq!(mh["counts"], json!([total]));
+    // An unknown timestamp is refused.
+    assert!(call(&c, json!({"cmd": "date_hist", "query": {}, "by": "created"})).is_err());
+    ok(&c, json!({"cmd": "close"}));
+}
+
+#[test]
 fn a_remote_delta_arrives_as_an_event() {
     let t = Tmp::new("remote");
     let c = ctl(&t);

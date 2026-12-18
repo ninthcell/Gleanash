@@ -16,7 +16,7 @@
 use crate::backend::{self, Job, Reply};
 use crate::config::Config;
 use crate::i18n::tr;
-use crate::listing::{select, Counts, Query};
+use crate::listing::{date_hist, select, Counts, DateBy, Query};
 use crate::open::{Opened, Remember};
 use crate::pairing::{JoinOffer, OfferState, OfferUi};
 use crate::plaincopies::{CopyInfo, PlainCopies, Purpose, Report};
@@ -183,6 +183,16 @@ pub enum Request {
         offset: usize,
         #[serde(default = "page")]
         limit: usize,
+    },
+    /// The calendar's per-day counts (`listing::date_hist`): `{rev, min, max, counts}`.
+    /// `query` is the list with the date filter left out (a date filter in it is ignored);
+    /// `bounds` are ascending ms edges: `counts` is null without them, else one per interval.
+    DateHist {
+        #[serde(default)]
+        query: Query,
+        by: DateBy,
+        #[serde(default)]
+        bounds: Option<Vec<i64>>,
     },
     Item {
         id: String,
@@ -1717,6 +1727,15 @@ impl Control {
                 o.insert("offset".into(), json!(offset));
                 o.insert("items".into(), Value::Array(items));
                 Ok(Value::Object(o))
+            }
+            R::DateHist { query, by, bounds } => {
+                self.need()?;
+                let mut m = self.model.write().unwrap_or_else(|e| e.into_inner());
+                let mut q = query;
+                q.filters.date = None;
+                let l = m.list(&q);
+                let h = date_hist(&m.lib, &l, by, bounds.as_deref());
+                Ok(json!({"rev": m.rev, "min": h.min, "max": h.max, "counts": h.counts}))
             }
             R::Item { id } => {
                 let s = self.need()?;

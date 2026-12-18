@@ -93,6 +93,8 @@ function makeTauriSource(tr) {
       const color = cleanColor(f.color);
       if (color) out.filters.color = color;
       if (f.kind) out.filters.kind = f.kind;
+      const date = dateBounds(f.date);
+      if (date) out.filters.date = date;
     }
     const s = { added: ["Added", true], old: ["Added", false], name: ["Name", false], size: ["Size", true], star: ["Star", true], modified: ["Modified", true], pixels: ["Pixels", true] }[q.sort] || ["Added", true];
     out.sort = s[0]; out.desc = s[1];
@@ -128,6 +130,7 @@ function makeTauriSource(tr) {
     } catch (e) { if (e.code !== "no_library") console.warn(e); }
   }, 300);
   async function loadAll() {
+    clearDateHist();
     st.status = await call("status");
     if (st.status.state !== "open") return;
     const [folders, counts, info, sync, settings, plain] = await Promise.all([call("folders"), call("counts"), call("info"), call("sync_status").catch(() => null), call("settings"), call("plain_copies").catch(() => null)]);
@@ -141,6 +144,7 @@ function makeTauriSource(tr) {
   tr.listen("gl:event", (e) => {
     switch (e.ev) {
       case "library": {
+        clearDateHist();
         if (e.full) st.items.clear();
         const items = (e.items || []).map(norm);
         for (const id of e.removed || []) st.items.delete(id);
@@ -175,7 +179,7 @@ function makeTauriSource(tr) {
       case "opened": loadAll().then(() => hub.emit({ t: "opened" }), console.warn); break;
       case "update": st.update = e.status; hub.emit({ t: "update", status: e.status }); break;
       case "plain_copies": st.plain = { n: e.n || 0, pending: e.pending || 0, foreign: e.foreign || 0 }; hub.emit({ t: "plain", ...st.plain }); break;
-      case "closed": st.status = { state: "closed" }; st.items.clear(); st.space = st.backup = null; hub.emit({ t: "closed" }); break;
+      case "closed": clearDateHist(); st.status = { state: "closed" }; st.items.clear(); st.space = st.backup = null; hub.emit({ t: "closed" }); break;
       default: break;
     }
   });
@@ -227,6 +231,13 @@ function makeTauriSource(tr) {
       const r = await call("list", { query: wireQuery(q), offset, limit: Math.min(limit, 1000) });
       return { rev: r.rev, total: r.total, offset: r.offset, items: r.items.map(norm) };
     },
+    /** The raw date histogram (`date_hist`): {rev, min, max, counts}; counts null without bounds. */
+    date_hist: (q, by, bounds) => {
+      const qq = q && q.filters ? { ...q, filters: { ...q.filters, date: null } } : q;
+      return call("date_hist", { query: wireQuery(qq), by, ...(bounds ? { bounds } : {}) });
+    },
+    /** The calendar's whole-period histogram (see dateHistOf): {from, to, days}. */
+    dateHist: (q, by) => dateHistOf(src, q, by, st.rev),
     thumb: (it, tag) => {
       if (!it.has_thumb) return null;
       const v = st.thumbV.get(it.id);
