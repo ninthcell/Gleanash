@@ -323,8 +323,8 @@ async function uploadFiles(files, meta, extra = {}) {
 // tree below; files are ordinary adds (sealed on this device, equal content
 // merged: importing again adds nothing new). Left out: names starting with
 // ".", Thumbs.db, desktop.ini, *.part, empty files (a browser does not show
-// hidden attributes or links); by default only pictures, videos and links.
-const FOLDER_MEDIA = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff", "svg", "mp4", "mov", "webm", "mkv", "avi", "m4v", "url"];
+// hidden attributes or links); by default only pictures, videos, PDFs and links.
+const FOLDER_MEDIA = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "tif", "tiff", "svg", "mp4", "mov", "webm", "mkv", "avi", "m4v", "pdf", "url"];
 
 /** What a folder holds: {root, media: [{file, dirs, name}], other: [...], skipped}. `dirs`: the folder path below the root. */
 function folderPlan(files) {

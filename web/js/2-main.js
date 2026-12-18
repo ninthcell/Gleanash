@@ -31,7 +31,7 @@ function renderShell() {
     </div>
     <div class="dock" id="dock"></div>
     <button class="fab st" id="fab" aria-label="${t("추가")}" title="${t("추가")}" aria-haspopup="dialog" hidden>${ico("plus")}</button>
-    <input type="file" id="picker" accept="image/*,video/*,audio/*" multiple hidden>
+    <input type="file" id="picker" accept="image/*,video/*,audio/*,application/pdf,.pdf" multiple hidden>
     <input type="file" id="dir-picker" webkitdirectory multiple hidden>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
     <div class="drop-hint" id="drop-hint"></div>`;
