@@ -125,6 +125,20 @@ pub fn is_own_drag_path(p: &Path) -> bool {
     v.windows(3).any(|w| w[0] == "gleanash-plain" && (w[2] == "drag" || w[2] == "copy"))
 }
 
+/// Whether `p` is `dir` or lies inside it (Windows: either separator, any case).
+pub fn under_dir(p: &Path, dir: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        let norm = |x: &Path| x.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase();
+        let (p, d) = (norm(p), norm(dir));
+        !d.is_empty() && (p == d || p.strip_prefix(&d).is_some_and(|rest| rest.starts_with('\\')))
+    }
+    #[cfg(not(windows))]
+    {
+        !dir.as_os_str().is_empty() && p.starts_with(dir)
+    }
+}
+
 /// A picture file by its extension (what Firefox leaves in the temp folder for a dragged picture).
 pub fn is_picture_path(p: &Path) -> bool {
     let e = p.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
@@ -167,14 +181,17 @@ pub enum Kind {
     Web,
 }
 
-pub fn classify(o: &Offer) -> Kind {
+/// What the shell does with a drag. `own_keep`: the keep folder (`drag_keep_dir`) when this app's own drag out runs
+/// (`None` otherwise): its files are own drag files too, like the temp copies, and never a browser's picture.
+pub fn classify_with(o: &Offer, own_keep: Option<&Path>) -> Kind {
     if is_ours(o.url.as_deref(), o.html.as_deref()) {
         return Kind::Nothing;
     }
     let addressed = o.src().is_some() || o.link().is_some();
     if !o.paths.is_empty() {
         // Firefox leaves the dragged picture as a file in the temp folder and also names where it came from.
-        let firefox = o.paths.len() == 1 && addressed && is_picture_path(&o.paths[0]) && !is_own_drag_path(&o.paths[0]);
+        let own = is_own_drag_path(&o.paths[0]) || own_keep.is_some_and(|k| under_dir(&o.paths[0], k));
+        let firefox = o.paths.len() == 1 && addressed && is_picture_path(&o.paths[0]) && !own;
         return if firefox { Kind::Web } else { Kind::Paths };
     }
     if o.virtual_files > 0 || addressed {
@@ -182,6 +199,11 @@ pub fn classify(o: &Offer) -> Kind {
     } else {
         Kind::Nothing
     }
+}
+
+/// [`classify_with`] with no keep folder (macOS: no keep folder, file promises).
+pub fn classify(o: &Offer) -> Kind {
+    classify_with(o, None)
 }
 
 /// What a web drop leaves for the page to ask for.
@@ -322,6 +344,22 @@ mod tests {
         assert_eq!(classify(&by_source), Kind::Nothing);
         assert!(is_own_drag_path(&native("C:\\Users\\x\\AppData\\Local\\Temp\\gleanash-plain\\1a2b\\drag\\p1\\pose.jpg")));
         assert!(!is_own_drag_path(&native("C:\\Users\\x\\Pictures\\gleanash-plain-notes\\a.jpg")));
+    }
+
+    #[test]
+    fn a_file_in_the_keep_folder_is_ours_while_the_keep_drag_runs() {
+        let keep = native("C:\\Users\\x\\Pictures\\Gleanash");
+        let in_keep = native("C:\\Users\\x\\Pictures\\Gleanash\\pose.jpg");
+        assert!(under_dir(&in_keep, &keep));
+        assert!(under_dir(&native("C:\\Users\\x\\Pictures\\gleanash"), &keep));
+        assert!(under_dir(&in_keep, &native("C:\\Users\\x\\Pictures\\Gleanash\\")));
+        assert!(!under_dir(&native("C:\\Users\\x\\Pictures\\Gleanash 2\\pose.jpg"), &keep));
+        assert!(!under_dir(&native("C:\\Users\\x\\Pictures\\Other\\pose.jpg"), &keep));
+        assert!(!under_dir(&in_keep, &native("")));
+        // A picture with an address (as a Firefox drag leaves it) is our own file drop while the keep drag runs.
+        let o = Offer { paths: vec![in_keep], url: Some("https://site.example/pose.jpg".into()), ..Default::default() };
+        assert_eq!(classify_with(&o, Some(&keep)), Kind::Paths);
+        assert_eq!(classify_with(&o, None), Kind::Web);
     }
 
     #[test]

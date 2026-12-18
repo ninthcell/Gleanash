@@ -72,11 +72,17 @@ No Pages settings are needed. What the site relies on:
 
 - `web/dist/_headers` (generated) sets the security headers and caching:
   fingerprinted files in `/assets/` (script, stylesheet, `core-<hash>.wasm`) are
-  cached for a year; `/`, `index.html`, `sw.js`, `version.json` and the manifests
-  are revalidated on every load, so a new deployment is seen at the next start. The
+  cached for a year; `/`, `index.html`, `pdf-frame.html`, `sw.js`, `version.json` and
+  the manifests are revalidated on every load, so a new deployment is seen at the next
+  start. The
   CSP allows `'wasm-unsafe-eval'` (compiling core.wasm), not eval, and
   `connect-src` is the site itself plus any `wss:` address (a user's own relay works) and
-  any `https:` address (dragged pictures are fetched from their site).
+  any `https:` address (dragged pictures are fetched from their site). `frame-src` allows
+  this site (the PDF frame), and `script-src`/`worker-src` allow `blob:` for the same
+  frame's pdf.js import and blob worker (opaque-origin sandbox; see **PDF** below).
+  `frame-ancestors` is `'self'` so the app may frame its own PDF page; other sites still
+  cannot frame the app. The desktop's `tauri.conf.json` has the same additions (and
+  `connect-src 'self'` so the page can fetch the vendored pdf.js files).
 - Everything is addressed from the site root (`/sw.js`, scope `/`, manifest
   `id`/`start_url` `/`, pairing links `<origin>/#j=<code>` built from
   `location.origin`), so the same build works on `<project>.pages.dev` and on a
@@ -102,6 +108,21 @@ A Pages build on Cloudflare (Git integration) would need `--wasm=<prebuilt>` or
   worker's offline shell. The camera flow loads its decoder on demand from
   `/assets/jsqr-<hash>.js`. The vendored files in `vendor/jsqr/` come from the
   [jsQR 1.4.0 npm package](https://www.npmjs.com/package/jsqr/v/1.4.0) (Apache 2.0).
+- Emits `/pdf-frame.html` and the vendored PDF renderer (pdf.js) under
+  `/assets/pdfjs-<hash>/`: `pdf.min.mjs` and `pdf.worker.min.mjs` from the
+  [pdfjs-dist 6.5.438 npm package](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438)
+  **legacy build** (the build pdf.js's minimum-browser statement assumes: Chrome 125,
+  Firefox ESR, Safari 18; needed for older iOS Safari), the CMaps (168 `.bcmap` files,
+  Korean/Japanese/Chinese), standard fonts (14 files), and the JBIG2/JPEG 2000 wasm
+  decoders. 4,129,854 B in total (2 `mjs` files 1,865,360 B; CMaps 1,165,667 B;
+  standard fonts 774,339 B; wasm 324,488 B). `vendor/pdfjs/SHA256SUMS` pins every file
+  and the manifest itself is pinned in `build.mjs`, which verifies both. All of these
+  files are precached in the service worker's offline shell (the browser downloads them
+  on first visit, ~4.1 MB uncompressed in Cache Storage): a PDF opened offline must
+  still render without a CMap, font or image decoder failing silently. The licence
+  files in `vendor/pdfjs/` are listed by `tools/licenses.mjs`.
+- `web/pdf-frame.html`, `web/pdf-frame.js` and `js/4e-pdf.js` are the isolated PDF
+  renderer; see **PDF** below.
 - Writes one install manifest per language (`/manifest-ko|en|ja|zh.webmanifest`,
   plus `/manifest.webmanifest` in English); the page points its manifest link at
   its own language.
@@ -110,6 +131,132 @@ A Pages build on Cloudflare (Git integration) would need `--wasm=<prebuilt>` or
   The new version is downloaded and waits; the app shows "A new version is
   available" and switches to it when the user taps **Update**. A browser also starts a downloaded
   version by itself once every window of the app was closed (`web/tests/sw_activation.mjs`).
+
+## PDF
+
+PDFs are rendered by pdf.js inside an isolated frame, never in the page that holds the
+library keys.
+
+- **Frame.** `web/js/4e-pdf.js` creates `<iframe sandbox="allow-scripts">` (no
+  `allow-same-origin`: opaque origin). In the browser it puts `web/pdf-frame.html` in
+  with `srcdoc` (the parent fetches and caches the page text): a sandboxed navigation to
+  `/pdf-frame.html` is not controlled by the service worker and fails offline, while a
+  srcdoc frame's script and asset requests come from the offline shell. In the desktop
+  shell (`window.__TAURI__`) the frame loads `/pdf-frame.html` by URL, because
+  WebView2's custom protocol does not serve its script to an `about:srcdoc` frame. The
+  frame has no cookies, storage,
+  IndexedDB, parent DOM or library keys. It imports `pdf.min.mjs` from a `blob:` URL
+  (the parent sends the module bytes) and starts the worker as a classic blob worker
+  that imports `pdf.worker.min.mjs` (a module worker from a blob URL does not start in an
+  opaque-origin sandbox in Chromium); if that fails it runs pdf.js's fake worker in the
+  frame's main thread, which is still behind the sandbox. The worker's
+  `BinaryDataFactory` asks the parent for CMaps, standard fonts and wasm by
+  `postMessage` (the frame cannot fetch its own origin because it is opaque), and the
+  parent fetches them from `/assets/pdfjs-<hash>/` and transfers the bytes. Pages are
+  drawn with `intent: "print"` (no `requestAnimationFrame`), so hidden thumbnail frames
+  and pages below the fold finish rendering.
+- **pdf.js options.** `enableScripting: false`, `enableXfa: false`,
+  `useWorkerFetch: false`, annotation editing and forms off (no annotation editor layer
+  and no annotation layer are created). pdf.js 6 has no eval in glyph paths and removed
+  the `isEvalSupported` option; `isEvalSupported: false` is still passed to document the
+  hardening (CVE-2024-4367 is fixed by the version and the numeric check, and the frame
+  keeps any future renderer bug away from the library).
+- **Messages** (both sides check source, origin and shape; fields are type- and
+  range-checked, unknown or malformed messages are ignored):
+  - parent → frame: `init{lib, worker}` (handshake once, transferring the two module
+    buffers), `open{bytes, password?, viewer?}`, `password{password}`, `render{id, page, width}`,
+    `thumb{id, width}`, `goto{id, page, offset?, zoom?}`, `zoom{id, scale}`,
+    `state{id}`, `key{key}` (the continuous viewer: `PageUp`, `PageDown`, `Home`, `End`,
+    `ArrowLeft`, `ArrowRight`, `Escape`), `find{id, q, dir}` (search the document; `dir` 0
+    starts from the page shown, 1 next match, -1 previous; an empty `q` cancels a search),
+    and asset replies `asset{path, bytes}` / `assetError{path}`.
+  - frame → parent: `loaded{version}`, `ready{pages}`, `rendered{id, page, width,
+    height, pixelWidth, pixelHeight}`, `thumb{id, page, width, height, mime, bytes}`
+    (first page, PNG), `password{wrong}`, `error{id?, code}`, `link{url}`,
+    `view{page, offset, zoom, pages}`, `viewed{id, page, offset, zoom, pages}` (the
+    answer to `goto`/`zoom`/`state`), `nav{dir}` (a horizontal swipe or Left/Right asks
+    the parent to move to the previous/next item, `dir` -1/1), `close` (Escape),
+    `findKey` (Ctrl+F inside the frame), `outline{items}` (the document outline before
+    `ready`: nodes `{title, page?, url?, children?}`, page numbers resolved in the frame,
+    external addresses only `http(s)`, at most 2,000 nodes and depth 16), `finding{id, page,
+    pages}` (search progress per page), `found{id, index, total, page, offset}` (`index`
+    1-based, 0 for none; `page` 0 when none), `copy{text}` (plain text of a selection when
+    the opaque frame's clipboard write is refused, up to 1,000,000 characters), `copied{ok}`
+    (the frame wrote it), and asset requests `asset{path}`. The parent accepts only messages whose `source` is the
+    frame's window and whose `origin` is `"null"`; the frame accepts only messages from
+    `parent`, the first must be `init` (it records that origin), and every later one
+    must come from the same origin. Asset paths are restricted to
+    `cmaps|standard_fonts|wasm/<name>` with no `..`.
+  - Links inside a PDF never navigate the frame: annotation rectangles with an absolute
+    `http:`/`https:` URL become clickable overlays that send `link{url}` to the parent;
+    `javascript:`, `file:`, relative and other URLs are ignored. The parent checks the
+    URL again and hands it to the host (`onLink`).
+- **Viewer mode.** `open{viewer: true}` turns the frame into a continuous vertical
+  column of page-sized slots (fitted to its width). Only the visible pages plus two
+  before and after get a canvas and a pdf.js text layer (`TextLayer`; Korean CMaps are
+  asked through the parent as for rendering); canvases and text layers more than four
+  pages away are freed and the slot stays as a page-sized placeholder. A canvas is drawn
+  at `baseWidth × zoom × devicePixelRatio`, so zooming in re-renders the visible pages
+  larger with a matching text layer. Mouse drags over the text layer select text; a
+  touch long-press starts selection (the scroll gesture stays out of a selection); a
+  copy event with selected text hands it to the parent (`copy{text}`, as the opaque
+  frame's `navigator.clipboard.writeText` is refused with `NotAllowedError`), and the
+  parent writes the clipboard with a toast. Find (`getTextContent` page by page, case
+  ignored, whitespace collapsed, cancellable by a new query or an empty one) scrolls to
+  the match, highlights every match on the rendered pages (the current one stronger)
+  and reports progress and `found`. The outline becomes page-numbered nodes for the
+  parent (external links only `http(s)`, confirmed like a link). The frame owns the
+  vertical scroll and the PDF's zoom gestures (pinch, ctrl+wheel, double click/tap;
+  its own scroll keys), reports `view{page, offset, zoom, pages}` as it moves, and
+  sends `nav`/`close` when a horizontal swipe or Left/Right/Escape happens inside it
+  (while zoomed in, horizontal drags pan the page instead of changing items). Its
+  `goto` scrolls to `page + offset × pageHeight` (offset 0..1); `state` answers the
+  current position.
+- **API.** `pdfOpen(bytes, {parent, title, viewer, onLink, onPassword, onError, onView,
+  onNav, onClose, onFindKey, onCopy})` returns a handle `{el, ready, render(page, width), thumb(width),
+  thumbSize(width), position(), goto({page, offset?, zoom?}), setZoom(scale), key(key),
+  outline(), find(q, dir, onProgress), unlock(password), close()}`; `ready` is `{pages}`,
+  `thumb` a PNG `Blob`, `thumbSize` `{blob, width, height}`, `position()` is `{page,
+  offset, zoom}`, `outline()` resolves the cleaned outline, `find` resolves `{index,
+  total, page, offset}` (`index` 1-based, 0 for none; a new call cancels the old search);
+  `pdfThumb(bytes, width)` opens a temporary offscreen frame and resolves the first-page
+  `Blob`. The caller appends the frame's container or passes `parent`.
+- **The viewer's PDF slide** (`web/js/4-viewer.js`): the original bytes are read
+  (`DS.heldPicture`, then `DS.original`, with the viewer's fetch-from-a-peer progress
+  pill when the cache does not hold it) and handed to `pdfOpen(bytes, {viewer: true})`.
+  The floating bar shows a go-to-page field and `n / m` pages, a find button, a
+  contents button (only when the PDF has an outline), and zoom − / 100 % / +. Find opens
+  a bar with an input, `k / N개`, previous/next and close; Ctrl+F (also inside the
+  frame) opens it while a PDF is shown, Enter / Shift+Enter step, Escape closes it.
+  The outline panel lists the nodes as text (hierarchy by indent); a node with a page
+  goes there, an http(s) node asks first like a link, anything else is dropped or
+  disabled. Keyboard PageUp/PageDown/Home/End scroll the document (Space does PageDown
+  on the desktop); Left/Right and horizontal swipes still move to the previous/next
+  item. `link{url}` asks first and then opens the address the way link items do (the
+  desktop shell's `open_url`, a new tab in the browser). A password-protected PDF asks for
+  its password; a wrong one asks again; a damaged file shows the message with the
+  existing save button. A PDF item opened from a mood board (item menu, Enter, double
+  click/tap) uses the same slide. While a PDF is shown, `S.viewerPdf` exposes
+  `{get(), goto(pos), current()}`: `get()` resolves `{page, offset, zoom}` (offset
+  0..1 within the page), `goto` takes `{page, offset?, zoom?}`, and `current()` is the
+  last known position synchronously (for saving the reading position).
+- **Reading position.** Where a PDF was left (page, offset, zoom) is kept per device in
+  `localStorage` (`pdfPos`, keyed by the shown item id with the original's content hash,
+  up to 200 most recent entries), written 1 s after the position changes and when the
+  viewer closes, moves on or the page is hidden; it is never synced, and an item in a
+  locked folder (or one that is gone) keeps no entry.
+- **Previews.** A PDF's first page becomes its preview where its card is shown
+  (`web/js/5h-video.js`): when a card with no preview is on screen and the original
+  is on this device (`DS.heldPicture` reads a PDF too), the page draws the first
+  page with `pdfOpen(bytes, {offscreen: true}).thumbSize(640)` and stores the PNG
+  as the item's preview with the first page's shape (the recorded `width`/`height`)
+  and palette (`DS.setPreview`); the preview then syncs like any other. A
+  password-protected or damaged PDF is tried once, keeps the plain PDF card and its
+  "PDF" badge (the grid card, the board element and the library drawer show it like
+  "GIF"), and its reason is kept (`VP.why`, shown in the info sheet). The desktop
+  makes no preview of a PDF (`src/session.rs` `make_preview`), so the page fills it
+  there as it does for videos and pictures. A board element keeps to the preview
+  (`boardHasOriginal` stays image-only).
 
 ## Code
 
@@ -134,6 +281,7 @@ A Pages build on Cloudflare (Git integration) would need `--wasm=<prebuilt>` or
 | `js/8d-board-add.js` | putting pictures on a board: a new board (empty or from the grid's selection), "보드에 추가…", the board's library drawer (search, tap, drag), files dropped, pasted or picked (stored in the board's folders first), the locked-folder and 500-element messages |
 | `js/8e-board-text.js` | that screen's text, grey and canvas lock: typing a text in place (nothing written until the end; an input method's composition keeps its keys), the size / colour / background strip, the selected pictures' `gray`, and "전체 흑백" and "캔버스 잠금" as this device's view state |
 | `js/8f-board-crop.js` | cropping pictures on that screen: C + drag, the crop mode (eight handles over the dimmed whole picture, Shift keeps the shape, Shift+Alt is square, Enter commits, Esc cancels, a press outside ends), V + drag inside the fixed frame, Shift+V + drag to zoom it, the phone's handles and pinch, and the crop coordinates before flip and turn |
+| `js/4e-pdf.js`, `pdf-frame.html`, `pdf-frame.js` | the isolated PDF renderer and its parent wrapper (`pdfOpen`, `pdfThumb`); see **PDF** above |
 | `js/2-…7-*.js` | screens; `2-main.js`: library screen (toolbar: drawer toggle and ＋·검색·⋯, large title, status line, grid; the right-swipe that opens the drawer); `3-sheets.js`: sheets, dialogs (`askConfirm`, `askText`), the info sheet; `5d-devices.js`: add device (code + QR), the device list sheet, password, logout, folder settings; `5f-tabs.js`: the folder drawer (views, folders, tags), over the page behind a scrim, the "more" sheet (view options, settings, the 기기 row); `6-boot.js`: create / join; `7-desktop.js`: the desktop layout in the Tauri shell (sidebar, toolbar, inspector, context menus, mouse and keyboard selection, drag in and out, start screen, settings) |
 | `style.css` | tokens (mist light, graphite dark: system setting or the choice in "more"), components, the phone layout, the desktop layout |
 
@@ -202,9 +350,14 @@ pass another Chromium-based browser's exe) and remove their temporary profiles.
 | `node web/tests/clip_flow.mjs [browser.exe] [--shots=dir]` | "＋클립" (`js/4-viewer.js`; ffmpeg makes the test clip): the button only while the loop is narrower than the whole video and not on a trashed video (icon only on a phone), a press writes one clip record (original id, span in ms, its own frame at A as the preview, name, hashes) and the viewer slides to it with the toast [원본으로], the clip sits right after its original in the viewer's list (and stays there when the list is asked again), the clip plays only its span (bar times from 0, the whole span repeats, the loop off stops at its end), the same span again makes no record and goes to the clip that is there, a clip of a clip names the real original, [원본으로] (toast, pill, ⋯ menu) opens the original with the range of the clip, the same with a data source that answers later (the desktop's), a clip whose original is deleted says so; `--shots` saves the screenshots |
 | `node web/tests/audio_flow.mjs [browser.exe] [--shots=dir]` | audio in the viewer (`js/4-viewer.js`, `js/4c-player.js`; ffmpeg makes an mp3, a wav and an ogg): each opens on an audio slide (a note, the name, the length) streamed through the service worker and plays; the bar is the video's (loop on, A / B handles, no full-screen button, no auto-hide), a narrowed range repeats and the position stays in it, `,` / `.` move 0.1 s, loop off ends at the end; "＋클립" writes one clip record (mp3 type, span in ms, no preview), the viewer slides to it, the clip plays only its span, [원본으로] opens the original with that range, the same span again is that clip; grid cards with a note; a type with no decoder and a file that is not audio say "cannot play" with no bar; a clip whose original is deleted says so; a phone's width; `--shots=dir` writes the screenshots |
 | `node web/tests/parity.mjs` | cross-implementation: a library written by the desktop's `src/crypto.rs` (compiled unchanged into `wasm/tests/parity.rs`) opens in web/js, fixed-nonce vectors match byte for byte, and a web-written library opens with the desktop's code |
-| `node web/tests/tauri_adapter.mjs` | the desktop data source (`1g-tauri.js`) and the shared list model (`LM`) under Node against request/answer pairs and events recorded from the real dispatcher (`web/tests/fixtures/dispatcher.json`; record again with `GLEANASH_RECORD=web/tests/fixtures/dispatcher.json cargo test -p gleanash --lib records_a_session`): query mapping, paging, item form, change events in place, media URLs and cancellation, refusals, membership, element operations. The desktop layout in the real shell: `desktop-tauri/tools/e2e-ui.mjs` |
+| `node web/tests/tauri_adapter.mjs` | the desktop data source (`1g-tauri.js`) and the shared list model (`LM`) under Node against request/answer pairs and events recorded from the real dispatcher (`web/tests/fixtures/dispatcher.json`; record again with `GLEANASH_RECORD=web/tests/fixtures/dispatcher.json cargo test -p gleanash --lib records_a_session`): query mapping, paging, item form, change events in place, media URLs and cancellation, refusals, membership, element operations; the date filter and `date_hist` from the same fixed vectors as `listing.rs` (`fixtures/date_vectors.json`, TZ America/New_York: open ends, the end day included, 0 stamps, DST days; `dateBounds`, `DS.dateHist` and its cache agree on the phone and the desktop). The desktop layout in the real shell: `desktop-tauri/tools/e2e-ui.mjs` |
 | `node web/tests/embed_links.mjs` | `webUrl` and `embedLink` (`1-core.js`) over `embed_links.json`: the YouTube, Bilibili, Vimeo and X address forms with start time, part and Vimeo's unlisted key, other domains, bad ids, non-web values and the 2,000-character limit; the desktop's twin (`src/embedlink.rs`, `cargo test -p gleanash --lib embedlink::`) reads the same table |
 | `node web/tests/embed_viewer.mjs` | the embedded players of link items in the viewer, headless and without a network (a local proxy refuses and records every outside request): ▶ and no request before it, the iframe's address, `referrerpolicy` and `sandbox`, gone on the next slide, X's height only from its own frame, the offline note, `frame-src` in `_headers` and `tauri.conf.json` |
+| `node web/tests/pdf_frame.mjs [browser.exe] [--port N] [--dist dir]` | the isolated PDF render frame with the deployed CSP, samples built in memory at run time (a two-page Korean text PDF printed by Edge from a test HTML page, a Type0 CMap PDF, a link PDF, and a CVE-2024-4367 FontMatrix-shape PDF whose payload is assembled from split strings and only posts a marker if evaluated): `ready{pages}`, first-page `thumb` PNG size (160×207, 120×155), `render` size and painted Korean text pixels, `pdfThumb`, CMap bytes fetched through the parent, https-only link hand-off, inside the opaque frame indexedDB/localStorage/sessionStorage and parent/top DOM/storage/globals are `SecurityError`, no dialog/marker/CSP violation from the FontMatrix shape, and the same open/thumb after an offline reload from the service worker shell |
+| `node web/tests/pdf_preview.mjs [browser.exe] [--port 20945] [--shots=dir]` | PDF first-page previews (the `5h-video.js` queue with the isolated frame, a local relay for the second peer; every PDF is built in memory at run time): a PDF added without a preview (as the desktop adds one) keeps the plain PDF card and "PDF" badge until the visible card's queue draws the first page as a 640-px PNG in the page's shape (640 × 828 for a letter page), with a palette, sealed under the item's file key, the card showing it in that shape; the library drawer cell and a mood board element carry the "PDF" badge, the board element shows the preview and opens no original; a second browser joins through the relay and its card shows the preview fetched from the first; a broken PDF and a password-protected PDF are tried once and remembered with their reason (`pdf: invalid`, `pdf: password`), no retry, the frame closed; results in `--shots` (`grid-pdf.png`, `board-pdf.png`) |
+| `node web/tests/pdf_viewer.mjs [browser.exe] [--port N] [--dist dir] [--shots dir]` | the PDF slide in the viewer (`4-viewer.js` + `4e-pdf.js` + `pdf-frame.js`), Gleanash Go in headless Edge with a real library; PDFs are built in memory at run time: a 300-page PDF opens with `n / 300`, the go-to-page input moves to 150, zoom re-renders at higher resolution, PageUp/PageDown/Home/End scroll the document without moving to another item, `S.viewerPdf.get/goto` return and restore `{page, offset, zoom}`, scrolling to the end keeps live canvases bounded and prints the canvas counts and heap sizes as numbers, with far pages left as page-sized placeholders, Left/Right and a horizontal swipe still move between items, a PDF whose original is not here shows the fetch pill with a progress bar and opens once it arrives, a broken PDF shows the message and save button, a password-protected one asks (wrong then right), a link asks before opening, and double-clicking a PDF on a mood board opens the viewer; `--shots` saves `viewer-pdf.png` |
+| `node web/tests/pdf_resume.mjs [browser.exe] [--port N] [--dist dir]` | the PDF reading position in the viewer (`js/4-viewer.js`), Gleanash Go in headless Edge; PDFs are built in memory at run time: page 40 with an offset and zoom is stored 1 s later with the content hash, closing and reopening resumes it, a reload and a pagehide reload still resume, a different `ch` starts on page 1, page 1 at offset 0 removes the entry, an item in a locked folder leaves no entry and locking its folder removes an existing entry, emptying the trash removes the entry, and above 200 entries the oldest by `at` is dropped |
+| `node web/tests/pdf_text.mjs [browser.exe] [--port N] [--dist dir] [--shots dir]` | PDF text selection/copy, find and outline in the viewer, Gleanash Go in headless Edge; PDFs are built in memory at run time (a Korean/English two-page PDF printed by Edge with `generateDocumentOutline`, a hand-built PDF with HTML-looking page text and outline titles plus an https and a javascript outline link, a PDF with no outline, and a 300-page PDF): rendered pages get a pdf.js text layer with Korean text; a selection and a mouse drag over it select text (the drag does not pan/swipe), the copied Korean text equals the original on the clipboard (the frame's clipboard write is refused and the parent writes `copy{text}`); find is case-insensitive and normalises whitespace, shows `k / N개`, next/previous move to the match's page and highlight it, Escape/close clears the highlights, Ctrl+F works in the page and inside the frame; the outline panel lists headings as text, a click goes to the page, a PDF without an outline hides the contents button, an https outline link asks first and javascript: ones are dropped/disabled; malicious `<img onerror>` strings in outline and find never make elements or run in the parent; scrolling to the end keeps live text layers and canvases bounded (numbers printed, far pages drop both); no CSP violation; `--shots` saves `pdf-find.png` and `pdf-toc.png` |
 | `node web/tests/device_list.mjs` | the device list's logical-device projection (`1f-devices.js`): a member's rotated records are one row, the local platform wins for this device, offline members stay, a user's 연결 끊기 hides only the removed member (a not-yet-admitted restored PC and memberless records stay), a re-admitted member returns, and a peer whose record has not arrived is one row |
 | `node web/tests/board_layout.mjs` | the pure functions of `js/8b-board-layout.js`: each align and arrange (random with a seed), overlapping and turned elements, 500 of them, groups (nested, gone, looped), the keys |
 | `node web/tests/device_name.mjs` | the name a web device gives itself (`deviceName`, from `ENV`): an iPhone stays `iPhone` though its user agent says "like Mac OS X"; an iPad, including one on the desktop site ("MacIntel" with touch points), is `iPad`; an installed app says `Gleanash · …`; Mac, Android and Windows get their browser and OS |
@@ -227,6 +380,7 @@ pass another Chromium-based browser's exe) and remove their temporary profiles.
 | `node web/tests/link_items.mjs [browser.exe] [--port N] [--dist dir] [--shots dir]` | link items on screen: for a picture with and without a source, a link item at a YouTube and at an ordinary address, an address-only item and a picture whose `url` is `file:///C:/x.exe`: the card's link and ▶ signs, the address field's name, "원본 링크에서 보기" (info sheet, viewer), no open / save / export without an original, "a new preview is being fetched" while the hash does not match the address; in Gleanash Go (real records) and in the desktop's page with a fake `window.__TAURI__` (inspector, right-click menu, `open_url`). `--shots`: pictures of the grid, the viewer, the phone's sheet and the inspector |
 | `node web/tests/picture_drop.mjs [browser.exe]` | a picture dragged in without its file (`js/5b-clipboard.js`), a real library and a second origin that serves the pictures: fetched (name, source, no cookie or referrer), refused / not found / not a picture / too large / too slow → the address alone, no request for a video page's thumbnail, several addresses or a drag with its file; the same on a mood board. The picture server speaks https with the test certificate, so the deployed `connect-src` is tested as it is |
 | `node web/tests/color_filter_ui.mjs [browser.exe] [--port N] [--dist dir] [--shots dir]` | the colour filter's picker in the filter panel (`web/js/7g-colorpick.js`, design in `docs): a hue ring and a triangle drawn in OKLCH, the three range sliders (hue, saturation, value; the most is "전체") and the shapes they draw on the ring and the triangle. On the phone's sheet with touch (a drag only previews, the filter is set when the finger is lifted; the panel drawn again mid-drag; the sliders' `input` vs `change`; arrow keys that rest 300 ms; the hex field; clear and 필터 지우기; a grey opens the hue range to all; the picked colour is the same when opened again; the remembered filters; the picker does not drag the sheet away), and on the desktop popover with a fake `window.__TAURI__` and the mouse (what `list` is asked: `filters.color {h, s, v, dh, ds, dv}`). `--shots`: default ranges, hue only, a grey. The rule itself: `listing::tests::color_vectors` and `tauri_adapter.mjs` share `fixtures/color_vectors.json` |
+| `node web/tests/date_filter_ui.mjs [browser.exe] [--port N] [--dist dir] [--shots dir]` | the date filter's calendar in the filter panel (`web/js/7h-datepick.js`, design GL-447): the date section between the file types and the colour picker; the [추가한 날짜 | 수정한 날짜] chips, two fields (YYYY-MM-DD, YYYY.M.D, YYYY/M/D, YYYYMMDD; Enter or leaving the fields; one side an open range; from > to swapped; a bad value marks its field and shows the error while the filter and list stay), month arrows with their stops at the earliest item month and today's month (`Intl` month and weekday names, week start by language), the 7×6 grid (42 cells; keyboard arrows, PageUp/PageDown, Enter, Esc), `role=grid`. On the phone's sheet with touch: a tap filters one day at once, a second closes the range, a third starts a new pick; no hover preview; the circles follow r = 9 + (rmax − 9)·√(min(n/base, 1)) with rmax 21 (18 on the desktop), base the 95th percentile of days with items (the maximum under 20 days), 0 has no circle, circles stay inside their 50×48 / 50×42 cell and out-of-month days draw none; the band crosses months; × clears the date only, 필터 지우기 clears it too; the toolbar badge counts the date as one filter; the mode is kept after clearing and remembered (`localStorage.dateBy`). On the desktop popover with a fake `window.__TAURI__` and the mouse: the hover preview of the range from the start (pale band, dashed ring, tooltip, summary count) asks no list; the second click sends `filters.date` as ms bounds `[from 00:00, day after to 00:00)`; `date_hist` is asked without the date filter (first for min/max, then local day bounds) and not again when moving months; the stored filter comes back after a reload. `--shots`: the phone sheet with a range, the desktop popover, the desktop in the dark theme |
 | `node web/tests/back.mjs [browser.exe] [--port 8851]` | the phone's back button: one step per screen and never out of the app first. The first screen (만들기/연결 → back → the choice; 만들기 is in the `--dev-create` build the test uses); the selection (a long press and 더 보기 → 여러 개 선택) and the search end on back; a view from the drawer (a folder, a second folder, the trash) returns to where it was opened; the sheets close one at a time, the info sheet over the viewer, the viewer; an action that ends the selection (a tag) leaves no step behind; a long press and its end keep the page's scroll place and the grid's place on the page (the header keeps its height); a view change closes the search; a reload with a layer open spends no back on the old depth; and only the router assigns `S.view`, `S.selecting`, `S.searchOpen`; three sheets (더 보기 → 기기 → 기기 추가, by their real buttons) close one back at a time and a lower sheet is never dragged; 더 보기's settings entries (기기, 보기, 언어, 최근 삭제, 새 폰으로 옮기기, 비밀번호 바꾸기, 이름 바꾸기) and 폴더 설정 open over their sheet: a back leaves the sheet below open, a rename saves and the sheet below shows the new name, a count changed meanwhile is redrawn, and a folder delete closes every layer |
 | `node web/tests/longpress_scroll.mjs [browser.exe] [--port N]` | a long press in a grid scrolled far down (many pictures with previews, `LP_N` of them, 240 by default): the page keeps its place and the cards in view keep their pictures, during the press, after it and after the selection ends |
 | `node web/tests/grid_sync.mjs [browser.exe] [--port N] [--dist dir]` | a change of the list on screen keeps the grid (`web/js/2-main.js` `renderContent`, `layoutGrid`). Gleanash Go (every library event is `full`): the grid element and the cards are the same nodes, none loses its picture, they travel to their new places, a new card waits unseen for its preview and fades in (also the first of an empty library), a gone one fades out, the scroll position stays, a re-read preview does not blank its card, a merged entry keeps its card; a resize, the selection, another view and `prefers-reduced-motion` move nothing. The desktop layout with a fake `window.__TAURI__`: an incremental event, a `full` one, and the "originals are coming" band (a scrolled page's pictures stay where they are) |
@@ -261,6 +415,7 @@ pass another Chromium-based browser's exe) and remove their temporary profiles.
 | `node web/tests/desk_update.mjs [browser.exe] [--port N] [--shots]` | the desktop app's own update in the page (docs/DESKTOP_UPDATE.md §4-3..4-6, `web/js/7e-update.js`) in headless Edge with a fake `window.__TAURI__` that keeps the update status and answers `update_status`, `update_check`, `update_set_auto`, `update_apply`, `update_ack`: the band for `ready` (closable; the urgent one not), `applying` (the start screen does not come back when the library closes), `waiting` (with and without "update now"), `error`+`swap_failed`, `download_page` (the address it opens), `updated` once with the notes dialog, `rolled_back`, and `off`; the settings group (switch, [지금 확인], every status line and error text) and the version line; `shell ready` goes before `update_status`; `--shots` writes screenshots into `target/shots-desktop/`. The real program: `desktop-tauri/tools/update-swap.mjs` |
 | `node web/tests/licenses.mjs [--port N]` | the open-source notice (설정 / 더 보기 → 오픈소스 라이선스, `js/5c-install.js` `openLicenses`) in headless Edge, desktop layout (made-up `window.__TAURI__`, opened from the settings' link) and phone layout: one entry per package of `web/third-party-licenses.json`, an opened entry shows its licence text word for word, the search field filters. The file itself: `node tools/licenses.mjs [--check]` (sweep `node:licenses`) |
 | `node web/tests/desk_webdrop.mjs [browser.exe] [--port N]` | a browser's picture dropped on the desktop window, with a fake `window.__TAURI__` that plays the shell: the hint for `web: true` (none in the trash), `web_drop {token, folder}` with the open folder, the answer's toast, an address alone, a refusal's error, the trash and a locked folder refused, a drag out of our own playing video frame ignored, a file drop still `upload` |
+| `node web/tests/desk_drag_keep.mjs [browser.exe] [--shots=<dir>]` | the desktop's "끌어낸 파일 보관" setting and its drag-out notices (GL-442), with a fake `window.__TAURI__` that plays the shell and `settings`: the row only when `drag_keep_supported` (Windows), the switch saving `drag_keep_default` or asking `pick_folder` without one, "폴더 바꾸기" saving the picked folder, off saving `null`, a refused folder's error toast and the switch back in step, the notice once per run for `target: "app", kept: 0` with a button that opens Settings (none for `target: "shell"`), `kept > 0`'s confirmation, and own drags returning from the keep folder (no hint, no add while the drag runs; an Explorer drag of the same file adds it); `--shots` writes screenshots into the given folder |
 | `node web/tests/desk_plain.mjs [browser.exe] [--port N] [--shots]` | the "풀어 둔 원본" screen in the page (`web/js/7f-plain.js`) in headless Edge with a fake `window.__TAURI__` that keeps the copies' list: no line without a copy, the line and the first-time toast (once; the clipboard's own words), the sheet (rows, when each goes, 다른 앱이 열고 있음, 자세히 and its words, no path anywhere), a file another app saved (라이브러리에 추가 / 내보내기… with the shell's folder dialog / 버리기 after a question), 지금 모두 지우기 (what stays is said), the toast after 다시 잠그기 and 창 닫기 with `plain_left`, and that Gleanash Go's source has no `caps.plainCopies`; `--shots` writes screenshots into `target/shots-desktop/`. The real program: `desktop-tauri/tools/e2e-plain.mjs` |
 | `node web/tests/desk_insp_drag.mjs [--port 8991] [--out dir]` | the inspector's top strip (`#d-insp-top`, a layer over the panel's top 40 px) while the info is scrolled: it still moves the window, a field scrolled under it takes no press, and the two masked blur layers (opacity 0 until the info is scrolled) blur what passes under it; writes `insp-unscrolled.png` and `insp-scrolled.png` (`target/shots-desktop/`, git-ignored) |
 | `node web/tests/desk_blur.mjs [--port 8990] [--tag after\|before] [--out dir]` | the blur gradient over the gallery's drag strip (`.d-toolbar::before/::after`): checks the two masked blur layers (behind the buttons, no pointer events) and writes `blur-<tag>.png` and `blur-<tag>-top.png` of the scrolled gallery; `--tag before` switches the layers off for the comparison picture (`target/shots-desktop/`, git-ignored) |

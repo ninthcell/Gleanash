@@ -113,7 +113,10 @@ try {
   await t.js(`document.querySelector("#b-filter").click()`);
   check(await t.until(`!!document.querySelector(".fsheet .cp-wheel")`, 4000), "the filter sheet has the colour section");
   await wait(800); // the sheet slides in
-  check(await t.js(`(() => { const s = document.querySelector("#fp-body").children; return s[s.length - 1].id === "fp-color" && document.querySelector("#fp-color").previousElementSibling.id === "fp-main"; })()`), "it is the last section of the panel body (after the file types)");
+  // The date section sits between the file types and the colour picker (GL-447), so the colour picker is lower in the sheet now.
+  check(await t.js(`(() => { const s = document.querySelector("#fp-body").children; return s[s.length - 1].id === "fp-color" && document.querySelector("#fp-color").previousElementSibling.id === "fp-date" && document.querySelector("#fp-date").previousElementSibling.id === "fp-main"; })()`), "it is the last section of the panel body (after the date section, which is after the file types)");
+  await t.js(`document.querySelector("#fp-color").scrollIntoView({ block: "start" })`);
+  await wait(250);
   check(await t.js(`document.querySelector("#fp-color").compareDocumentPosition(document.querySelector(".fp-find")) & Node.DOCUMENT_POSITION_FOLLOWING`) > 0, "…and above the tag and folder search");
   check(await t.js(`!!document.querySelector(".fsheet .cp.off") && document.querySelector(".cp-clear").disabled && [...document.querySelectorAll(".cp-range")].every((r) => r.disabled) && document.querySelector(".cp-hex").value === ""`), "no colour yet: the off look, clear and the three sliders disabled, no hex");
   check(J(await t.js(`[...document.querySelectorAll(".cp-rng")].map((l) => [l.querySelector("span").textContent, l.querySelector("input").max, l.querySelector("output").textContent])`)) === J([["색조 범위", "180", "±30°"], ["채도 범위", "100", "±35%"], ["명도 범위", "100", "±35%"]]), "three range sliders with the default half-widths", await outputs(t));
@@ -372,6 +375,9 @@ window.__TAURI__ = {
   await d.js(LOG);
   await d.js(`window.__sf = []; { const o = setFilters; setFilters = (f) => { window.__sf.push(new Error().stack); return o(f); }; }`);
   check(await d.js(`document.querySelector(".d-pop #fp-color").nextElementSibling === null && document.querySelector(".d-pop .fp-body").nextElementSibling.classList.contains("fp-find")`), "last in the panel body, above the tag and folder search");
+  // The date section above the colour picker pushes it below the popover's first view: scroll it into view for the mouse.
+  await d.js(`document.querySelector(".d-pop #fp-color").scrollIntoView({ block: "start" })`);
+  await wait(200);
   [x, y] = await where(d, hueAt(240));
   await mouse("mouseMoved", [x, y], { buttons: 0 });
   await mouse("mousePressed", [x, y]);

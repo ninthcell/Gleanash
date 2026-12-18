@@ -137,10 +137,15 @@ fn chrome(name: &str, bytes: &[u8], size: Option<u64>, medium: fn(Vec<u8>) -> Me
 
 /// A drag of `entries` over a target and dropped: the effect after the enter, the events.
 fn drag(entries: Vec<Entry>) -> (DROPEFFECT, Vec<Event>) {
+    drag_with(entries, Rc::new(|| None))
+}
+
+/// A drag of `entries` with `own_keep` as the keep folder of a running drag out.
+fn drag_with(entries: Vec<Entry>, own_keep: Rc<dyn Fn() -> Option<PathBuf>>) -> (DROPEFFECT, Vec<Event>) {
     let seen: Rc<RefCell<Vec<Event>>> = Default::default();
     let s2 = seen.clone();
     let handler: Rc<dyn Fn(Event)> = Rc::new(move |e| s2.borrow_mut().push(e));
-    let target: IDropTarget = Target::new(HWND(std::ptr::null_mut()), Rc::downgrade(&handler)).into();
+    let target: IDropTarget = Target::new(HWND(std::ptr::null_mut()), Rc::downgrade(&handler), Rc::downgrade(&own_keep)).into();
     let data: IDataObject = Mock { entries }.into();
     let pt = POINTL { x: 10, y: 20 };
     let mut eff = DROPEFFECT(1 | 2);
@@ -271,6 +276,29 @@ fn explorer_files_are_handed_over_as_paths_as_before() {
 }
 
 #[test]
+fn a_keep_folder_file_coming_back_during_our_drag_is_a_file_drop() {
+    let keep = PathBuf::from("C:\\Users\\x\\Pictures\\Gleanash");
+    let file = "C:\\Users\\x\\Pictures\\Gleanash\\pose.png";
+    let n = names();
+    let entries = || {
+        vec![
+            entry(CF_HDROP.0, -1, Medium::Global(hdrop(&[file]))),
+            entry(n.url, -1, Medium::Global(utf16z("https://site.example/pose.png"))),
+        ]
+    };
+    // With no own drag running, a picture with an address is a browser's.
+    let (_, ev) = drag(entries());
+    assert!(matches!(&ev[0], Event::Enter { web: true, .. }), "{:?}", ev[0]);
+    // While our own drag runs, the same file is ours: handed over as a path, no web drop.
+    let k = keep;
+    let (eff, ev) = drag_with(entries(), Rc::new(move || Some(k.clone())));
+    assert_eq!(eff, DROPEFFECT_COPY);
+    assert!(matches!(&ev[0], Event::Enter { paths, web: false } if *paths == [PathBuf::from(file)]), "{:?}", ev[0]);
+    let d = dropped(&ev);
+    assert!(d.web.is_none() && d.paths == [PathBuf::from(file)]);
+}
+
+#[test]
 fn a_firefox_picture_is_read_from_its_temp_file() {
     let dir = std::env::temp_dir().join(format!("gl-ff-{}", gleanash_store::new_id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -301,7 +329,8 @@ fn a_drag_that_leaves_says_so_once() {
     let seen: Rc<RefCell<Vec<Event>>> = Default::default();
     let s2 = seen.clone();
     let handler: Rc<dyn Fn(Event)> = Rc::new(move |e| s2.borrow_mut().push(e));
-    let target: IDropTarget = Target::new(HWND(std::ptr::null_mut()), Rc::downgrade(&handler)).into();
+    let own_keep: Rc<dyn Fn() -> Option<PathBuf>> = Rc::new(|| None);
+    let target: IDropTarget = Target::new(HWND(std::ptr::null_mut()), Rc::downgrade(&handler), Rc::downgrade(&own_keep)).into();
     let accepted: IDataObject = Mock { entries: vec![entry(CF_HDROP.0, -1, Medium::Global(hdrop(&["C:\\a.jpg"])))] }.into();
     let refused: IDataObject = Mock { entries: vec![entry(13, -1, Medium::Global(utf16z("x")))] }.into();
     let mut eff = DROPEFFECT_NONE;
@@ -331,11 +360,11 @@ fn the_targets_are_registered_on_the_children_and_leave_with_the_container() {
         let parent = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("gl-drop-test"), WS_OVERLAPPED, 0, 0, 100, 100, None, None, None, None).unwrap();
         let child = CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("child"), WS_CHILD | WS_VISIBLE, 0, 0, 50, 50, Some(parent), None, None, None).unwrap();
         let before = registered();
-        let n = attach(parent.0 as isize, |_| {});
+        let n = attach(parent.0 as isize, || None, |_| {});
         assert_eq!(n, 1, "the child (the container itself is not a descendant)");
         assert_eq!(registered(), before + 1);
         // The window is ours now: registering again is refused until it is revoked.
-        let other: IDropTarget = Target::new(child, Weak::<fn(Event)>::new() as Weak<dyn Fn(Event)>).into();
+        let other: IDropTarget = Target::new(child, Weak::<fn(Event)>::new() as Weak<dyn Fn(Event)>, Weak::<fn() -> Option<PathBuf>>::new() as Weak<dyn Fn() -> Option<PathBuf>>).into();
         assert!(RegisterDragDrop(child, &other).is_err());
         let _ = DestroyWindow(parent);
         assert_eq!(registered(), before, "revoked and forgotten with the container");

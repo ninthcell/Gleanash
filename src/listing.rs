@@ -300,6 +300,39 @@ pub fn recorded_shares<'a>(palette: &[[u8; 3]], weights: &'a [u8]) -> Option<&'a
     (weights.len() == palette.len() && weights.iter().any(|&w| w > 0)).then_some(weights)
 }
 
+/// Which timestamp the date filter and the calendar count: the item's `added` or its `modified`
+/// (the same values the sort orders use).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DateBy {
+    Added,
+    Modified,
+}
+
+impl DateBy {
+    pub fn stamp(self, it: &Item) -> i64 {
+        match self {
+            DateBy::Added => it.added,
+            DateBy::Modified => it.modified,
+        }
+    }
+}
+
+/// The date filter (`filters.date`): a half-open range `[from, to)` of Unix ms on `by`.
+/// A `null` bound is open. The web turns local calendar days into ms (`dateBounds` in
+/// `web/js/1-core.js`: from 00:00 of the first day to 00:00 of the day after the last);
+/// Rust knows no time zone. An item stamped 0 has no date and passes no date filter.
+/// The phone's in-memory rule (`1f-source.js`) applies the same rule; both are pinned by
+/// the same fixed vectors (`web/tests/fixtures/date_vectors.json`, `web/tests/tauri_adapter.mjs`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct DateFilter {
+    pub by: DateBy,
+    #[serde(default)]
+    pub from: Option<i64>,
+    #[serde(default)]
+    pub to: Option<i64>,
+}
+
 #[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Filters {
@@ -315,6 +348,8 @@ pub struct Filters {
     pub kind: Option<KindFilter>,
     /// Enough of the item's palette inside this colour's ranges (additive in v1; the web UI's colour filter).
     pub color: Option<ColorFilter>,
+    /// Local-day range on `added` or `modified` (the web UI's date filter).
+    pub date: Option<DateFilter>,
 }
 
 impl Filters {
@@ -429,6 +464,12 @@ pub fn select(lib: &Library, q: &Query) -> Vec<usize> {
                     return false;
                 }
             }
+            if let Some(d) = f.date {
+                let ts = d.by.stamp(it);
+                if ts == 0 || d.from.is_some_and(|from| ts < from) || d.to.is_some_and(|to| ts >= to) {
+                    return false;
+                }
+            }
             true
         })
         .map(|(i, _)| i)
@@ -478,6 +519,46 @@ pub fn select(lib: &Library, q: &Query) -> Vec<usize> {
         }
     }
     v
+}
+
+/// The date histogram of one list (`date_hist`): the earliest and latest timestamps
+/// (`None` when the list has none) and, with ascending interval edges `bounds`, the
+/// count in each `[bounds[i], bounds[i+1])`. Timestamps of 0 have no date and are left out.
+#[derive(Clone, Default, Debug, PartialEq, Serialize)]
+pub struct DateHist {
+    pub min: Option<i64>,
+    pub max: Option<i64>,
+    pub counts: Option<Vec<usize>>,
+}
+
+/// Count the timestamps of `list` under `by` (zero left out), sorted once and swept
+/// with `bounds` once. `counts` is `None` without bounds, else one count per interval.
+pub fn date_hist(lib: &Library, list: &[usize], by: DateBy, bounds: Option<&[i64]>) -> DateHist {
+    let mut stamps: Vec<i64> = list.iter().map(|&i| by.stamp(&lib.items[i])).filter(|&t| t != 0).collect();
+    stamps.sort_unstable();
+    let min = stamps.first().copied();
+    let max = stamps.last().copied();
+    let counts = bounds.map(|b| {
+        let mut counts = vec![0usize; b.len().saturating_sub(1)];
+        if b.len() >= 2 {
+            let mut k = 0;
+            let last = b[b.len() - 1];
+            for &ts in &stamps {
+                if ts < b[0] {
+                    continue;
+                }
+                if ts >= last {
+                    break;
+                }
+                while ts >= b[k + 1] {
+                    k += 1;
+                }
+                counts[k] += 1;
+            }
+        }
+        counts
+    });
+    DateHist { min, max, counts }
 }
 
 /// The totals of one list (the inspector's "속성" without a selection).
@@ -654,12 +735,13 @@ mod tests {
                 tags: if i % 4 == 0 { vec!["x".into(), "y".into()] } else { vec!["y".into()] },
                 folders: if i % 10 == 0 { vec!["b".into()] } else { vec![] },
                 added: i as i64,
+                modified: i as i64 * 2,
                 ..Default::default()
             })
             .collect();
         let mut l = Library { folders, items, ..Default::default() };
         l.reindex();
-        let q: Query = serde_json::from_str(r#"{"filters":{"tags":["x"],"folders":["a"],"shapes":["landscape","square"],"min_star":2,"exts":["jpg","png"]},"desc":true}"#).unwrap();
+        let q: Query = serde_json::from_str(r#"{"filters":{"tags":["x"],"folders":["a"],"shapes":["landscape","square"],"min_star":2,"exts":["jpg","png"],"date":{"by":"added","from":1000,"to":40000}},"desc":true}"#).unwrap();
         let t = std::time::Instant::now();
         let v = select(&l, &q);
         let ms = t.elapsed().as_secs_f64() * 1000.0;
@@ -667,13 +749,106 @@ mod tests {
             .rev()
             .filter(|&i| {
                 let it = &l.items[i];
-                i % 4 == 0 && i % 10 == 0 && it.star >= 2 && it.ext != "gif" && (ShapeFilter::Landscape.matches(it) || ShapeFilter::Square.matches(it))
+                i >= 1000 && i < 40000 && i % 4 == 0 && i % 10 == 0 && it.star >= 2 && it.ext != "gif" && (ShapeFilter::Landscape.matches(it) || ShapeFilter::Square.matches(it))
             })
             .collect();
         assert_eq!(v, want);
         assert!(!v.is_empty());
         // Generous (debug build, a loaded machine): the point is O(items), not a micro-benchmark.
         assert!(ms < 2000.0, "{ms} ms");
+        let h = date_hist(&l, &v, DateBy::Added, Some(&[1000, 20000, 40000]));
+        let stamps: Vec<i64> = v.iter().map(|&i| l.items[i].added).collect();
+        assert_eq!(h.min, stamps.iter().min().copied());
+        assert_eq!(h.max, stamps.iter().max().copied());
+        assert_eq!(h.counts.as_ref().unwrap().iter().sum::<usize>(), v.len());
+    }
+
+    #[test]
+    fn date_filter_in_select() {
+        let mut l = lib();
+        l.items[0].added = 1000;
+        l.items[0].modified = 9000;
+        l.items[1].added = 0;
+        l.items[1].modified = 1000;
+        l.items[2].added = 2000;
+        l.items[2].modified = 3000;
+        let ids = |l: &Library, f: &str| {
+            let q: Query = serde_json::from_str(&format!(r#"{{"filters":{f}}}"#)).unwrap();
+            let mut v: Vec<String> = select(l, &q).into_iter().map(|i| l.items[i].id.clone()).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(ids(&l, r#"{"date":{"by":"added","from":1000,"to":2000}}"#), ["1"]);
+        assert_eq!(ids(&l, r#"{"date":{"by":"added","from":null,"to":2000}}"#), ["1"]);
+        assert_eq!(ids(&l, r#"{"date":{"by":"added","from":0,"to":null}}"#), ["1", "333"]);
+        assert_eq!(ids(&l, r#"{"date":{"by":"added","from":2000}}"#), ["333"]);
+        // An item stamped 0 has no date: out of open ranges too.
+        assert_eq!(ids(&l, r#"{"date":{"by":"added","from":null,"to":null}}"#), ["1", "333"]);
+        assert_eq!(ids(&l, r#"{"date":{"by":"modified","from":null,"to":null}}"#), ["1", "22", "333"]);
+        l.items[2].modified = 0;
+        assert_eq!(ids(&l, r#"{"date":{"by":"modified","from":null,"to":null}}"#), ["1", "22"]);
+        // Combined with other filters (all must hold) and absent = no date filter.
+        assert_eq!(ids(&l, r#"{"tags":["x"],"date":{"by":"added","from":1000,"to":2000}}"#), ["1"]);
+        assert_eq!(ids(&l, r#"{"tags":["x"],"date":{"by":"added","from":2000,"to":3000}}"#), ["333"]);
+        assert_eq!(ids(&l, r#"{"date":null}"#), ["1", "22", "333"]);
+        // The wire form needs `by`; unknown values are refused.
+        assert!(serde_json::from_str::<Filters>(r#"{"date":{"from":0}}"#).is_err());
+        assert!(serde_json::from_str::<Filters>(r#"{"date":{"by":"created","from":0}}"#).is_err());
+        assert!(Filters { date: Some(DateFilter { by: DateBy::Added, from: Some(0), to: None }), ..Default::default() }.active());
+    }
+
+    #[test]
+    fn date_hist_counts() {
+        let mut l = lib();
+        l.items[0].added = 100;
+        l.items[1].added = 0;
+        l.items[2].added = 250;
+        let list = select(&l, &Query::default());
+        let h = date_hist(&l, &list, DateBy::Added, None);
+        assert_eq!((h.min, h.max, h.counts), (Some(100), Some(250), None));
+        let h = date_hist(&l, &list, DateBy::Added, Some(&[0, 100, 200, 300]));
+        assert_eq!(h.counts, Some(vec![0, 1, 1]));
+        let h = date_hist(&l, &list, DateBy::Added, Some(&[100, 200, 300]));
+        assert_eq!(h.counts, Some(vec![1, 1]));
+        // 0 has no date: never in min/max or a count.
+        let h = date_hist(&l, &list, DateBy::Added, Some(&[0, 1]));
+        assert_eq!(h.counts, Some(vec![0]));
+        // Empty list, and bounds shorter than two.
+        let h = date_hist(&l, &[], DateBy::Modified, Some(&[0, 10]));
+        assert_eq!((h.min, h.max, h.counts), (None, None, Some(vec![0])));
+        assert_eq!(date_hist(&l, &list, DateBy::Added, Some(&[0])).counts, Some(vec![]));
+    }
+
+    /// The fixed vectors of the date filter and `date_hist`, shared with `web/tests/tauri_adapter.mjs`:
+    /// both must select the same items and count the same days (open ranges, the end day included,
+    /// 0 timestamps left out, DST days built by the web's `dateBounds` in America/New_York).
+    #[test]
+    fn date_vectors() {
+        let v: serde_json::Value = serde_json::from_str(include_str!("../web/tests/fixtures/date_vectors.json")).unwrap();
+        let items: Vec<Item> = serde_json::from_value(v["items"].clone()).unwrap();
+        let mut l = Library { items, ..Default::default() };
+        l.reindex();
+        for c in v["cases"].as_array().unwrap() {
+            let f: DateFilter = serde_json::from_value(c["wire"].clone()).unwrap();
+            assert_eq!(serde_json::to_value(f).unwrap(), c["wire"], "{c}");
+            let q = Query { filters: Filters { date: Some(f), ..Default::default() }, ..Default::default() };
+            let mut ids: Vec<String> = select(&l, &q).into_iter().map(|i| l.items[i].id.clone()).collect();
+            ids.sort();
+            let want: Vec<String> = c["ids"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+            assert!(want.len() == ids.len() && ids == want, "{c}: got {ids:?}");
+        }
+        for c in v["hist"].as_array().unwrap() {
+            let filters: Filters = serde_json::from_value(c["filters"].clone()).unwrap();
+            let by: DateBy = serde_json::from_value(c["by"].clone()).unwrap();
+            let q = Query { filters, ..Default::default() };
+            let list = select(&l, &q);
+            let bounds: Option<Vec<i64>> = serde_json::from_value(c["bounds"].clone()).unwrap();
+            let h = date_hist(&l, &list, by, bounds.as_deref());
+            assert_eq!(h.min, c["min"].as_i64(), "{c}");
+            assert_eq!(h.max, c["max"].as_i64(), "{c}");
+            let want: Option<Vec<usize>> = serde_json::from_value(c["counts"].clone()).unwrap();
+            assert_eq!(h.counts, want, "{c}");
+        }
     }
 
     /// The fixed vectors of the colour filter, shared with `web/tests/tauri_adapter.mjs`: the phone's

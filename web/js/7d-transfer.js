@@ -300,7 +300,7 @@ async function folderImportStart() {
       <span class="dlg-ic">${ico("folder")}</span><h3>${t("미디어 폴더 가져오기")}</h3>
       <p class="body-text">${esc(t("'{0}' 폴더가 스크랩북 맨 위의 폴더가 되고, 하위 폴더도 같은 모양으로 만들어집니다. 파일은 암호화해서 추가하고, 고른 폴더는 읽기만 합니다", p.name))}</p>
       <div class="group" id="fi-sum">
-        ${xfRow(t("그림·동영상·링크"), `${xfN(p.files)}${exts ? " (" + exts + ")" : ""}`, "fi-files")}
+        ${xfRow(t("그림·동영상·PDF·링크"), `${xfN(p.files)}${exts ? " (" + exts + ")" : ""}`, "fi-files")}
         ${xfRow(t("크기"), fmtSize(p.bytes || 0))}
         ${xfRow(t("하위 폴더"), xfN(p.folders))}
         ${p.already ? xfRow(t("이미 가져온 파일"), xfN(p.already), "fi-already") : ""}

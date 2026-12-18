@@ -16,12 +16,14 @@
 // formats than the browser (AVIF, ICO, SVG), and a library synced from such a
 // desktop brings those records without one. The page decodes the original it
 // can already show (the viewer, a board) and stores the preview made from it.
+// PDFs get the first page rendered by the isolated PDF frame (pdfOpen, 4e-pdf.js)
+// when their original is on this device (the desktop makes no preview of a PDF).
 const VP = {
   queue: [], tried: new Set(), failed: new Set(), why: new Map(), visible: new Set(),
   busy: false, timer: 0, results: [], flushTimer: 0, gap: 300,
 };
 
-/** Largest picture whose preview is made here: it is read whole and decoded in this page. */
+/** Largest picture or PDF whose preview is made here: it is read whole and decoded in this page. */
 const PAGE_PICTURE_MAX = 64 * 1024 * 1024;
 
 /** Pictures the desktop's WebView2 (Chromium) never decodes: reading their originals there would only fail.
@@ -33,8 +35,11 @@ const pagePicture = (it) =>
   (it.mime || "").startsWith("image/") && !it.board && !it.clip && it.ext !== "url" && (it.size || 0) <= PAGE_PICTURE_MAX &&
   !(DS.kind === "tauri" && WEBVIEW_UNREADABLE.has(it.mime));
 
-/** An entry whose missing preview the page can make: a video's frame, or a picture it decodes. */
-const pagePreviewable = (it) => isVideo(it) || pagePicture(it);
+/** A PDF the page may make a preview of (no board or clip; not too big). */
+const pagePdf = (it) => isPdf(it) && !it.board && !it.clip && !it.pending && (it.size || 0) <= PAGE_PICTURE_MAX;
+
+/** An entry whose missing preview the page can make: a video's frame, a picture it decodes, or a PDF's first page. */
+const pagePreviewable = (it) => isVideo(it) || pagePicture(it) || pagePdf(it);
 
 /** A picture's preview from its original on this device; undefined when the original is not here, null when this browser cannot decode it. */
 async function pagePicturePreview(it, out) {
@@ -43,6 +48,38 @@ async function pagePicturePreview(it, out) {
   const prev = it.mime === "image/svg+xml" ? await svgPreviewFrom(blob) : await picturePreviewFrom(blob);
   if (!prev) out.why = "decode: not a picture this browser reads";
   return prev;
+}
+
+/** A PDF's first page as its preview (a PNG at preview size, with the first page's shape): from the original held
+ *  here. undefined when the original is not here, null when the document cannot be opened or drawn (a password, a
+ *  damaged file). The offscreen frame is closed before returning. */
+async function pagePdfPreview(it, out) {
+  const blob = await DS.heldPicture(it);
+  if (!blob) return undefined;
+  let bytes;
+  try { bytes = await blob.arrayBuffer(); } catch (_) { out.why = "pdf: read"; return null; }
+  // A password-protected PDF sends `password`; the queue does not ask for one here, so it fails once rather than
+  // waiting on the open. `onError` also catches errors the frame reports without an id.
+  let fail;
+  const failed = new Promise((_, rej) => { fail = (code) => rej(Object.assign(new Error("pdf " + code), { code })); });
+  const h = pdfOpen(bytes, {
+    offscreen: true, title: it.name,
+    onPassword: () => fail("password"),
+    onError: (code) => fail(code),
+  });
+  try {
+    await Promise.race([h.ready, failed]);
+    const t = await Promise.race([h.thumbSize(PREVIEW_MAX), failed]);
+    const bmp = await createImageBitmap(t.blob).catch(() => null);
+    const sample = bmp ? sample48((ctx, w, hh) => ctx.drawImage(bmp, 0, 0, w, hh), bmp.width, bmp.height) : null;
+    if (bmp && bmp.close) bmp.close();
+    return { thumb: t.blob, width: t.width, height: t.height, palette: sample ? sample.palette : [], palette_w: sample ? sample.weights : [] };
+  } catch (e) {
+    out.why = "pdf: " + ((e && (e.code || e.message)) || e);
+    return null;
+  } finally {
+    h.close();
+  }
 }
 
 /** Cards on screen that could get a preview (renderVisible, once per frame). */
@@ -88,6 +125,16 @@ async function videoPreviewPump() {
   if (!it || !pagePreviewable(it) || it.has_thumb) { videoPreviewSoon(0); return; }
   VP.busy = true;
   try {
+    if (isPdf(it)) {
+      const out = {};
+      const prev = await pagePdfPreview(it, out);
+      if (prev) VP.results.push([it, prev]);
+      else {
+        VP.failed.add(id);
+        if (prev === null) { VP.why.set(id, out.why); console.warn("pdf preview", it.name, out.why); }
+      }
+      return;
+    }
     if (!isVideo(it)) {
       const out = {};
       const prev = await pagePicturePreview(it, out);

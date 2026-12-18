@@ -403,6 +403,20 @@ impl Shell {
             "export" | "export_library" => one("dir"),
             // The folder a file another app saved is moved into.
             "plain_copy_keep" => one("dir"),
+            // The folder dragged-out files are kept in: picked in `pick_folder`, the default one, or the one saved already.
+            "set_settings" => match v.get("drag_keep_dir").and_then(|x| x.as_str()).map(str::trim).filter(|p| !p.is_empty()) {
+                Some(p) => {
+                    let path = Path::new(p);
+                    let is_default = gleanash::control::drag_keep_default().is_some_and(|d| norm(Path::new(&d)) == norm(path));
+                    let saved = self.control.drag_keep_dir().is_some_and(|d| norm(Path::new(&d)) == norm(path));
+                    if self.grants.allows(path) || is_default || saved {
+                        Ok(())
+                    } else {
+                        Err(Shell::not_chosen(p))
+                    }
+                }
+                None => Ok(()),
+            },
             "create" | "join" => one("dir"),
             // The connect screen asks for the free space of the folder just chosen.
             "disk_free" => one("dir"),

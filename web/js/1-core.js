@@ -7,9 +7,11 @@
 const P = {
   all: '<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
   search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
+  toc: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" style="stroke-width:2.6"/>',
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   more: '<path d="M6 12h.01M12 12h.01M18 12h.01" style="stroke-width:2.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
   close: '<path d="m6.5 6.5 11 11m0-11-11 11"/>',
   // `back`: leave a screen for the one under it (the phone's viewer, a step of the start screen); `chev`: opens
   // something further (a row, a tree node). Moving through a history is `arrowLeft` / `arrowRight`; closing an
@@ -216,6 +218,8 @@ const cleanTag = (t) => t.trim().replace(/^#+/, "").trim().split(/\s+/).join(" "
 const isVideo = (it) => (it.mime || "").startsWith("video/");
 /** Audio (mp3, wav, ogg ...): played in the viewer with the same bar and loop as a video. */
 const isAudio = (it) => (it.mime || "").startsWith("audio/");
+/** A PDF document: its card and board element show the first page's preview and a PDF badge. */
+const isPdf = (it) => (it.mime || "") === "application/pdf";
 /** Has a timeline: the viewer shows it with the player bar. */
 const isMedia = (it) => isVideo(it) || isAudio(it);
 /** Video types by file extension (shared/src/lib.rs mime_for_ext): a browser gives some of these files
@@ -342,6 +346,8 @@ const SHAPES = ["landscape", "portrait", "square", "panorama"];
 // (Declared before S: `loadFilters` reads them while S is being made.)
 /** The kinds the filter popover offers (listing::KindFilter; "" = every kind). */
 const KINDS = ["image", "video", "audio", "link", "board"];
+/** The date filter's modes (listing::DateFilter::by). Declared before S too: `loadFilters` reads it while S is being made. */
+const DATE_BYS = ["added", "modified"];
 
 // ------------------------------------------------------------------ the colour filter's colour space and rule
 // listing.rs's twin. "OkHsv" here: h = OKLCH hue in degrees, s = chroma / the chroma of
@@ -499,7 +505,7 @@ const S = {
   filters: loadFilters(),
 };
 /** The empty filter set, and the remembered one (unknown or broken values dropped). */
-function noFilters() { return { tags: [], folders: [], shapes: [], min_star: 0, exts: [], kind: "", color: null }; }
+function noFilters() { return { tags: [], folders: [], shapes: [], min_star: 0, exts: [], kind: "", color: null, date: null }; }
 /**
  * A colour filter value from anything stored or typed: {h, s, v, dh, ds, dv} in range (listing::ColorFilter), or null.
  * h (degrees, kept to 0.000001), s and v (percent, to 0.001) give back the very colour that was picked (the cusp table
@@ -520,6 +526,54 @@ function cleanColor(c) {
   const x = rgbToOkHsv(rgb);
   return { ...colour(x.h, x.s * 100, x.v * 100), ...COLOR_RANGES };
 }
+// ------------------------------------------------------------------ the date filter (listing::DateFilter)
+// S.filters.date = {by: "added"|"modified", from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""} | null.
+// A local calendar day; "" is an open end. The dispatcher (and the phone's select) get
+// [from 00:00, the day after to 00:00) in ms from `dateBounds`; Rust knows no time zone.
+/** A "YYYY-MM-DD" local day as {y, m, d} when it names a real day, else null. */
+function parseDay(day) {
+  if (typeof day !== "string") return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return null;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const dt = new Date(y, mo - 1, d);
+  if (y < 100) dt.setFullYear(y);
+  return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? { y, m: mo, d } : null;
+}
+/** The local midnight (ms) of a calendar day (calendar components: DST-safe). */
+function dayStart(p) {
+  const dt = new Date(p.y, p.m - 1, p.d);
+  if (p.y < 100) dt.setFullYear(p.y);
+  return dt.getTime();
+}
+/** The local day "YYYY-MM-DD" of a timestamp (ms). */
+function dayKey(ms) {
+  const d = new Date(ms), p = (x) => String(x).padStart(2, "0");
+  return `${String(d.getFullYear()).padStart(4, "0")}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+/** What `loadFilters` keeps of a stored date filter (broken values and empty ranges: null). */
+function cleanDate(d) {
+  if (!d || typeof d !== "object" || !DATE_BYS.includes(d.by)) return null;
+  const from = d.from == null ? "" : d.from, to = d.to == null ? "" : d.to;
+  if (typeof from !== "string" || typeof to !== "string") return null;
+  if ((from && !parseDay(from)) || (to && !parseDay(to))) return null;
+  return (from || to) ? { by: d.by, from, to } : null;
+}
+/**
+ * S.filters.date as the wire (`listing::DateFilter`) and the phone's `select` use it:
+ * {by, from: ms|null, to: ms|null}, the half-open range [from 00:00, day after to 00:00)
+ * in local time (the end day is included; `new Date(y, m, d)` on calendar components, DST-safe).
+ * null when there is no date filter. The fixed vectors are in web/tests/fixtures/date_vectors.json.
+ */
+function dateBounds(d) {
+  if (!d || typeof d !== "object" || !DATE_BYS.includes(d.by)) return null;
+  const from = d.from == null ? "" : d.from, to = d.to == null ? "" : d.to;
+  if (typeof from !== "string" || typeof to !== "string") return null;
+  const p1 = from ? parseDay(from) : null, p2 = to ? parseDay(to) : null;
+  if ((from && !p1) || (to && !p2) || (!p1 && !p2)) return null;
+  return { by: d.by, from: p1 ? dayStart(p1) : null, to: p2 ? dayStart({ y: p2.y, m: p2.m, d: p2.d + 1 }) : null };
+}
 function loadFilters() {
   const f = noFilters();
   try {
@@ -529,11 +583,12 @@ function loadFilters() {
     f.min_star = Math.max(0, Math.min(5, x.min_star | 0));
     if (KINDS.includes(x.kind)) f.kind = x.kind;
     f.color = cleanColor(x.color);
+    f.date = cleanDate(x.date);
   } catch (_) { /* none */ }
   return f;
 }
 /** How many filters are on (the toolbar button's badge). */
-const filterCount = (f = S.filters) => f.tags.length + f.folders.length + f.shapes.length + f.exts.length + (f.min_star ? 1 : 0) + (f.kind ? 1 : 0) + (f.color ? 1 : 0);
+const filterCount = (f = S.filters) => f.tags.length + f.folders.length + f.shapes.length + f.exts.length + (f.min_star ? 1 : 0) + (f.kind ? 1 : 0) + (f.color ? 1 : 0) + (f.date ? 1 : 0);
 /** The same rule as listing::KindFilter::matches: an image is every file that is no video, no audio, no address-only entry and no mood board. */
 function kindMatches(k, it) {
   const link = it.ext === "url" || (!it.fk && !!it.url);

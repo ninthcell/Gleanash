@@ -11,6 +11,10 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
+// The date vectors are local days in America/New_York (a 23-hour and a 25-hour DST day); set
+// before any Date call so `dateBounds` builds the ms the fixed vectors expect.
+process.env.TZ = "America/New_York";
+
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REC = JSON.parse(fs.readFileSync(path.join(ROOT, "web/tests/fixtures/dispatcher.json"), "utf8"));
 let failed = 0;
@@ -169,6 +173,94 @@ ctx.__lib.items[2].palette_w = [10, 10, 10, 70];
 check("phone: recorded shares, not the rank, where the item has them", phoneIds(old) === "red,speck" && phoneIds(blue) === "blue,speck", [phoneIds(old), phoneIds(blue)]);
 run(`S.lib = null;`);
 
+// ---------------------------------------------------------------- the date filter and date_hist: the same fixed vectors as src/listing.rs `date_vectors`
+const DV = JSON.parse(fs.readFileSync(path.join(ROOT, "web/tests/fixtures/date_vectors.json"), "utf8"));
+ctx.__dv = DV;
+// dateBounds: local days -> [from 00:00, the day after to 00:00) ms (DST days, open ends).
+const db = (x) => stable(run(`dateBounds(${JSON.stringify(x)})`));
+const badBounds = DV.cases.filter((c) => db(c.date) !== stable(c.wire)).map((c) => [c.note, run(`dateBounds(${JSON.stringify(c.date)})`), c.wire]);
+check(`dateBounds: ${DV.cases.length} fixed days agree with listing::DateFilter (DST, open ranges, included end day)`, badBounds.length === 0 && DV.cases.length >= 8, badBounds);
+check("dateBounds: broken or empty values are no date filter", [null, { by: "created", from: "2026-12-01" }, { by: "added", from: "2026-02-30" }, { by: "added", from: "", to: "" }, { by: "added", from: "2026-12-1" }, { by: "added", from: 5 }].every((x) => db(x) === "null"));
+const dItems = DV.items.map((x) => ({ name: x.id, ext: "png", tags: [], folders: [], annotation: "", url: "", star: 0, deleted: false, ...x }));
+ctx.__lib = { items: dItems, folders: [] };
+run(`S.lib = __lib;`);
+const dq = (filters) => ({ view: "all", search: "", sort: "added", filters });
+const badSelect = DV.cases.filter((c) => {
+  const r = run("HWasmSource").list(dq({ date: c.date }), 0, 100).items.map((i) => i.id).sort();
+  return stable(r) !== stable(c.ids);
+});
+check(`date filter: ${DV.cases.length} fixed vectors agree with listing::select (added/modified, open ends, end included, zero stamp)`, badSelect.length === 0 && DV.cases.length >= 8, badSelect);
+const badWire = DV.cases.filter((c) => stable(W(dq({ date: c.date })).filters.date) !== stable(c.wire));
+check("query: the date filter goes to the dispatcher as listing::DateFilter {by, from, to} ms (null = open)", badWire.length === 0, badWire);
+check("query: an empty date filter adds nothing", stable(W(dq({ date: { by: "added", from: "", to: "" } }))) === stable({ search: "", filters: {}, sort: "Added", desc: true, view: "all" }));
+const badHist = DV.hist.filter((c) => {
+  const r = run("HWasmSource").date_hist(dq(c.filters), c.by, c.bounds);
+  return stable({ min: r.min, max: r.max, counts: r.counts }) !== stable({ min: c.min, max: c.max, counts: c.counts });
+});
+check(`phone date_hist: ${DV.hist.length} fixed vectors agree with listing::date_hist`, badHist.length === 0 && DV.hist.length >= 6, badHist);
+// date_hist leaves the date filter in its query out (the calendar counts without its own filter).
+const dhIgnore = run("HWasmSource").date_hist(dq({ ...DV.hist[0].filters, date: { by: "added", from: "2099-01-01", to: "" } }), "added", DV.hist[0].bounds);
+check("phone date_hist: the date filter in the query is left out", stable({ min: dhIgnore.min, max: dhIgnore.max, counts: dhIgnore.counts }) === stable({ min: DV.hist[0].min, max: DV.hist[0].max, counts: DV.hist[0].counts }));
+// Remembered date filter: kept when valid, dropped when broken, counted as one filter.
+store.set("filters", JSON.stringify({ date: { by: "modified", from: "2026-12-01", to: "" } }));
+check("remembered filters: a date filter comes back and counts as one", stable(run(`loadFilters().date`)) === stable({ by: "modified", from: "2026-12-01", to: "" }) && run(`filterCount(loadFilters())`) === 1 && run(`loadFilters().date`) !== undefined);
+store.set("filters", JSON.stringify({ date: { by: "created", from: "2026-12-01", to: "" } }));
+check("remembered filters: a broken date filter is dropped", run(`loadFilters().date`) === null);
+store.set("filters", JSON.stringify({ date: { by: "added", from: "2026-02-30", to: "" } }));
+check("remembered filters: a date that is not a day is dropped", run(`loadFilters().date`) === null);
+check("noFilters has date: null", run(`noFilters().date`) === null && run(`filterCount(noFilters())`) === 0);
+// The whole-period histogram (DS.dateHist): {from, to, days}; the phone and the desktop give the same.
+run(`var __dhOrig = HWasmSource.date_hist, __dhCalls = 0; HWasmSource.date_hist = function(q, by, bounds) { __dhCalls++; return __dhOrig.call(HWasmSource, q, by, bounds); };`);
+const wantDay = (day) => Math.round((Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) - Date.UTC(2026, 2, 8)) / 86400000);
+const ph = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "added")`);
+const phCalls = run("__dhCalls");
+check("phone dateHist: {from, to, days} from the earliest to the latest item day, zero stamps left out", ph.from === "2026-03-08" && ph.to === "2026-12-18" && ph.days.length === wantDay("2026-12-18") + 1 && ph.days[wantDay("2026-03-08")] === 2 && ph.days[wantDay("2026-03-09")] === 1 && ph.days[wantDay("2026-11-01")] === 1 && ph.days[wantDay("2026-12-17")] === 2 && ph.days[wantDay("2026-12-18")] === 1 && ph.days.reduce((a, b) => a + b, 0) === 7, ph);
+const ph2 = await run(`HWasmSource.dateHist(${JSON.stringify(dq({ date: { by: "modified", from: "2026-12-01", to: "" } }))}, "added")`);
+check("phone dateHist: cached by (query without date, rev, by); the date filter is left out", phCalls === 2 && run("__dhCalls") === 2 && stable(ph2) === stable(ph), [phCalls, run("__dhCalls")]);
+const phMod = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "modified")`);
+check("phone dateHist: another mode is another key (modified: a..e, f, m, z — z's added 0 does not matter)", phMod.from === "2026-03-07" && phMod.to === "2026-12-17" && phMod.days.reduce((a, b) => a + b, 0) === 8 && run("__dhCalls") === 4, phMod.from + ".." + phMod.to);
+// No items: an empty histogram (opening or changing a library drops the cache).
+ctx.__emptyLib = { items: [], folders: [] };
+run(`var __savedLib = S.lib; S.lib = __emptyLib; clearDateHist();`);
+const phEmpty = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "added")`);
+check("phone dateHist: no items gives an empty histogram", stable(phEmpty) === stable({ from: "", to: "", days: [] }), phEmpty);
+run(`S.lib = __savedLib; clearDateHist(); HWasmSource.date_hist = __dhOrig;`);
+// Desktop: first without bounds (min/max), then with the day bounds (counts); same answer as the phone.
+emit("gl:event", { v: 1, ev: "library", rev: 42, full: false, items: [], removed: [], replaced: [], folders: src.folders() });
+{
+  const real = transport.call;
+  const dhistCalls = [];
+  const stampsFor = (by) => DV.items.map((i) => (by === "modified" ? i.modified : i.added) || 0).filter((t) => t !== 0).sort((a, b) => a - b);
+  transport.call = async (env) => {
+    if (env.cmd === "date_hist") {
+      dhistCalls.push(env);
+      sent.push(env);
+      const stamps = stampsFor(env.by), min = stamps.length ? stamps[0] : null, max = stamps.length ? stamps[stamps.length - 1] : null;
+      let counts = null;
+      if (env.bounds) {
+        counts = new Array(Math.max(0, env.bounds.length - 1)).fill(0);
+        if (env.bounds.length >= 2 && stamps.length) {
+          let k = 0;
+          const last = env.bounds[env.bounds.length - 1];
+          for (const ts of stamps) { if (ts < env.bounds[0]) continue; if (ts >= last) break; while (ts >= env.bounds[k + 1]) k++; counts[k]++; }
+        }
+      }
+      return { v: 1, id: env.id, ok: true, result: { rev: 42, min, max, counts } };
+    }
+    return real(env);
+  };
+  const tq = dq({ date: { by: "added", from: "", to: "2026-03-08" } });
+  const dh = await src.dateHist(tq, "added");
+  check("desktop dateHist: first without bounds for min/max, then with the local day bounds; the date filter is left out", dhistCalls.length === 2 && !("bounds" in dhistCalls[0]) && Array.isArray(dhistCalls[1].bounds) && dhistCalls[1].bounds.length === dh.days.length + 1 && dhistCalls.every((e) => !e.query.filters.date) && dhistCalls[1].bounds[0] === Date.UTC(2026, 2, 8, 5) && dhistCalls[1].bounds[1] === Date.UTC(2026, 2, 9, 4), dhistCalls.map((e) => [Object.keys(e), e.bounds && e.bounds.length]));
+  check("desktop dateHist: the same {from, to, days} as the phone", stable(dh) === stable(ph), [dh.from, dh.to, dh.days.length, ph.days.length]);
+  const again = await src.dateHist(tq, "added");
+  check("desktop dateHist: cached by (query without date, rev, by), no call at the same rev", stable(again) === stable(dh) && dhistCalls.length === 2, dhistCalls.length);
+  await src.dateHist(dq({}), "modified");
+  check("desktop dateHist: another mode asks again", dhistCalls.length === 4, dhistCalls.length);
+  transport.call = real;
+}
+run(`S.lib = null;`);
+
 // ---------------------------------------------------------------- change events: applied in place, then the pages again
 // (the recording's later "all" page is after the folder was locked: queue the two-item page again)
 for (const [k, q] of answers) if (k.includes('"cmd":"list"') && k.includes('"view":"all"') && !k.includes("kind")) q.unshift(REC.pairs.find((p) => p.ans.ok && p.ans.result && p.ans.result.total === 2 && p.req.query.view === "all" && !p.req.query.filters.kind).ans, REC.pairs.find((p) => p.ans.ok && p.ans.result && p.ans.result.total === 2 && p.req.query.view === "all" && !p.req.query.filters.kind).ans);
@@ -230,8 +322,10 @@ check("setPreview: the frame as base64 with its size and shares (the shell seals
   ctx.fetch = async (url, init) => { asked.push({ url, init }); return { ok: true, blob: async () => new Blob([new Uint8Array([9, 9])]) }; };
   const pic = await src.heldPicture({ id: REC.ids[0], ext: "avif", mime: "image/avif" });
   check("heldPicture: the original from /o/<id>, without credentials", pic instanceof Blob && pic.size === 2 && asked.length === 1 && asked[0].url === `http://gl.localhost/o/${REC.ids[0]}` && asked[0].init.credentials === "omit", asked);
+  const doc = await src.heldPicture({ id: REC.ids[0], ext: "pdf", mime: "application/pdf" });
+  check("heldPicture: a PDF's original too (the page renders its first page from it)", doc instanceof Blob && doc.size === 2 && asked.length === 2 && asked[1].url === `http://gl.localhost/o/${REC.ids[0]}`, asked);
   check("heldPicture: null for a video or an address-only item, nothing fetched",
-    (await src.heldPicture({ id: REC.ids[0], mime: "video/mp4" })) === null && (await src.heldPicture({ id: REC.ids[0], mime: "image/avif", pending: true })) === null && asked.length === 1);
+    (await src.heldPicture({ id: REC.ids[0], mime: "video/mp4" })) === null && (await src.heldPicture({ id: REC.ids[0], mime: "image/avif", pending: true })) === null && asked.length === 2);
   ctx.fetch = async () => ({ ok: false, status: 404 });
   check("heldPicture: null when the shell does not serve it", (await src.heldPicture({ id: REC.ids[0], mime: "image/avif" })) === null);
   delete ctx.fetch;

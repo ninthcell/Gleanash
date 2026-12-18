@@ -843,6 +843,52 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .viewer:has(.slide:nth-child(2) .vstate:not(.strip):not([data-state="nopicture"])) .v-src { bottom: calc(var(--safe-b) + 150px); }
 .viewer.chrome-off .v-src:not(.over-bar), html:not(.desk) .viewer.chrome-off .v-src, .viewer:has(.slide:nth-child(2) .vbar:not(.on)) .v-src.over-bar, .viewer:has(.slide:nth-child(2) .vbar.vb-hold) .v-src.over-bar { opacity: 0; visibility: hidden; } /* (vb-hold: the ruler is there) */
 .viewer.with-info .v-src { display: none; }
+/* PDF slide: the isolated frame fills the slide; the page/zoom bar floats above it */
+.viewer .slide .pdf-view { position: absolute; inset: 0; background: #202124; }
+.viewer .slide .pdf-view iframe { display: block; width: 100%; height: 100%; border: 0; background: #202124; }
+.viewer .slide .pdf-err .pdf-msg { color: #f0d8d4; max-width: 420px; }
+.viewer .v-pdf {
+  position: absolute; left: 50%; bottom: calc(var(--safe-b) + 16px); transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 6px 8px; border-radius: 999px;
+  background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .14); color: #f2f3f5;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.viewer .v-pdf[hidden] { display: none; }
+.viewer .v-pdf .sp { flex: 1; min-width: 8px; }
+.viewer .v-pdf .v-pdf-page { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.viewer .v-pdf .v-pdf-page input { width: 3.4em; height: 32px; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .22); border-radius: 9px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; text-align: center; padding: 0 2px; -moz-appearance: textfield; }
+.viewer .v-pdf .v-pdf-page input::-webkit-outer-spin-button, .viewer .v-pdf .v-pdf-page input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.viewer .v-pdf .v-pdf-b { width: 36px; height: 36px; }
+.viewer .v-pdf .v-pdf-b:disabled, .viewer .v-pdf-find .v-pdf-b:disabled, .viewer .v-pdf-toc .v-pdf-b:disabled { opacity: .4; }
+.viewer .v-pdf .v-pdf-pct { height: 36px; min-width: 54px; justify-content: center; font-variant-numeric: tabular-nums; cursor: pointer; }
+.viewer .v-pdf .pill.photo, .viewer .v-pdf .rbtn.photo { background-color: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #f2f3f5; --state-rgb: 255, 255, 255; }
+.viewer .v-pdf-find {
+  position: absolute; left: 50%; bottom: calc(var(--safe-b) + 68px); transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 6px 8px; border-radius: 999px;
+  background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .14); color: #f2f3f5;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.viewer .v-pdf-find input { width: min(180px, 38vw); height: 32px; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .22); border-radius: 9px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; padding: 0 8px; outline: none; }
+.viewer .v-pdf-find input::placeholder { color: rgba(242, 243, 245, .55); }
+.viewer .v-pdf-find .v-pdf-fcount { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 42px; text-align: center; color: #d6d8dc; }
+.viewer .v-pdf-find .v-pdf-b { width: 32px; height: 32px; }
+.viewer .v-pdf-find .pill.photo, .viewer .v-pdf-find .rbtn.photo, .viewer .v-pdf-toc .pill.photo, .viewer .v-pdf-toc .rbtn.photo { background-color: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #f2f3f5; --state-rgb: 255, 255, 255; }
+.viewer .v-pdf-toc {
+  position: absolute; right: 16px; top: calc(var(--safe-t) + var(--ios-top-blur) + 62px); bottom: calc(var(--safe-b) + 72px); z-index: 3;
+  width: min(320px, calc(100% - 32px)); display: flex; flex-direction: column; overflow: hidden;
+  background: rgba(20, 22, 26, .88); border: 1px solid rgba(255, 255, 255, .14); border-radius: 16px; color: #f2f3f5;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.viewer .v-pdf-toc-h { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 8px 8px 8px 14px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
+.viewer .v-pdf-toc-h b { font-size: 14px; font-weight: 600; }
+.viewer .v-pdf-toc-list { flex: 1; overflow-y: auto; padding: 6px 0 8px; overscroll-behavior: contain; }
+.viewer .v-pdf-toc-l { list-style: none; margin: 0; padding: 0; }
+.viewer .v-pdf-toc-item { display: block; width: 100%; box-sizing: border-box; border: 0; background: none; color: inherit; text-align: left; font: inherit; font-size: 13px; line-height: 1.35; padding: 7px 12px; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.viewer .v-pdf-toc-item:hover, .viewer .v-pdf-toc-item:focus-visible { background: rgba(255, 255, 255, .1); outline: none; }
+.viewer .v-pdf-toc-item:disabled { opacity: .5; cursor: default; }
+.desk .viewer .v-pdf { bottom: 24px; }
+.desk .viewer .v-pdf-find { bottom: 76px; }
+.desk .viewer .v-pdf-toc { top: 92px; bottom: 76px; right: 20px; }
 .viewer .vtop { position: absolute; left: 16px; right: 16px; top: calc(var(--safe-t) + var(--ios-top-blur) + 11px);z-index: 2; display: flex; align-items: center; gap: 8px; transition: opacity .2s; }
 .viewer .vtop .sp { flex: 1; }
 .viewer .vtop .rbtn svg { stroke-width: 2; }
@@ -1739,6 +1785,45 @@ html.desk.side-off { --grid-left: 16px; }
 :is(.d-pop, .fsheet) .cp-rng { display: contents; }
 :is(.d-pop, .fsheet) .cp-rng input[type="range"] { width: 100%; min-width: 0; padding: 0; min-height: 28px; height: 28px; border: 0; background: none; accent-color: var(--accent); }
 :is(.d-pop, .fsheet) .cp-rng output { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
+/* the date filter (web/js/7h-datepick.js): mode chips, two date fields, month navigation, the 7×6 calendar with one ink circle per day and the range band */
+.fp-date .dp-mode { gap: 6px; }
+.fp-date .dp-inputs { display: flex; align-items: center; gap: 6px; }
+.fp-date .dp-in { min-height: 32px; height: 32px; width: 0; flex: 1; padding: 0 10px; border-radius: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.fp-date .dp-in.focus { outline: 2px solid var(--focus); border-color: transparent; }
+.fp-date .dp-in.bad { outline: 2px solid var(--danger); border-color: transparent; }
+.fp-date .dp-dash { color: var(--muted); }
+.fp-date .dp-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+.fp-date .dp-nav b { font-size: 13.5px; }
+.fp-date .dp-nav .copybtn svg { width: 16px; height: 16px; }
+.fp-date .copybtn.hot { --st: rgba(var(--state-rgb), var(--hover-a)); }
+.dp-grid { display: grid; justify-content: center; row-gap: 0; }
+.dp-wd { text-align: center; font-size: 11px; color: var(--muted); padding: 2px 0 4px; }
+.dp-d { position: relative; display: grid; place-items: center; font-size: 12.5px; font-variant-numeric: tabular-nums; cursor: pointer; }
+.dp-d:focus-visible { outline-offset: -2px; border-radius: 8px; }
+.dp-d .num { position: relative; z-index: 3; }
+.dp-d.out .num { opacity: .35; }
+.dp-d.future .num { opacity: .45; }
+.dp-d.today .num { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1.5px; }
+.dp-d.end .num { font-weight: 700; }
+.dp-d > svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dp-dot { z-index: 1; stroke: none; }
+.dp-dot circle { fill: rgba(var(--ink-rgb), .2); }
+.dp-ring { z-index: 2; }
+.dp-ring circle { fill: none; stroke: var(--ink); stroke-width: 2; }
+.dp-ring.pv circle { stroke-dasharray: 3 3; stroke-width: 1.5; }
+.dp-band { position: absolute; top: 50%; translate: 0 -50%; z-index: 0; background: rgba(var(--ink-rgb), .09); pointer-events: none; }
+.dp-band.pv { background: rgba(var(--ink-rgb), .045); }
+.dp-tip { position: absolute; z-index: 5; bottom: calc(100% - 2px); left: 50%; translate: -50% 0; white-space: nowrap; font-size: 11.5px; padding: 3px 8px; border-radius: 8px; background: var(--ink); color: var(--base); pointer-events: none; }
+.fp-date .dp-sum { font-size: 12px; color: var(--muted); min-height: 18px; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
+.fp-date .dp-sum b { color: var(--ink); font-weight: 600; }
+.fp-date .dp-hint::before { content: "·"; margin-right: 6px; }
+.fp-date .dp-err { color: var(--danger); }
+.fsheet .fp-date .dp-in { min-height: 40px; height: 40px; font-size: 16px; }
+.fsheet .fp-date .dp-nav b { font-size: 16px; }
+.fsheet .fp-date .copybtn { width: 40px; height: 40px; }
+.fsheet .dp-d { font-size: 15px; }
+.fsheet .dp-wd { font-size: 12.5px; }
+.fsheet .fp-date .dp-sum { font-size: 13.5px; }
 /* The filter as a phone sheet: the popover's panel, with bigger touch targets */
 .fsheet { --scroll-flex-gap: 4px; display: flex; flex-direction: column; gap: var(--scroll-flex-gap); }
 .fsheet .fp-head { padding-top: 4px; }

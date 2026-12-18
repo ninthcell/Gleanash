@@ -302,6 +302,8 @@ async function deskEnter() {
   DK.hist = [S.view]; DK.hi = 0;
   DK.demo = !!(DS.isDemo && DS.isDemo());
   DK.free = null;
+  // Own drags of kept files come back from the keep folder (`isOwnDragPath`).
+  DS.settings().then((s) => { DRAG_KEEP_DIR = (s && s.drag_keep_dir) || ""; }, () => {});
   loadOrigFree();
   clearInterval(DK.freeTimer);
   DK.freeTimer = setInterval(loadOrigFree, 15000);
@@ -309,6 +311,7 @@ async function deskEnter() {
   document.documentElement.classList.toggle("insp-on", DK.inspector);
   renderShell();
   refresh();
+  if (typeof pdfPosSweepSoon === "function") pdfPosSweepSoon(); // reading positions of gone or now locked PDFs
   plainOpened(); // decrypted temp copies that exist (7f-plain.js)
   // Just restored from a backup: what to do next (7c-backup.js).
   if (DK.afterRestore) { const kind = DK.afterRestore; DK.afterRestore = false; setTimeout(() => openRestored(kind), 300); }
@@ -988,7 +991,9 @@ function bindMarquee(pane) {
 // "copy" (another program took it), "inside" (dropped on this window: `drop` at x, y, CSS pixels), "none",
 // "released" (the button was up before it could start). `note`: added to the "exported" toast (boards left out);
 // `quiet`: the page saw the button go up itself (no "released" toast).
-const DRAG_OUT = { stop: null, over: null, drop: null, note: "", quiet: false };
+const DRAG_OUT = { stop: null, over: null, drop: null, note: "", quiet: false, active: false };
+/** Shown once per app run: the notice for an app drop that keeps nothing, and the keep-folder confirmation. */
+const DRAG_NOTICE = { appWarned: false, keptShown: false };
 function onDragOutEvent(ev) {
   if (ev.kind === "own_drag") {
     const dpr = window.devicePixelRatio || 1;
@@ -996,18 +1001,35 @@ function onDragOutEvent(ev) {
     return;
   }
   if (ev.state === "started") {
+    DRAG_OUT.active = true;
     const stop = DRAG_OUT.stop;
     DRAG_OUT.stop = null;
     if (stop) stop();
     return;
   }
   if (ev.state !== "end") return;
+  DRAG_OUT.active = false;
   const { note, quiet, drop, over } = DRAG_OUT;
   Object.assign(DRAG_OUT, { stop: null, over: null, drop: null, note: "", quiet: false });
   if (over) over(null, null);
   if (ev.error) toast(ev.error, "err");
-  else if (ev.result === "copy") toast([t("{0}개를 내보냈습니다", ev.n), note].filter(Boolean).join(" · "), "ok");
-  else if (ev.result === "inside") { if (drop && ev.x != null) drop(ev.x, ev.y); }
+  else if (ev.result === "copy") {
+    const kept = ev.kept | 0;
+    const exported = () => toast([t("{0}개를 내보냈습니다", ev.n), note].filter(Boolean).join(" · "), "ok");
+    if (ev.target === "app" && kept === 0) {
+      if (DRAG_NOTICE.appWarned) exported();
+      else {
+        DRAG_NOTICE.appWarned = true;
+        toast(t("이 프로그램은 파일을 복사하지 않고 위치만 기억할 수 있습니다. 끌어낸 파일은 잠시 뒤 지워집니다. 계속 쓸 파일은 내보내기를 쓰거나 설정에서 보관 폴더를 켜세요."), "", 12000, { label: t("설정 열기"), fn: () => openDeskSettings() });
+      }
+    } else if (kept > 0) {
+      if (DRAG_NOTICE.keptShown) exported();
+      else {
+        DRAG_NOTICE.keptShown = true;
+        toast([t("보관 폴더에 {0}개를 남겼습니다", kept), note].filter(Boolean).join(" · "), "ok");
+      }
+    } else exported();
+  } else if (ev.result === "inside") { if (drop && ev.x != null) drop(ev.x, ev.y); }
   else if (ev.result === "released" && !quiet) toast(t("원본을 준비하는 동안 마우스 버튼을 놓아서 끌어내지 않았습니다"));
 }
 /**
@@ -1100,6 +1122,22 @@ function onMacMenu(id) {
 // Our own drag out: its files are the `drag` copies (and the clipboard's `copy` ones) of src/plaincopies.rs:
 // `%TEMP%\gleanash-plain\<instance>\drag\<item id>\<name>`.
 const OWN_DRAG_PATH = /[\\/]gleanash-plain[\\/][^\\/]+[\\/](?:drag|copy)[\\/]/i;
+/** The keep folder last told by `settings` (`drag_keep_dir`; "" when off): an own drag comes back from here. */
+let DRAG_KEEP_DIR = "";
+/** Whether `p` is `dir` or inside it (Windows paths: `/` or `\`, any case). */
+function pathUnderDir(p, dir) {
+  if (!dir) return false;
+  const norm = (s) => String(s).replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
+  const d = norm(dir), x = norm(p);
+  return d !== "" && (x === d || x.startsWith(d + "\\"));
+}
+/**
+ * A file of our own drag out: a temp copy, or a file in the keep folder while our drag runs (a file dragged
+ * from that folder by hand, in Explorer, is a normal add and not ours).
+ */
+function isOwnDragPath(p) {
+  return OWN_DRAG_PATH.test(p) || (DRAG_OUT.active && pathUnderDir(p, DRAG_KEEP_DIR));
+}
 function onShellEvent(ev) {
   if (ev.kind === "drag_out" || ev.kind === "own_drag") return onDragOutEvent(ev);
   if (ev.kind === "window") winState(ev);
@@ -1112,7 +1150,7 @@ function onShellEvent(ev) {
   // Files dragged over the window (DESKTOP_IPC.md §11.5): the hint while they are over it.
   // Our own drag out passing back over the window is not an add.
   else if (ev.kind === "drag") {
-    const ours = (ev.paths || []).length > 0 && ev.paths.every((p) => OWN_DRAG_PATH.test(p));
+    const ours = (ev.paths || []).length > 0 && ev.paths.every((p) => isOwnDragPath(p));
     showDrop(!!ev.on && DK.started && !ours && S.view !== "trash" && !layers.length);
   } else if (ev.kind === "drop") {
     showDrop(false);
@@ -1123,8 +1161,8 @@ function onShellEvent(ev) {
       DS.webDrop(ev.web.token, currentFolder()).then((r) => r.message && toast(r.message, "ok"), (e) => toast(e.message, "err"));
       return;
     }
-    // Our own drag out coming back in: those files are already in the library.
-    const files = (ev.files || []).filter((p) => !OWN_DRAG_PATH.test(p));
+    // Our own drag out coming back in: those files are already in the scrapbook.
+    const files = (ev.files || []).filter((p) => !isOwnDragPath(p));
     if (!files.length || !DK.started) return;
     if (!canAddDesk()) return;
     DS.upload(files, currentFolder()).then((m) => m && toast(m, "ok"), (e) => toast(e.message, "err"));
@@ -1476,7 +1514,7 @@ function openFilterPop(anchor) {
 /** The panel the popover (desktop) and the filter sheet (phone, 3-sheets.js) share: its markup and its fixed handlers. */
 function filterPanelHtml() {
   return `<div class="fp-head"><b>${t("필터")}</b><span class="fp-n" id="fp-n"></span><button class="btn sm ghost st" id="fp-clear">${t("필터 지우기")}</button></div>
-    <div class="fp-body" id="fp-body"><div id="fp-main"></div><div class="fp-sec" id="fp-color"></div></div>
+    <div class="fp-body" id="fp-body"><div id="fp-main"></div><div class="fp-sec fp-date" id="fp-date"></div><div class="fp-sec" id="fp-color"></div></div>
     <div class="fp-find">${ico("search")}<input id="fp-q" type="search" placeholder="${t("태그·폴더 찾기")}" aria-label="${t("태그·폴더 찾기")}" autocomplete="off" spellcheck="false"></div>
     <div class="fp-lists" id="fp-lists"></div>`;
 }
@@ -1523,6 +1561,7 @@ function renderFilterPop(p = DK.pop) {
   p.querySelectorAll("[data-shape]").forEach((b) => (b.onclick = () => setFilters({ ...S.filters, shapes: toggled(S.filters.shapes, b.dataset.shape) })));
   p.querySelectorAll("[data-ext]").forEach((b) => (b.onclick = () => setFilters({ ...S.filters, exts: toggled(S.filters.exts, b.dataset.ext) })));
   renderFilterLists(p);
+  syncDateSection(p); // the calendar (7h-datepick.js) is not drawn again: hover and a value being typed stay
   syncColorSection(p); // the colour picker (7g-colorpick.js) is not drawn again: a drag in it goes on
   refocus();
 }
@@ -1530,7 +1569,7 @@ function renderFilterPop(p = DK.pop) {
 function keepFocus(p) {
   const a = document.activeElement;
   if (!a || !p.contains(a) || a.tagName === "INPUT") return () => {};
-  const attr = ["data-min", "data-kind", "data-shape", "data-ext", "data-ftag", "data-ffolder"].find((x) => a.hasAttribute(x));
+  const attr = ["data-min", "data-kind", "data-shape", "data-ext", "data-ftag", "data-ffolder", "data-day", "data-by", "data-nav"].find((x) => a.hasAttribute(x));
   const id = a.id, val = attr ? a.getAttribute(attr) : null;
   return () => {
     const b = attr ? [...p.querySelectorAll(`[${attr}]`)].find((x) => x.getAttribute(attr) === val) : id ? p.querySelector("#" + id) : null;
@@ -1975,6 +2014,7 @@ async function closeLibraryAsk(auto) {
 async function openDeskSettings() {
   let set;
   try { set = await DS.settings(); } catch (e) { return toast(e.message, "err"); }
+  DRAG_KEEP_DIR = set.drag_keep_supported ? (set.drag_keep_dir || "") : "";
   const theme = themeChoice();
   const sw = (id, on, label, sub = "") => `<label class="row d-switch"><span class="lbl">${esc(label)}${sub ? `<br><small>${esc(sub)}</small>` : ""}</span><input type="checkbox" id="${id}" ${on ? "checked" : ""}></label>`;
   let offUpd = null; // the update status' subscription, ended the same way
@@ -2005,6 +2045,7 @@ async function openDeskSettings() {
       ${sw("s-autostart", set.autostart, deskOnMac() ? t("로그인할 때 시작") : t("Windows 시작 시 실행"))}
       ${sw("s-keep", set.keep_running, t("백그라운드에서 계속 실행"), deskOnMac() ? t("창을 닫아도 메뉴 막대에서 동기화를 계속합니다") : t("창을 닫아도 트레이에서 동기화를 계속합니다"))}
       ${set.dpapi ? sw("s-remember", set.remember_key, rememberLabel()) : ""}
+      ${set.drag_keep_supported ? sw("s-dragkeep-on", !!set.drag_keep_dir, t("끌어낸 파일 보관"), t("다른 프로그램(After Effects 등)에 끌어 놓은 파일을 이 폴더에 남겨 지우지 않습니다. 남긴 파일은 암호화되지 않은 사본입니다")) + `<div class="row" id="s-dragkeep-cur"><span class="lbl">${t("보관 폴더")}<br><small id="s-dragkeep-path"></small></span><button class="btn sm st" id="s-dragkeep-pick">${t("폴더 바꾸기")}</button></div>` : ""}
       <button class="nav danger st" id="s-erase">${ico("trash")}<span class="lbl">${deskOnMac() ? t("이 Mac에서 Gleanash 지우기…") : t("이 PC에서 Gleanash 지우기…")}</span></button>
     </div>
     ${deskUpdateGroupHtml()}
@@ -2092,6 +2133,35 @@ async function openDeskSettings() {
   flag("#s-remember", "remember_key");
   flag("#s-direct", "direct");
   flag("#s-pairbuild", "pair_build_relay");
+  // "끌어낸 파일 보관": the keep folder (`drag_keep_dir`; Windows only: `drag_keep_supported`).
+  if (set.drag_keep_supported) {
+    const keepOn = $("#s-dragkeep-on", sh), keepCur = $("#s-dragkeep-cur", sh), keepPath = $("#s-dragkeep-path", sh);
+    const paintKeep = () => {
+      keepOn.checked = !!DRAG_KEEP_DIR;
+      keepCur.hidden = !DRAG_KEEP_DIR;
+      keepPath.textContent = DRAG_KEEP_DIR;
+    };
+    const keepSave = async (dir) => {
+      try {
+        const r = await DS.setSettings({ drag_keep_dir: dir });
+        DRAG_KEEP_DIR = (r && r.drag_keep_dir) || "";
+      } catch (e) { toast(e.message, "err"); }
+      paintKeep();
+    };
+    const pickKeep = async () => {
+      try { return await DS.pickFolder(t("끌어낸 파일 보관 폴더")); } catch (e) { toast(e.message, "err"); return ""; }
+    };
+    keepOn.onchange = async () => {
+      if (!keepOn.checked) return keepSave(null);
+      const dir = set.drag_keep_default || (await pickKeep());
+      if (dir) await keepSave(dir); else paintKeep();
+    };
+    on("#s-dragkeep-pick", async () => {
+      const dir = await pickKeep();
+      if (dir) await keepSave(dir);
+    });
+    paintKeep();
+  }
   on("#s-save", async () => {
     const err = $("#s-err", sh), btn = $("#s-save", sh);
     err.textContent = "";

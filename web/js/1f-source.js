@@ -25,6 +25,14 @@
 //   name() folders() counts() get(id) follow(id) oldKeys() openVaults()
 //   sync() devices() member() me()   synchronous snapshots of the last known state
 //   list(query, offset, limit)       a page {rev, total, offset, items} (a value or a promise)
+//   date_hist(query, by, bounds?)    raw date histogram {rev, min, max, counts} (listing::date_hist):
+//                                    items of query without its date filter, zero stamps left out;
+//                                    bounds: ascending ms edges -> counts per [bounds[i], bounds[i+1])
+//                                    (null without bounds); a value or a promise
+//   dateHist(query, by)              the calendar's whole-period histogram (2/2 uses it):
+//                                    promise of {from: "YYYY-MM-DD", to: "YYYY-MM-DD", days: [n, ...]}
+//                                    local days from..to inclusive, days[i] on day (from + i days);
+//                                    empty {from: "", to: "", days: []}; cached by (query without date, rev, by)
 //   thumb(it, tag)                   preview URL (string, promise, or null); cancelThumbs(tags)
 //   streamOriginal(it)               promise of {url, done} for a held original played
 //                                    without decrypting it whole (a video), or null
@@ -32,7 +40,7 @@
 //   streamPartial(it)                promise of {url, done} for a video's original still arriving, played
 //                                    from the front received (the viewer asks once fetchOriginal's `on`
 //                                    says it can: {total} > 0 on the web, {partial} on the desktop), or null
-//   heldPicture(it)                  promise of a picture's original (a Blob) when it is on this device, else null
+//   heldPicture(it)                  promise of a picture's (or PDF's) original (a Blob) when it is on this device, else null
 //                                    (never fetched from a peer: the page makes the preview the desktop could not)
 //   setPreview(it, {width, height, palette, palette_w, thumb})
 //                                    store a preview made here for an item that has
@@ -83,7 +91,9 @@
 //   missingOriginals() newLibraryFromBackup({backup, dir, password, day?, newPassword?}) moveToNewLibrary({dir, newPassword}) moveToNewLibraryProbe()
 //   (the dispatcher's backup commands, DESKTOP_IPC.md §5).
 // Queries: {view: "all"|"uncat"|"untagged"|"recent"|"random"|"tags"|"trash"|"onlyhere"|"folder:<id>"|"tag:<t>" ("onlyhere": the phone only),
-//           search, filters: {tags, folders, shapes, min_star, exts, kind: ""|"image"|"video"|"audio"|"link"|"board"}, sort: "added"|"old"|"name"|"size"|"star"|"modified"|"pixels", seed}
+//           search, filters: {tags, folders, shapes, min_star, exts, kind: ""|"image"|"video"|"audio"|"link"|"board",
+//           color: {h, s, v, dh, ds, dv}|null, date: {by: "added"|"modified", from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""}|null},
+//           sort: "added"|"old"|"name"|"size"|"star"|"modified"|"pixels", seed}
 let DS = null;
 
 /** A small event hub. */
@@ -145,14 +155,21 @@ const HWasmSource = (() => {
       const tags = f.tags || [], exts = f.exts || [], shapes = f.shapes || [], minStar = f.min_star || 0, kind = f.kind || "";
       const inFolders = (f.folders || []).length ? new Set(f.folders.flatMap((x) => sub(x))) : null;
       const color = cleanColor(f.color);
-      if (tags.length || exts.length || shapes.length || minStar || inFolders || kind || color) items = items.filter((i) =>
+      const date = dateBounds(f.date); // {by, from: ms|null, to: ms|null}: [from, to), zero stamps left out
+      const dateOk = (i) => {
+        if (!date) return true;
+        const ts = (date.by === "modified" ? i.modified : i.added) || 0;
+        return ts !== 0 && (date.from == null || ts >= date.from) && (date.to == null || ts < date.to);
+      };
+      if (tags.length || exts.length || shapes.length || minStar || inFolders || kind || color || date) items = items.filter((i) =>
         (!kind || kindMatches(kind, i)) &&
         (!tags.length || tags.every((tg) => i.tags.includes(tg))) &&
         (!inFolders || i.folders.some((x) => inFolders.has(x))) &&
         (!shapes.length || shapes.some((s) => shapeMatches(s, i))) &&
         (i.star || 0) >= minStar &&
         (!exts.length || exts.includes(i.ext)) &&
-        (!color || colorMatches(color, i.palette, i.palette_w)));
+        (!color || colorMatches(color, i.palette, i.palette_w)) &&
+        dateOk(i));
     }
     const by = {
       added: (a, b) => b.added - a.added, old: (a, b) => a.added - b.added,
@@ -175,7 +192,7 @@ const HWasmSource = (() => {
     },
     on: hub.on,
     /** Library changed (1b-session.js after every re-merge): the list is made again from memory. */
-    changed(replaced) { rev++; folderCache = countCache = folderKey = null; hub.emit({ t: "library", full: true, rev, items: [], removed: [], replaced: replaced || [] }); },
+    changed(replaced) { rev++; folderCache = countCache = folderKey = null; clearDateHist(); hub.emit({ t: "library", full: true, rev, items: [], removed: [], replaced: replaced || [] }); },
     emit: hub.emit,
     ready: () => has(),
     name: () => (S.lib ? S.lib.name : ""),
@@ -215,6 +232,31 @@ const HWasmSource = (() => {
       if (key !== lastQ || lastRev !== rev || !lastList) { lastQ = key; lastRev = rev; lastList = select(q); }
       return { rev, total: lastList.length, offset, items: lastList.slice(offset, offset + Math.min(limit, 1000)) };
     },
+    /** The raw date histogram (listing::date_hist): {rev, min, max, counts}; counts null without bounds. */
+    date_hist(q, by, bounds) {
+      if (!S.lib) return { rev, min: null, max: null, counts: bounds ? new Array(Math.max(0, bounds.length - 1)).fill(0) : null };
+      const mode = by === "modified" ? "modified" : "added";
+      const qq = q && q.filters ? { ...q, filters: { ...q.filters, date: null } } : q;
+      const stamps = select(qq).map((i) => (mode === "modified" ? i.modified : i.added) || 0).filter((t) => t !== 0).sort((a, b) => a - b);
+      const min = stamps.length ? stamps[0] : null, max = stamps.length ? stamps[stamps.length - 1] : null;
+      let counts = null;
+      if (bounds) {
+        counts = new Array(Math.max(0, bounds.length - 1)).fill(0);
+        if (bounds.length >= 2 && stamps.length) {
+          let k = 0;
+          const last = bounds[bounds.length - 1];
+          for (const ts of stamps) {
+            if (ts < bounds[0]) continue;
+            if (ts >= last) break;
+            while (ts >= bounds[k + 1]) k++;
+            counts[k]++;
+          }
+        }
+      }
+      return { rev, min, max, counts };
+    },
+    /** The calendar's whole-period histogram (see dateHistOf): {from, to, days}. */
+    dateHist: (q, by) => dateHistOf(src, q, by, rev),
     thumb: (it) => thumbURL(it),
     cancelThumbs() {},
     /** A video's (or audio file's) original as a ranged stream (only what is played is decrypted), or null. */
@@ -226,9 +268,9 @@ const HWasmSource = (() => {
     },
     /** A video still arriving, played over the front received (4a-stream.js), or null (header not here yet, no service worker). */
     streamPartial: (it) => (isVid(it) ? originalStreamURL(it).catch(() => null) : Promise.resolve(null)),
-    /** A picture's original decrypted here when this device holds it, else null (nothing is fetched). */
+    /** A picture's or PDF's original decrypted here when this device holds it, else null (nothing is fetched). */
     async heldPicture(it) {
-      if (it.pending || !(it.mime || "").startsWith("image/")) return null;
+      if (it.pending || !((it.mime || "").startsWith("image/") || isPdf(it))) return null;
       try { return await originalBlob(it); } catch (_) { return null; }
     },
     /** A preview made here (a video's frame, a picture) for an item that has none: sealed and committed by this page. */
@@ -427,3 +469,64 @@ const HWasmSource = (() => {
   };
   return src;
 })();
+
+// ================================================================== the calendar's per-day histogram
+/** How many local days back from the latest item the calendar counts (about 41 years). */
+const DATE_HIST_MAX_DAYS = 15000;
+const dateHistCache = new Map();
+/** Drop the cached histograms: a library change (rev), open or close. */
+function clearDateHist() { dateHistCache.clear(); }
+function dateHistRemember(key, value) {
+  dateHistCache.set(key, value);
+  while (dateHistCache.size > 8) dateHistCache.delete(dateHistCache.keys().next().value);
+}
+/** Whole calendar days from local day `a` to local day `b` ("YYYY-MM-DD"). */
+function daysBetween(a, b) {
+  const p = parseDay(a), q = parseDay(b);
+  return Math.round((Date.UTC(q.y, q.m - 1, q.d) - Date.UTC(p.y, p.m - 1, p.d)) / 86400000);
+}
+/**
+ * The whole-period histogram for the date calendar (`DS.dateHist(query, by)`):
+ *   Promise<{from: "YYYY-MM-DD", to: "YYYY-MM-DD", days: [number, …]}>
+ * `by`: "added" | "modified". `query` is the current query; its date filter is left out
+ * (view, search and the other filters stay). `from`..`to` are local days, inclusive:
+ * the first day keeps the latest DATE_HIST_MAX_DAYS days ending at the latest item
+ * (older items are not counted). `days[i]` is the count on the day `from` + i days
+ * (`days.length === daysBetween(from, to) + 1`). No items: `{from: "", to: "", days: []}`.
+ *
+ * Two calls: `date_hist(q, by)` for min/max, then `date_hist(q, by, bounds)` with the
+ * day boundaries (ms) for the counts. The answer is cached by (query without date, rev, by);
+ * a cache hit at the source's current rev makes no call. Any library change drops the cache.
+ */
+async function dateHistOf(src, query, by, knownRev) {
+  const mode = by === "modified" ? "modified" : "added";
+  const q = { ...(query || {}), filters: { ...((query && query.filters) || {}), date: null } };
+  const base = JSON.stringify(q) + "\n" + mode + "\n";
+  if (knownRev != null && dateHistCache.has(base + knownRev)) return dateHistCache.get(base + knownRev);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const head = await src.date_hist(q, mode);
+    const rev = head ? head.rev : 0;
+    const key = base + rev;
+    if (dateHistCache.has(key)) return dateHistCache.get(key);
+    if (!head || head.min == null || head.max == null) {
+      const empty = { from: "", to: "", days: [] };
+      dateHistRemember(key, empty);
+      return empty;
+    }
+    let first = dayKey(head.min);
+    const last = dayKey(head.max);
+    if (daysBetween(first, last) > DATE_HIST_MAX_DAYS - 1) {
+      const sl = parseDay(last);
+      first = dayKey(dayStart({ y: sl.y, m: sl.m, d: sl.d - (DATE_HIST_MAX_DAYS - 1) }));
+    }
+    const p1 = parseDay(first), n = daysBetween(first, last);
+    const bounds = [];
+    for (let i = 0; i <= n + 1; i++) bounds.push(dayStart({ y: p1.y, m: p1.m, d: p1.d + i })); // n+1 days, day after last included
+    const full = await src.date_hist(q, mode, bounds);
+    if (!full || full.rev !== rev) continue; // the library changed between the two calls: ask again
+    const out = { from: first, to: last, days: (full.counts || []).slice() };
+    dateHistRemember(key, out);
+    return out;
+  }
+  return { from: "", to: "", days: [] };
+}
