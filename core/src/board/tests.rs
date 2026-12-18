@@ -170,6 +170,12 @@ fn elements_are_checked() {
         ("e", Element { r: -1, ..img("p1", 0) }),
         ("e", Element { r: FULL_TURN, ..img("p1", 0) }),
         ("e", Element { f: 4, ..img("p1", 0) }),
+        ("e", Element { crop: Some([0, 0, 0, 100]), ..img("p1", 0) }),
+        ("e", Element { crop: Some([0, 0, 100, 0]), ..img("p1", 0) }),
+        ("e", Element { crop: Some([9001, 0, 1000, 100]), ..img("p1", 0) }),
+        ("e", Element { crop: Some([0, 9001, 100, 1000]), ..img("p1", 0) }),
+        ("e", Element { crop: Some([0, 0, CROP_SCALE + 1, 1]), ..img("p1", 0) }),
+        ("e", Element { crop: Some([u32::MAX, 0, 2, 1]), ..img("p1", 0) }),
         ("e", Element { z: String::new(), ..img("p1", 0) }),
         ("e", Element { z: "a!".into(), ..img("p1", 0) }),
         ("e", Element { g: "e".into(), ..img("p1", 0) }),
@@ -198,6 +204,36 @@ fn elements_are_checked() {
     assert!(t.src.is_empty() && t.f == 0 && !t.gray);
     let mut item = ItemDoc::new("p", picture("x", 1, 1), &mut w.c, 1);
     assert_eq!(w.edit(&mut item, dels(&["e"])), Err(BoardError::NotBoard));
+}
+
+#[test]
+fn pictures_may_be_cropped_and_only_pictures() {
+    let mut w = World::new();
+    w.item("p1", "H1", None);
+    let mut d = w.board(None, &[]).unwrap();
+    // A crop is kept on a picture; the whole picture is stored as none.
+    let crop = [2500, 1000, 5000, 6667];
+    let cropped = Element { crop: Some(crop), ..img("p1", 0) };
+    assert!(w.edit(&mut d, puts(&[("e", cropped), ("full", Element { crop: Some([0, 0, CROP_SCALE, CROP_SCALE]), ..img("p1", 0) }), ("edge", Element { crop: Some([CROP_SCALE - 1, CROP_SCALE - 1, 1, 1]), ..img("p1", 0) })])).unwrap());
+    assert_eq!(d.elements["e"].crop, Some(crop));
+    assert_eq!((d.elements["full"].crop, d.elements["edge"].crop), (None, Some([CROP_SCALE - 1, CROP_SCALE - 1, 1, 1])));
+    let json = serde_json::to_string(&d.elements["e"]).unwrap();
+    assert!(json.ends_with(r#","crop":[2500,1000,5000,6667]}"#), "{json}");
+    assert!(!serde_json::to_string(&d.elements["full"]).unwrap().contains("crop"));
+    // Text and groups drop it like `gray`, even out of range.
+    assert!(w.edit(&mut d, puts(&[("t", Element { crop: Some([9000, 9000, 5000, 5000]), ..txt("a") }), ("g", Element { t: "grp".into(), z: "a5".into(), crop: Some([0, 0, 0, 0]), ..Default::default() })])).unwrap());
+    assert_eq!((d.elements["t"].crop, d.elements["g"].crop), (None, None));
+    // The summary's rev changes with the crop.
+    let mut plain = d.elements.clone();
+    plain.get_mut("e").unwrap().crop = None;
+    assert_ne!(summary(&plain).rev, summary(&d.elements).rev);
+    // `link` fills `ar` from the item and the crop: 7500 × 1001 ÷ 3000 = 2502.5, rounded.
+    let mut d = w.board(None, &[]).unwrap();
+    assert!(w.edit(&mut d, puts(&[("c", Element { crop: Some([0, 0, 3000, 1001]), ..img("p1", 0) })])).unwrap());
+    assert_eq!(d.elements["c"].ar, 2503);
+    let mut d = w.board(None, &[]).unwrap();
+    assert!(w.edit(&mut d, puts(&[("c", img("p1", 0))])).unwrap());
+    assert_eq!(d.elements["c"].ar, 7500);
 }
 
 #[test]
@@ -446,7 +482,7 @@ fn the_own_edit_log_carries_board_elements() {
 
 /// What a newer app adds to an element (a field this version does not know).
 fn unknown() -> BTreeMap<String, serde_json::Value> {
-    [("crop".to_string(), serde_json::json!({"x": 10, "y": -5, "w": 500})), ("zz".to_string(), serde_json::json!(1))].into()
+    [("stroke".to_string(), serde_json::json!({"x": 10, "y": -5, "w": 500})), ("zz".to_string(), serde_json::json!(1))].into()
 }
 
 #[test]
@@ -461,7 +497,7 @@ fn unknown_element_fields_survive_a_rewrite() {
     assert_eq!(d.elements["one"].rest, unknown());
     // Written after the known fields.
     let one = serde_json::to_string(&d.elements["one"]).unwrap();
-    assert!(one.ends_with(r#""z":"a0","crop":{"w":500,"x":10,"y":-5},"zz":1}"#), "{one}");
+    assert!(one.ends_with(r#""z":"a0","stroke":{"w":500,"x":10,"y":-5},"zz":1}"#), "{one}");
     // Another element moved here: the whole board is written again, with them.
     assert!(t.w.edit(&mut d, puts(&[("two", img("p2", 30))])).unwrap());
     let back: ItemDoc = serde_json::from_str(&serde_json::to_string(&d).unwrap()).unwrap();
@@ -504,6 +540,105 @@ fn a_version_rewritten_without_its_unknown_fields_loses_to_it() {
     assert_eq!((&x, &y), (&newer.elements, &newer.elements));
 }
 
+#[test]
+fn a_version_without_its_crop_loses_to_the_cropped_one_at_the_same_stamp() {
+    let t = Two::new();
+    let mut cropped = t.base.clone();
+    cropped.elements.get_mut("one").unwrap().crop = Some([2500, 1000, 5000, 6667]);
+    let plain = t.base.clone();
+    let want = serde_json::to_string(&cropped).unwrap();
+    for (a, b) in [(Dot::new("A", 1), Dot::new("B", 1)), (Dot::new("B", 1), Dot::new("A", 1))] {
+        for m in [merge_item(&[(a.clone(), cropped.clone()), (b.clone(), plain.clone())]), merge_item(&[(a.clone(), plain.clone()), (b.clone(), cropped.clone())])] {
+            assert_eq!(serde_json::to_string(&m.unwrap()).unwrap(), want);
+        }
+    }
+    let (mut x, mut y) = (plain.elements.clone(), cropped.elements.clone());
+    join(&mut x, &cropped.elements);
+    join(&mut y, &plain.elements);
+    assert_eq!((&x, &y), (&cropped.elements, &cropped.elements));
+}
+
+/// An app before `crop` kept `crop` in `rest` and wrote it with the rest,
+/// keys sorted. With no key sorting before `crop` the bytes are the same as
+/// this version writes; with one they differ in order (same fields, same
+/// merge order).
+#[test]
+fn a_rewritten_cropped_element_matches_the_older_app_bytes() {
+    let t = Two::new();
+    let one = t.base.elements["one"].clone();
+    let mut old = Element { crop: None, ..one.clone() };
+    old.rest.insert("crop".into(), serde_json::json!([2500, 1000, 5000, 6667]));
+    old.rest.insert("zz".into(), serde_json::json!(1));
+    let old_bytes = serde_json::to_string(&old).unwrap();
+    assert!(old_bytes.ends_with(r#""crop":[2500,1000,5000,6667],"zz":1}"#), "{old_bytes}");
+    let new: Element = serde_json::from_str(&old_bytes).unwrap();
+    assert_eq!((new.crop, new.rest.keys().cloned().collect::<Vec<_>>()), (Some([2500, 1000, 5000, 6667]), vec!["zz".to_string()]));
+    assert_eq!(serde_json::to_string(&new).unwrap(), old_bytes);
+    // A rest key sorting before `crop` is written before it by the older app and after it here.
+    old.rest.insert("a".into(), serde_json::json!(0));
+    let old_bytes = serde_json::to_string(&old).unwrap();
+    assert!(old_bytes.ends_with(r#","a":0,"crop":[2500,1000,5000,6667],"zz":1}"#), "{old_bytes}");
+    let new: Element = serde_json::from_str(&old_bytes).unwrap();
+    let new_bytes = serde_json::to_string(&new).unwrap();
+    assert!(new_bytes.ends_with(r#""crop":[2500,1000,5000,6667],"a":0,"zz":1}"#), "{new_bytes}");
+    assert_ne!(new_bytes, old_bytes);
+}
+
+/// The merge order of this version is the older app's, which kept `crop` in
+/// `rest`: known fields first, then the rest (with `crop` inside) as one
+/// sorted JSON object, empty smallest.
+#[test]
+fn the_merge_order_agrees_with_the_older_order_that_kept_crop_in_rest() {
+    fn old_rest(e: &Element) -> BTreeMap<String, serde_json::Value> {
+        let mut r = e.rest.clone();
+        if let Some(c) = e.crop {
+            r.insert("crop".into(), serde_json::json!(c));
+        }
+        r
+    }
+    fn old_cmp(a: &Element, b: &Element) -> std::cmp::Ordering {
+        let (ra, rb) = (old_rest(a), old_rest(b));
+        a.known().cmp(&b.known()).then_with(|| match (ra.is_empty(), rb.is_empty()) {
+            (true, true) => std::cmp::Ordering::Equal,
+            (x, y) if x != y => y.cmp(&x),
+            _ => serde_json::to_string(&ra).unwrap().cmp(&serde_json::to_string(&rb).unwrap()),
+        })
+    }
+    let rests: Vec<BTreeMap<String, serde_json::Value>> = vec![
+        BTreeMap::new(),
+        [("a".to_string(), serde_json::json!(1))].into(),
+        [("a".to_string(), serde_json::json!(2))].into(),
+        [("zz".to_string(), serde_json::json!(1))].into(),
+        [("a".to_string(), serde_json::json!(1)), ("zz".to_string(), serde_json::json!(null))].into(),
+        [("a".to_string(), serde_json::json!({"y": [1, "x"], "x": {}}))].into(),
+    ];
+    let crops = [None, Some([0, 0, 1, 1]), Some([2500, 1000, 5000, 6667]), Some([CROP_SCALE, CROP_SCALE, 1, 1])];
+    let mut seed: u64 = 0x9E3779B97F4A7C15;
+    let mut rnd = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    let els: Vec<Element> = (0..60)
+        .map(|_| Element { h: ["", "a", "b"][rnd(3)].into(), t: "img".into(), x: rnd(2) as i32, g: ["", "g"][rnd(2)].into(), crop: crops[rnd(crops.len())], rest: rests[rnd(rests.len())].clone(), ..Default::default() })
+        .collect();
+    let bytes: Vec<String> = els.iter().map(|e| serde_json::to_string(e).unwrap()).collect();
+    for (i, a) in els.iter().enumerate() {
+        for (j, b) in els.iter().enumerate() {
+            assert_eq!(a.cmp(b), old_cmp(a, b), "{i} {j}: {a:?} {b:?}");
+            assert_eq!(a.cmp(b), b.cmp(a).reverse());
+            assert_eq!(a.cmp(b).is_eq(), bytes[i] == bytes[j], "{} {}", bytes[i], bytes[j]);
+        }
+    }
+    let mut sorted = els.clone();
+    sorted.sort();
+    let mut by_old = els.clone();
+    by_old.sort_by(old_cmp);
+    let bytes = |v: &[Element]| v.iter().map(|e| serde_json::to_string(e).unwrap()).collect::<Vec<_>>();
+    assert_eq!(bytes(&sorted), bytes(&by_old));
+}
+
 /// The merge order is a total order that agrees with the bytes: equal
 /// exactly when written the same, antisymmetric and transitive, so a join
 /// gives the same bytes in any order.
@@ -527,8 +662,9 @@ fn the_merge_order_is_total_and_follows_the_bytes() {
         seed ^= seed << 17;
         (seed % n as u64) as usize
     };
+    let crops: [Option<[u32; 4]>; 5] = [None, Some([0, 0, 1, 1]), Some([2500, 1000, 5000, 6667]), Some([CROP_SCALE, CROP_SCALE, 1, 1]), Some([0, 0, CROP_SCALE, CROP_SCALE])];
     let els: Vec<Element> = (0..60)
-        .map(|_| Element { h: ["", "a", "b"][rnd(3)].into(), del: rnd(4) == 0, t: ["img", "txt"][rnd(2)].into(), x: rnd(2) as i32, g: ["", "g"][rnd(2)].into(), rest: rests[rnd(rests.len())].clone(), ..Default::default() })
+        .map(|_| Element { h: ["", "a", "b"][rnd(3)].into(), del: rnd(4) == 0, t: ["img", "txt"][rnd(2)].into(), x: rnd(2) as i32, g: ["", "g"][rnd(2)].into(), crop: crops[rnd(crops.len())], rest: rests[rnd(rests.len())].clone(), ..Default::default() })
         .collect();
     let bytes: Vec<String> = els.iter().map(|e| serde_json::to_string(e).unwrap()).collect();
     for (i, a) in els.iter().enumerate() {

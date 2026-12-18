@@ -121,6 +121,10 @@ fn desktop_writes() {
     let mut brd = board::new_board(pre.view(), &board::NewBoard { name: "포즈 보드", folder: None, items: &items, fk: &crypto::b64e(&crypto::random::<32>()), now: board_now }, &mut c).unwrap();
     let text = board::Element { t: "txt".into(), text: "손 모양".into(), x: -1200, y: 340, w: 3000, size: 320, color: 2, bg: true, z: "a5".into(), ..Default::default() };
     assert!(board::edit(pre.view(), &mut brd, &board::Edit { put: [("txt1".to_string(), text)].into(), del: vec![] }, &mut c, board_now).unwrap());
+    // A cropped picture: the web reads the same `crop`, and writes one the desktop reads.
+    let (pic_id, mut pic) = brd.elements.iter().find(|(_, e)| e.t == "img").map(|(i, e)| (i.clone(), e.clone())).unwrap();
+    pic.crop = Some([2500, 1000, 5000, 6667]);
+    assert!(board::edit(pre.view(), &mut brd, &board::Edit { put: [(pic_id, pic)].into(), del: vec![] }, &mut c, board_now).unwrap());
     // A field a newer app added to the text, which this version does not know: kept (`Element::rest`).
     brd.elements.get_mut("txt1").unwrap().rest.insert("future".into(), json!({ "b": [1, "둘"], "a": -0.5 }));
     let board_got = board::content(pre.view(), "brd", &brd).unwrap();

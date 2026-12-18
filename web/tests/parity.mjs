@@ -139,6 +139,7 @@ const canonB = (o) => JSON.stringify(o, (_, x) => (x && typeof x === "object" &&
 check(brd && brd.file.board && brd.file.board.v === 1 && brd.file.mime === "application/x-gleanash-board" && canonB(brd.board) === canonB(D.expect.board.board), "the desktop's mood board in the list: `board` summary (n, bbox, rev)", brd);
 const bg = HCore.call("merge.board_get", { h, keys: S.keys(), id: "brd" });
 check(canonB(bg) === canonB(D.expect.board) && bg.board.n === 2 && bg.elements.txt1.text === "손 모양" && Object.values(bg.refs)[0] === "y", "board_get on the desktop's board: the same elements and references", bg);
+check(JSON.stringify(bg.elements[Object.keys(bg.refs)[0]].crop) === "[2500,1000,5000,6667]", "board_get: the desktop's cropped picture keeps its `crop`", bg.elements);
 // An element field this version does not know (a newer app's): read, and kept when the web writes the board again.
 {
   const future = canonB({ a: -0.5, b: [1, "둘"] });
@@ -229,7 +230,15 @@ const be = await W.write(() => HCore.call("merge.board_edit", { h: wh, clock: W.
 check(be && be.dots.length === 1, "web: board_edit commits one record");
 await W.open();
 HCore.call("merge.changes", { h: wh, keys: W.keys() });
+const webBefore = HCore.call("merge.board_get", { h: wh, keys: W.keys(), id: "wbrd" });
+// A cropped picture element: the desktop reads the same `crop` back.
+const wPicId = Object.keys(webBefore.refs)[0], wPic = webBefore.elements[wPicId];
+const bc = await W.write(() => HCore.call("merge.board_edit", { h: wh, clock: W.clock, now: now + 3, keys: W.keys(), id: "wbrd", put: { [wPicId]: { ...wPic, crop: [0, 0, 3000, 1001] } } }));
+check(bc && bc.dots.length === 1, "web: board_edit commits a crop");
+await W.open();
+HCore.call("merge.changes", { h: wh, keys: W.keys() });
 const webBoard = HCore.call("merge.board_get", { h: wh, keys: W.keys(), id: "wbrd" });
+check(JSON.stringify(webBoard.elements[wPicId].crop) === "[0,0,3000,1001]", "web: the cropped picture keeps its `crop`", webBoard.elements);
 // a link item written with merge.set_link (the preview sealed under its own key first)
 const lfk = HCrypto.newFileKey(), lurl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=9";
 blobs["lw/thumb"] = HCrypto.b64e(await HCrypto.sealFile(lfk, "lw", "thumb", te.encode("thumbnail of a page")));

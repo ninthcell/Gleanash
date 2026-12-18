@@ -43,6 +43,8 @@ pub const MAX_COORD: i32 = 100_000_000;
 pub const MAX_WIDTH: u32 = 10_000_000;
 /// Largest `ar` (height ÷ width × 10,000).
 pub const MAX_AR: u32 = 10_000_000;
+/// Picture width and height in `crop` units.
+pub const CROP_SCALE: u32 = 10_000;
 /// Text size, units.
 pub const MIN_TEXT_SIZE: u32 = 10;
 pub const MAX_TEXT_SIZE: u32 = 100_000;
@@ -67,7 +69,8 @@ fn zero<T: Default + PartialEq>(v: &T) -> bool {
 
 /// One element of a board. Zero, empty and false fields are left out of the
 /// JSON. Its order ([`Ord`]: stamp first, then the fields in the order they
-/// are declared, then [`Element::rest`]) is the merge order.
+/// are declared, then `crop` and [`Element::rest`] together) is the merge
+/// order.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Element {
@@ -122,6 +125,11 @@ pub struct Element {
     /// means none).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub g: String,
+    /// `img`: the shown part of the picture, `[x, y, w, h]` with the picture's
+    /// width and height each taken as 10,000, before flip and rotation. The
+    /// whole picture is left out (no crop).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crop: Option<[u32; 4]>,
     /// Fields this version does not know (written by a newer app), kept as
     /// they are: a rewrite of the board (any edit, by this app) writes them
     /// back, and they go with the element through merges, `board_get` and the
@@ -141,27 +149,41 @@ impl Element {
     }
 }
 
-/// [`Element::rest`] as written (`serde_json` writes object keys sorted), so
-/// two versions compare equal exactly when they write the same bytes.
-fn rest_json(rest: &BTreeMap<String, serde_json::Value>) -> String {
-    serde_json::to_string(rest).unwrap_or_default()
+/// The fields after [`Element::known`] (the later known field `crop` and the
+/// unknown ones in [`Element::rest`]) as one JSON object, with object keys
+/// sorted: how an app that kept `crop` in `rest` wrote them, so two versions
+/// compare equal exactly when they write the same fields.
+fn tail_json(crop: Option<[u32; 4]>, rest: &BTreeMap<String, serde_json::Value>) -> Option<String> {
+    if crop.is_none() && rest.is_empty() {
+        return None;
+    }
+    let mut tail = rest.clone();
+    if let Some(c) = crop {
+        tail.insert("crop".to_string(), serde_json::json!(c));
+    }
+    Some(serde_json::to_string(&tail).unwrap_or_default())
 }
 
 /// The merge order. Two versions of one element with the same stamp differ
 /// only when one was rewritten by an app that dropped fields it did not know
 /// (apps before [`Element::rest`]); the one with more fields wins: after the
-/// known fields, no unknown field is smallest, then the JSON of `rest`.
+/// known fields, no later field is smallest, then the JSON of the later
+/// fields.
 ///
-/// An app that knows a field this one keeps in `rest` must order the same
-/// way, or two devices could merge differently: compare the fields of this
-/// version as here, then the JSON object of every later field (known to it
-/// or not, absent ones left out) the same way, empty smallest.
+/// The later fields are the known `crop` and every field in `rest`, compared
+/// as one JSON object with its keys sorted, empty smallest: the same order
+/// an app that kept `crop` in `rest` uses. A field added later must be
+/// ordered the same way, or two devices could merge differently.
 impl Ord for Element {
     fn cmp(&self, o: &Self) -> std::cmp::Ordering {
-        self.known().cmp(&o.known()).then_with(|| match (self.rest.is_empty(), o.rest.is_empty()) {
-            (true, true) => std::cmp::Ordering::Equal,
-            (a, b) if a != b => b.cmp(&a),
-            _ => rest_json(&self.rest).cmp(&rest_json(&o.rest)),
+        self.known().cmp(&o.known()).then_with(|| {
+            let (a, b) = (tail_json(self.crop, &self.rest), tail_json(o.crop, &o.rest));
+            match (a, b) {
+                (None, None) => std::cmp::Ordering::Equal,
+                (None, Some(_)) => std::cmp::Ordering::Less,
+                (Some(_), None) => std::cmp::Ordering::Greater,
+                (Some(a), Some(b)) => a.cmp(&b),
+            }
         })
     }
 }
@@ -235,7 +257,13 @@ impl Element {
             if self.src.is_empty() || !valid_ref(&self.src) || !valid_ref(&self.sch) || self.f > 3 {
                 return Err(bad());
             }
+            if let Some([cx, cy, cw, ch]) = self.crop {
+                if cw == 0 || ch == 0 || cx as u64 + cw as u64 > CROP_SCALE as u64 || cy as u64 + ch as u64 > CROP_SCALE as u64 {
+                    return Err(bad());
+                }
+            }
             (e.src, e.sch, e.f, e.gray) = (self.src.clone(), self.sch.clone(), self.f, self.gray);
+            e.crop = self.crop.filter(|c| *c != [0, 0, CROP_SCALE, CROP_SCALE]);
         } else {
             if self.text.chars().count() > MAX_TEXT {
                 return Err(BoardError::Text);
@@ -508,7 +536,11 @@ fn link(v: &View, scope: Option<&str>, e: &mut Element) -> Result<(), BoardError
         e.src = item.id.clone();
         e.sch = item.file.ch.clone();
         if e.ar == 0 {
-            e.ar = aspect(&item.file);
+            let ar = aspect(&item.file);
+            e.ar = match e.crop {
+                Some([_, _, w, h]) => ((ar as u64 * h as u64 + w as u64 / 2) / w as u64).clamp(1, MAX_AR as u64) as u32,
+                None => ar,
+            };
         }
         return Ok(());
     }
