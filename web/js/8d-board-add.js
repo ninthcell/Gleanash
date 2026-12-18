@@ -230,7 +230,7 @@ function boardDropHint(b, on) {
 function boardShellDrag(ev) {
   const b = BOARD, front = boardFront(b);
   if (ev.kind === "drag") {
-    const ours = (ev.paths || []).length > 0 && ev.paths.every((p) => OWN_DRAG_PATH.test(p));
+    const ours = (ev.paths || []).length > 0 && ev.paths.every((p) => isOwnDragPath(p));
     return boardDropHint(b, !!ev.on && !ours && front);
   }
   boardDropHint(b, false);
@@ -241,7 +241,7 @@ function boardShellDrag(ev) {
     if (front && ev.web.token && !ownEmbedDrop(ev.web)) boardAddByShell(b, Math.max(1, ev.web.count | 0), (folder) => DS.webDrop(ev.web.token, folder), boardAddAt(b, { x: ev.x / dpr, y: ev.y / dpr }));
     return;
   }
-  const files = (ev.files || []).filter((p) => !OWN_DRAG_PATH.test(p));
+  const files = (ev.files || []).filter((p) => !isOwnDragPath(p));
   if (files.length && front) boardAddPaths(b, files, boardAddAt(b, { x: ev.x / dpr, y: ev.y / dpr }));
 }
 /** The browser's drag and drop onto the board, and the "＋" of the desktop's bar (8-board.js openBoard). */
