@@ -90,7 +90,9 @@ try {
   const menu = () => t.js(`(() => { const m = document.querySelectorAll(".sheet#row-menu:not([inert])"); if (!m.length) return null;
     return { n: m.length, title: m[0].querySelector("h3").textContent, labels: [...m[0].querySelectorAll("[data-i] .lbl")].map((x) => x.textContent), colors: m[0].querySelectorAll("[data-color]").length,
       danger: [...m[0].querySelectorAll(".nav.danger .lbl")].map((x) => x.textContent) }; })()`);
-  const pick = (label) => t.js(`(() => { const b = [...document.querySelectorAll(".sheet#row-menu:not([inert]) [data-i]")].find((x) => x.querySelector(".lbl").textContent === ${JSON.stringify(label)}); if (b) b.click(); return !!b; })()`);
+  // The action buttons carry data-i (their index) and the icon inside each carries data-i too (its glyph name,
+  // 1-core.js ico): pick the button only, not the svg.
+  const pick = (label) => t.js(`(() => { const b = [...document.querySelectorAll(".sheet#row-menu:not([inert]) button[data-i]")].find((x) => x.querySelector(".lbl").textContent === ${JSON.stringify(label)}); if (b) b.click(); return !!b; })()`);
   const answer = async (value) => {
     if (!(await t.until(`!!document.querySelector(".sheet#text-dialog:not([inert])")`, 3000))) return false;
     await t.js(`(() => { const i = document.querySelector(".sheet#text-dialog:not([inert]) #dlg-in"); i.value = ${JSON.stringify(value)}; document.querySelector(".sheet#text-dialog:not([inert]) #dlg-form").requestSubmit(); })()`);
