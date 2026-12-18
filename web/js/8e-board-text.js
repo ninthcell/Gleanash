@@ -63,6 +63,7 @@ function boardViewApply(b) {
 /** "캔버스 잠금": nothing is selected, moved, changed or typed; the camera, the menu and "아이템 열기" still work. */
 function boardLock(b, on) {
   boardTextDone(b);
+  boardCropDropMode(b, false);
   if (on && b.drawer) closeLayer(b.drawer.el); // nothing new goes on a locked canvas (8d)
   if (b.grab) { b.grab.cancel(); b.grab = null; }
   b.locked = on;
@@ -343,10 +344,12 @@ function boardTextShortcut(b, e, is) {
 }
 /** The menu's entries about the elements under it (`el`: the one pointed at; in a group it is not the whole selection). */
 function boardTextEntries(b, el) {
-  const sel = boardSelected(b), pics = sel.filter((el) => boardKind(el.e).grays);
+  const sel = boardSelected(b), pics = sel.filter((el) => boardKind(el.e).grays), cropped = boardCroppedSelected(b);
   return [
     ...(boardKind(el.e).edits ? [[t("텍스트 고치기"), "edit", () => boardTextEdit(b, el.id), { key: "Enter" }]] : []),
+    ...(boardCropCanStart(b) ? [[t("그림 자르기"), "crop", () => boardCropStart(b), { key: "Ctrl+Alt+Shift+C" }]] : []),
     ...(pics.length ? [[t("흑백"), pics.every((el) => el.e.gray) ? "check" : "contrast", () => boardGraySelected(b), { key: "Alt+G" }]] : []),
+    ...(cropped.length ? [[t("자르기 되돌리기"), "restore", () => boardResetCrop(b), { key: "Ctrl+Shift+C" }]] : []),
   ];
 }
 /** The menu's two view entries. */

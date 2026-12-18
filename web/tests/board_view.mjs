@@ -13,6 +13,9 @@
 //     video / GIF / audio badges, rotation, flip, grey, text; a change of the library shows while it is open
 //  7. originals this device does not hold: asked one at a time, a mark while they come, the preview until then
 //  8. a board slide in the viewer has "보드 열기"; looking writes nothing
+//  9. cropped pictures: the preview and the original placed behind the box (also flipped), the original's LOD by the
+//     cropped pixels, the card picture's edge colour, "자르기 되돌리기" (menu and Ctrl+Shift+C) keeping the shown part in
+//     place for turned and flipped pictures, one commit and one undo step; uncropped pictures as before
 // B. the desktop's screens (a fake `window.__TAURI__`) at 1280 px: double-click on the card, the right-click menu, a
 //    right drag pans without a menu, Enter, Esc (the selection first, then twice).
 //  Screenshots: `--shots=<dir>`.
@@ -75,9 +78,9 @@ function input(a) {
     },
     touch,
     async tap(x, y) { await touch("touchStart", [[x, y]]); await touch("touchEnd", []); },
-    async key(key, code, vk, text) {
-      await a.s("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode: vk, text });
-      await a.s("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk });
+    async key(key, code, vk, text, modifiers = 0) {
+      await a.s("Input.dispatchKeyEvent", { type: text ? "keyDown" : "rawKeyDown", key, code, windowsVirtualKeyCode: vk, text, modifiers });
+      await a.s("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk, modifiers });
     },
   };
 }
@@ -253,7 +256,7 @@ try {
   check(await a.until(`!!document.querySelector("#row-menu")`, 3000), "a long press opens the element's menu");
   await wait(700);
   const menu = await a.js(`[...document.querySelectorAll("#row-menu .nav .lbl")].map((x) => x.textContent)`);
-  check(J(menu) === J(["아이템 열기", "복사", "여기에 맞추기", "흑백", "맨 앞으로", "맨 뒤로", "좌우로 뒤집기", "상하로 뒤집기", "보드에서 빼기", "실행 취소", "다시 실행", "모두 선택", "선택", "선택 해제", "전체 보기", "전체 흑백", "캔버스 잠금", "보드 닫기"]), "…the element's and the board's entries (and the release did not close it)", menu);
+  check(J(menu) === J(["아이템 열기", "복사", "여기에 맞추기", "그림 자르기", "흑백", "맨 앞으로", "맨 뒤로", "좌우로 뒤집기", "상하로 뒤집기", "보드에서 빼기", "실행 취소", "다시 실행", "모두 선택", "선택", "선택 해제", "전체 보기", "전체 흑백", "캔버스 잠금", "보드 닫기"]), "…the element's and the board's entries (and the release did not close it)", menu);
   await shot("phone-4-menu");
   await a.js(`document.querySelector("#row-menu [data-i='0']").click(); true`);
   check(await a.until(`!!document.querySelector(".viewer")`, 8000), "아이템 열기 shows the viewer");
@@ -358,6 +361,170 @@ try {
   await a.js(`history.back(); true`);
   await a.until(`!document.querySelector(".viewer")`, 8000);
 
+  // ---------------------------------------------------------------- 9. cropped pictures
+  console.log("9: cropped pictures");
+  const cropIds = await a.js(`(async () => {
+    const cv = document.createElement("canvas"); cv.width = 2400; cv.height = 1800;
+    const g = cv.getContext("2d");
+    [["#c81e1e", 0], ["#1ea028", 600], ["#1e3cd2", 1200], ["#e6c814", 1800]].forEach(([c, x]) => { g.fillStyle = c; g.fillRect(x, 0, 600, 1800); });
+    const blob = await new Promise((r) => cv.toBlob(r, "image/jpeg", .95));
+    const file = new File([blob], "bands.jpg", { type: "image/jpeg" });
+    const item = await addLocalFile(file, {}, await makePreview(file));
+    await refreshLib();
+    const thumb = await DS.boardNew("자른 썸네일", null, []);
+    await DS.boardEdit(thumb, { one: { t: "img", src: item, x: 0, y: 0, w: 4000, ar: 30000, crop: [7500, 0, 2500, 10000], z: "a1" } }, []);
+    const mix = await DS.boardNew("자르기 보기", null, []);
+    await DS.boardEdit(mix, {
+      cr: { t: "img", src: item, x: 0, y: 0, w: 4000, ar: 30000, crop: [7500, 0, 2500, 10000], z: "a1" },
+      cf: { t: "img", src: item, x: 5000, y: 0, w: 4000, ar: 9000, r: 9000, f: 1, crop: [2500, 1000, 5000, 6000], z: "a2" },
+      plain: { t: "img", src: item, x: 0, y: 15000, w: 4000, ar: 7500, z: "a3" },
+      clod: { t: "img", src: item, x: 0, y: 30000, w: 1500, ar: 10000, crop: [0, 0, 1250, 1250], z: "a4" },
+      nlod: { t: "img", src: item, x: 1700, y: 30000, w: 1500, ar: 10000, z: "a5" },
+    }, []);
+    await refreshLib();
+    S.view = "all"; S.sort = "added"; refresh();
+    return { item, thumb, mix };
+  })()`);
+  check(cropIds && cropIds.item && cropIds.thumb && cropIds.mix, "a four-band picture and two cropped boards", cropIds);
+
+  // The card picture shows the cropped (yellow) part at its edges, not the middle the old cover showed.
+  check(await a.until(`(() => { const i = document.querySelector('#content .card[data-id=${J(cropIds.thumb)}] .bthumb img'); return !!i && i.complete && i.naturalWidth > 0; })()`, 30000), "the cropped board's card picture is drawn");
+  const tpx = await a.js(`(() => {
+    const img = document.querySelector('#content .card[data-id=${J(cropIds.thumb)}] .bthumb img');
+    const cv = document.createElement("canvas"); cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+    const g = cv.getContext("2d"); g.drawImage(img, 0, 0);
+    const at = (u, v) => [...g.getImageData(Math.round(u * cv.width), Math.round(v * cv.height), 1, 1).data];
+    return { a: at(.2, .2), b: at(.8, .2), c: at(.2, .8), d: at(.8, .8), w: cv.width, h: cv.height };
+  })()`);
+  const yellow = (p) => p && p[0] > 170 && p[1] > 140 && p[2] < 100;
+  check(yellow(tpx.a) && yellow(tpx.b) && yellow(tpx.c) && yellow(tpx.d), "the card shows the crop's yellow band at its edges", tpx);
+
+  await a.js(`openBoard(${J(cropIds.mix)}); true`);
+  check(await settled(a), "the cropped board");
+  const cs = await a.js(`(() => {
+    const one = (id) => {
+      const n = document.querySelector('.mboard .bd-el[data-el="' + id + '"]'), img = n && n.querySelector(".bd-prev"), pic = n && n.querySelector(".bd-pic");
+      if (!img) return null;
+      const ir = img.getBoundingClientRect(), br = n.getBoundingClientRect();
+      const p = (s) => Math.round((parseFloat(s) || 0) * 1000) / 1000;
+      return { left: p(img.style.left), top: p(img.style.top), width: p(img.style.width), height: p(img.style.height),
+        fit: getComputedStyle(img).objectFit, flip: pic.style.transform, rot: n.style.transform,
+        rel: { left: Math.round((ir.left - br.left) / br.width * 1000) / 1000, width: Math.round(ir.width / br.width * 1000) / 1000 } };
+    };
+    return { cr: one("cr"), cf: one("cf"), plain: one("plain") };
+  })()`);
+  check(cs.cr.left === -300 && cs.cr.top === 0 && cs.cr.width === 400 && cs.cr.height === 100 && cs.cr.fit === "cover" && cs.cr.flip === "" && cs.cr.rel.left === -3 && cs.cr.rel.width === 4,
+    "a cropped picture: the whole image laid behind the box, the shown part filling it, cover kept", cs.cr);
+  check(cs.cf.left === -50 && near(cs.cf.top, -16.667, 0.01) && cs.cf.width === 200 && near(cs.cf.height, 166.667, 0.01) && cs.cf.flip === "scale(-1, 1)" && cs.cf.rot === "rotate(90deg)",
+    "the same with a horizontal flip and a turn (the flip stays on .bd-pic)", cs.cf);
+  check(cs.plain.left === 0 && cs.plain.top === 0 && cs.plain.width === 0 && cs.plain.height === 0 && cs.plain.flip === "" && cs.plain.fit === "cover",
+    "an uncropped picture is laid out as before", cs.plain);
+
+  // The LOD measures the cropped part's real pixels: the small crop gets its original at a size where the uncropped one keeps the preview.
+  await a.js(`(() => { const b = BOARD, s = 1; b.cam = { s, x: b.vw / 2 - 160 * s, y: b.vh / 2 - 3075 * s }; boardSettle(b); return true; })()`);
+  check(await a.until(`!!document.querySelector('.mboard .bd-el[data-el="clod"].bd-full') && !document.querySelector('.mboard .bd-el[data-el="nlod"].bd-full')`, 10000),
+    "a small crop switches to its original sooner than an uncropped picture of the same box");
+  const origStyle = await a.js(`(() => {
+    const n = document.querySelector('.mboard .bd-el[data-el="clod"]'), i = n.querySelector(".bd-orig");
+    return i ? { left: i.style.left, width: i.style.width, height: i.style.height } : null;
+  })()`);
+  check(origStyle && origStyle.left === "0%" && origStyle.width === "800%" && origStyle.height === "800%", "the original shares the crop's placement", origStyle);
+  await a.js(`boardFit(BOARD, null); true`);
+  await settled(a);
+
+  // "자르기 되돌리기" from the menu: turns and flips keep the shown part in place.
+  await a.js(`(() => {
+    window.__boxCorners = (e, crop) => {
+      const cam = BOARD.cam, g = boardGeometry(e), W = g.w, H = g.h, r = (g.r * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+      let x0 = 0, y0 = 0, x1 = W, y1 = H;
+      if (crop) {
+        const [cx, cy, cw, ch] = crop, f = e.f || 0;
+        x0 = (cx / 10000) * W; x1 = ((cx + cw) / 10000) * W; y0 = (cy / 10000) * H; y1 = ((cy + ch) / 10000) * H;
+        if (f & 1) [x0, x1] = [W - x1, W - x0];
+        if (f & 2) [y0, y1] = [H - y1, H - y0];
+      }
+      const cxw = g.x + g.w / 2, cyw = g.y + g.h / 2;
+      return [[x0 - W / 2, y0 - H / 2], [x1 - W / 2, y0 - H / 2], [x0 - W / 2, y1 - H / 2], [x1 - W / 2, y1 - H / 2]]
+        .map(([x, y]) => [Math.round(((cxw + x * c - y * s) * cam.s + cam.x) * 100) / 100, Math.round(((cyw + x * s + y * c) * cam.s + cam.y) * 100) / 100]);
+    };
+    window.__beforeCrop = Object.fromEntries(["cr", "cf", "clod", "plain", "nlod"].map((id) => [id, JSON.parse(JSON.stringify(BOARD.byId.get(id).e))]));
+    window.__oldCorners = Object.fromEntries(["cr", "cf", "clod"].map((id) => [id, __boxCorners(__beforeCrop[id])]));
+    return true;
+  })()`);
+  await a.js(`BOARD.stage.focus({ preventScroll: true }); true`);
+  await io.key("a", "KeyA", 65, undefined, 2); // Ctrl+A
+  check(await a.js(`BOARD.sel.size === 5`), "Ctrl+A selects the five elements");
+  const crBox = await boxOf(a, "cr");
+  await io.click(crBox.cx, crBox.cy, "right");
+  check(await a.until(`!!document.querySelector("#row-menu")`, 4000), "the element's menu opens");
+  const cropMenu = await a.js(`[...document.querySelectorAll("#row-menu .nav .lbl")].map((x) => x.textContent)`);
+  check(cropMenu.includes("자르기 되돌리기"), "the menu has 자르기 되돌리기 when cropped pictures are selected", cropMenu);
+  const clicked = await a.js(`(() => { const b = [...document.querySelectorAll("#row-menu button[data-i]")].find((x) => x.querySelector(".lbl").textContent === "자르기 되돌리기"); if (b) b.click(); return !!b; })()`);
+  check(clicked && await a.until(`BOARD.undo.length === 1 && !BOARD.byId.get("cr").e.crop`, 4000), "the menu entry resets the crop");
+  await wait(300);
+  const reset = await a.js(`(() => {
+    const ids = ["cr", "cf", "clod"], out = {};
+    for (const id of ids) {
+      const e2 = JSON.parse(JSON.stringify(BOARD.byId.get(id).e));
+      out[id] = { e: e2, corners: __boxCorners(e2, __beforeCrop[id].crop) };
+    }
+    out.plain = JSON.parse(JSON.stringify(BOARD.byId.get("plain").e));
+    out.nlod = JSON.parse(JSON.stringify(BOARD.byId.get("nlod").e));
+    return out;
+  })()`);
+  const maxCornerDiff = (p, q) => {
+    const key = (arr) => [...arr].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const a1 = key(p), b1 = key(q);
+    return Math.max(...a1.map((pt, i) => Math.max(Math.abs(pt[0] - b1[i][0]), Math.abs(pt[1] - b1[i][1]))));
+  };
+  const oldC = await a.js(`__oldCorners`);
+  const sortKeys = (o) => (o && typeof o === "object" && !Array.isArray(o) ? Object.fromEntries(Object.keys(o).sort().map((k) => [k, sortKeys(o[k])])) : Array.isArray(o) ? o.map(sortKeys) : o);
+  const sameEl = (x, y) => J(sortKeys(x)) === J(sortKeys(y));
+  const beforeCrop = await a.js(`__beforeCrop`);
+  check(!reset.cr.e.crop && reset.cr.e.w === 16000 && reset.cr.e.ar === 7500 && !reset.cf.e.crop && reset.cf.e.w === 8000 && reset.cf.e.ar === 7500 && reset.cf.e.r === 9000 && reset.cf.e.f === 1 && !reset.clod.e.crop && reset.clod.e.w === 12000 && reset.clod.e.ar === 10000,
+    "reset clears crop and widens the box to the whole picture (ar × crop w ÷ h), keeping turn and flip", reset);
+  const diffs = Object.fromEntries(["cr", "cf", "clod"].map((id) => [id, maxCornerDiff(oldC[id], reset[id].corners)]));
+  check(Object.values(diffs).every((d) => d <= 0.6), "the part shown stays where it was on screen and at the same size (turned and flipped boxes too)", { diffs, oldC, got: Object.fromEntries(["cr", "cf", "clod"].map((id) => [id, reset[id].corners])) });
+  check(sameEl(reset.plain, beforeCrop.plain) && sameEl(reset.nlod, beforeCrop.nlod), "uncropped pictures in the selection are left alone");
+
+  // One undo step brings every crop of the action back.
+  await io.key("z", "KeyZ", 90, undefined, 2); // Ctrl+Z
+  await wait(200);
+  const undone = await a.js(`Object.fromEntries(["cr", "cf", "clod", "plain", "nlod"].map((id) => [id, JSON.parse(JSON.stringify(BOARD.byId.get(id).e))]))`);
+  check(undone.cr.crop && J(undone.cr.crop) === J([7500, 0, 2500, 10000]) && undone.cf.crop && J(undone.cf.crop) === J([2500, 1000, 5000, 6000]) && undone.clod.crop && J(undone.clod.crop) === J([0, 0, 1250, 1250]) && sameEl(undone.cr, beforeCrop.cr) && sameEl(undone.cf, beforeCrop.cf) && sameEl(undone.clod, beforeCrop.clod) && await a.js(`BOARD.undo.length === 0 && BOARD.redo.length === 1`),
+    "Ctrl+Z undoes the whole reset as one step", undone);
+
+  // Settle the restore, then Ctrl+Shift+C: one commit, one undo step.
+  await wait(1300);
+  await a.until(`!BOARD.pending.size && !BOARD.sent.size`, 20000);
+  await a.js(`boardWrites.then(() => true)`);
+  await a.js(`(() => {
+    if (!window.__realBoardEdit) { window.__realBoardEdit = DS.boardEdit; DS.boardEdit = (id, put, del) => { (window.__be = window.__be || []).push({ id, put: Object.keys(put || {}).sort(), del: [...(del || [])].sort() }); return __realBoardEdit(id, put, del); }; }
+    window.__be = [];
+    BOARD.stage.focus({ preventScroll: true });
+    return true;
+  })()`);
+  await io.key("C", "KeyC", 67, undefined, 2 | 8); // Ctrl+Shift+C
+  check(await a.until(`BOARD.undo.length === 1 && !BOARD.byId.get("cr").e.crop && !BOARD.byId.get("cf").e.crop && !BOARD.byId.get("clod").e.crop`, 4000),
+    "Ctrl+Shift+C resets the cropped pictures that are selected");
+  await wait(1300);
+  await a.until(`!BOARD.pending.size && !BOARD.sent.size`, 20000);
+  await a.js(`boardWrites.then(() => true)`);
+  const be = await a.js(`__be`);
+  check(be.length === 1 && J(be[0].put) === J(["cf", "clod", "cr"]) && be[0].del.length === 0, "one reset is one board_edit commit with the cropped pictures only", be);
+
+  // With no cropped picture selected the menu has no entry.
+  await a.js(`boardSelect(BOARD, ["plain"]); true`);
+  const plainBox = await boxOf(a, "plain");
+  await io.click(plainBox.cx, plainBox.cy, "right");
+  check(await a.until(`!!document.querySelector("#row-menu")`, 4000), "the plain picture's menu opens");
+  const plainMenu = await a.js(`[...document.querySelectorAll("#row-menu .nav .lbl")].map((x) => x.textContent)`);
+  check(!plainMenu.includes("자르기 되돌리기"), "…with no 자르기 되돌리기 for an uncropped selection", plainMenu);
+  await a.js(`closeTop(); true`);
+  await a.until(`!document.querySelector("#row-menu")`, 4000);
+  await a.js(`document.querySelector("#bd-back").click(); true`);
+  check(await a.until(`!BOARD`, 8000), "the cropped board closes");
+
   check((await a.js(`__csp`)).length === 0, "no CSP violations", await a.js(`__csp`));
   check(a.errors.length === 0, "no page errors", a.errors);
 
@@ -446,7 +613,7 @@ try {
   await dio.click(e1b.cx, e1b.cy, "right");
   check(await d.until(`!!document.querySelector(".d-menu")`, 4000), "a right click opens the element's menu");
   const items = await d.js(`[...document.querySelectorAll(".d-menu .mi .lbl")].map((x) => x.textContent)`);
-  check(J(items) === J(["아이템 열기", "복사", "여기에 맞추기", "흑백", "맨 앞으로", "맨 뒤로", "좌우로 뒤집기", "상하로 뒤집기", "보드에서 빼기", "실행 취소", "다시 실행", "모두 선택", "선택 해제", "전체 보기", "전체 흑백", "캔버스 잠금", "항상 위에", "클릭 통과", "보드 닫기"]), "…the element's, the board's and the window's entries", items);
+  check(J(items) === J(["아이템 열기", "복사", "여기에 맞추기", "그림 자르기", "흑백", "맨 앞으로", "맨 뒤로", "좌우로 뒤집기", "상하로 뒤집기", "보드에서 빼기", "실행 취소", "다시 실행", "모두 선택", "선택 해제", "전체 보기", "전체 흑백", "캔버스 잠금", "항상 위에", "클릭 통과", "보드 닫기"]), "…the element's, the board's and the window's entries", items);
   await dshot("desktop-3-menu");
   await d.js(`[...document.querySelectorAll(".d-menu .mi")].find((x) => /여기에 맞추기/.test(x.textContent)).click(); true`);
   await settled(d);

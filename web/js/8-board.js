@@ -63,16 +63,20 @@ function openBoard(id) {
     src: new Map(), sent: new Map(), pending: new Map(), live: new Map(), // element id -> element (null: removed)
     refs: new Map(), items: new Map(), byId: new Map(),                   // what board_get said each element shows; the items; els by id
     sel: new Set(), picking: false, grab: null, undo: [], redo: [], saveTimer: 0,
+    keyC: false, keyV: false, keyShift: false, crop: null, cropBoxEl: null, // cropping pictures (8f-board-crop.js)
     drawer: null, adding: null, // putting pictures on it (8d-board-add.js)
     frameEl: $(".bd-frame", root), marqueeEl: $(".bd-marquee", root), barEl: $(".bd-bar", root), barHtml: "",
   };
   if (DESK()) { dragRegion($(".bd-drag", root)); dragRegion($(".bd-top", root)); } // the overlay covers the toolbar: its top moves the window
   const onKey = (e) => boardKey(b, e);
+  const onKeyUp = (e) => boardCropKeyUp(b, e);
+  const onBlur = () => boardCropBlur(b);
   const onResize = () => boardResize(b);
   const off = DS.on((ev) => boardEvent(b, ev));
   let deskOff = null; // the window's board mode (7-desktop.js)
   const onHide = (e) => { if (e.type === "pagehide" || document.visibilityState === "hidden") { boardTextSave(b); boardFlush(b); } };
   const close = () => {
+    boardCropDropMode(b, true);
     boardTextDone(b);
     boardFlush(b);
     BOARD = null;
@@ -81,6 +85,8 @@ function openBoard(id) {
     document.removeEventListener("visibilitychange", onHide);
     window.removeEventListener("pagehide", onHide);
     document.removeEventListener("keydown", onKey, true);
+    document.removeEventListener("keyup", onKeyUp, true);
+    window.removeEventListener("blur", onBlur);
     window.removeEventListener("resize", onResize);
     if (window.visualViewport) visualViewport.removeEventListener("resize", onResize);
     clearTimeout(b.loadTimer); clearTimeout(b.settleTimer);
@@ -95,6 +101,8 @@ function openBoard(id) {
     document.body.style.overflow = viewer ? "hidden" : "";
   };
   document.addEventListener("keydown", onKey, true);
+  document.addEventListener("keyup", onKeyUp, true);
+  window.addEventListener("blur", onBlur);
   window.addEventListener("resize", onResize);
   if (window.visualViewport) visualViewport.addEventListener("resize", onResize); // (a keyboard over the page: iOS)
   document.addEventListener("visibilitychange", onHide);
@@ -311,9 +319,22 @@ function boardMountPicture(node) {
 }
 function boardApplyPicture(node) {
   if (!node.pic) return;
-  const { e } = node.el, f = e.f || 0;
+  const { e } = node.el, f = e.f || 0, crop = e.crop;
   node.pic.style.transform = f ? `scale(${f & 1 ? -1 : 1},${f & 2 ? -1 : 1})` : "";
   node.pic.style.filter = e.gray ? "grayscale(1)" : "";
+  // A cropped picture lays the whole image behind the box, the shown part filling it (the box's percentages).
+  for (const img of node.pic.querySelectorAll("img")) {
+    const st = img.style;
+    if (crop) {
+      const [x, y, w, h] = crop;
+      st.left = (-100 * x) / w + "%";
+      st.top = (-100 * y) / h + "%";
+      st.width = 1000000 / w + "%";
+      st.height = 1000000 / h + "%";
+    } else {
+      st.left = st.top = st.width = st.height = "";
+    }
+  }
 }
 /** What may change of an element without a new node: its box, turn and layer, and what its kind says. */
 function boardApply(b, node) {
@@ -352,16 +373,24 @@ function boardThumb(b, node) {
 }
 
 // ---------------------------------------------------------------- originals
+/** The share of the picture's long side that `crop` keeps (1 without one): the shown part's pixels in the preview too. */
+function boardCropShare(item, crop) {
+  if (!crop) return 1;
+  const [, , cw, ch] = crop;
+  if (item.width && item.height) return Math.max((item.width * cw) / 10000, (item.height * ch) / 10000) / Math.max(item.width, item.height);
+  return Math.max(cw, ch) / 10000;
+}
 /** Which pictures should show their original now: ask for the new ones, let the others go. */
 function boardLod(b) {
   const dpr = window.devicePixelRatio || 1, want = [];
   for (const node of b.nodes.values()) {
-    const { item, g } = node.el;
+    const { item, g, e } = node.el;
     if (!node.pic || !item || !boardHasOriginal(item) || !boardOnScreen(b, g, 0.1)) continue;
     const long = Math.max(g.w, g.h) * b.cam.s * dpr, px = Math.max(item.width || 0, item.height || 0);
     const prev = item.has_thumb ? Math.min(BOARD_PREVIEW, px || BOARD_PREVIEW) : 0;
     if (px && px <= prev) continue; // the preview is all of it
-    if (long > prev * (node.orig ? 1 : BOARD_LOD)) want.push({ node, area: g.w * g.h, rank: node.el.rank });
+    // The preview holds this much of its long side in the shown crop: a large crop of a small part gets the original sooner.
+    if (long > prev * boardCropShare(item, e.crop) * (node.orig ? 1 : BOARD_LOD)) want.push({ node, area: g.w * g.h, rank: node.el.rank });
   }
   want.sort((p, q) => q.area - p.area || q.rank - p.rank);
   const keep = new Set(want.slice(0, boardOrigCap()).map((w) => w.node));
@@ -393,6 +422,7 @@ async function boardShowOriginal(node, tok, o) {
   if (node.orig !== tok) return o.done();
   tok.open = o;
   node.pic.appendChild(img);
+  boardApplyPicture(node); // (the crop's placement on the original too)
   node.dom.classList.add("bd-full");
 }
 /** Originals this device does not hold: from a peer, one at a time, the largest first. */
@@ -449,6 +479,7 @@ function boardTransform(b) {
   const dpr = window.devicePixelRatio || 1, snap = (v) => Math.round(v * dpr) / dpr;
   b.world.style.transform = k === 1 ? `translate(${snap(tx)}px,${snap(ty)}px)` : `translate(${tx}px,${ty}px) scale(${k})`;
   boardFrame(b);
+  if (b.crop) boardCropPaint(b);
 }
 function boardSettle(b) {
   if (BOARD !== b) return;
@@ -545,17 +576,25 @@ function boardBindPointers(b) {
     b.root.classList.toggle("touch", b.touch);
     if (DESK()) closeMenu();
     stage.focus({ preventScroll: true });
-    try { stage.setPointerCapture(e.pointerId); } catch (_) { /* a synthetic pointer */ }
     const p = { x: e.clientX, y: e.clientY };
+    if (b.crop && !pts.size) {
+      const onHandle = !!(e.target.closest && e.target.closest(".bd-ch"));
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (!onHandle && !boardCropHitBox(b, p)) {
+        if (e.pointerType === "mouse") boardCropFinish(b, true); // a press outside the frame ends the crop mode
+        return;
+      }
+    }
+    try { stage.setPointerCapture(e.pointerId); } catch (_) { /* a synthetic pointer */ }
     pts.set(e.pointerId, p);
     clearTimeout(press);
     if (pts.size === 1) {
       drop(); // a gesture whose release never came
       g = one(p, false, e.button);
-      g.handle = !!(e.target.closest && e.target.closest(".bd-h")); // (the release goes to the stage, which holds the pointer)
+      g.handle = !!(e.target.closest && e.target.closest(".bd-h, .bd-ch")); // (the release goes to the stage, which holds the pointer)
       if (e.ctrlKey && e.button === 0 && !b.touch) g.ctrlSel = [...b.sel]; // (a Mac's Ctrl+click is a right click: see "contextmenu")
       if (e.button === 0) b.grab = boardGrab(b, e, p);
-      if (b.touch) press = setTimeout(() => {
+      if (b.touch && !b.crop) press = setTimeout(() => {
         if (!g || g.kind !== "one" || g.moved) return;
         window.addEventListener("click", swallow, true);
         window.addEventListener("pointerup", () => setTimeout(unswallow, 400), { capture: true, once: true });
@@ -567,9 +606,14 @@ function boardBindPointers(b) {
     } else if (pts.size === 2) {
       drop(); // the first finger's element goes back: these are two fingers on the camera
       const [u, v] = [...pts.values()];
-      const mx = (u.x + v.x) / 2, my = (u.y + v.y) / 2;
-      g = { kind: "pinch", d: Math.hypot(u.x - v.x, u.y - v.y) || 1, s: b.cam.s, wx: (mx - b.cam.x) / b.cam.s, wy: (my - b.cam.y) / b.cam.s };
       lastTap = null;
+      if (b.crop) {
+        const st = b.crop;
+        g = { kind: "croppinch", d: Math.hypot(u.x - v.x, u.y - v.y) || 1, e: st.e, g: boardGeometry(st.e) };
+      } else {
+        const mx = (u.x + v.x) / 2, my = (u.y + v.y) / 2;
+        g = { kind: "pinch", d: Math.hypot(u.x - v.x, u.y - v.y) || 1, s: b.cam.s, wx: (mx - b.cam.x) / b.cam.s, wy: (my - b.cam.y) / b.cam.s };
+      }
     }
   });
   stage.addEventListener("pointermove", (e) => {
@@ -584,6 +628,13 @@ function boardBindPointers(b) {
       b.cam = { s, x: (u.x + v.x) / 2 - g.wx * s, y: (u.y + v.y) / 2 - g.wy * s };
       return boardCamera(b);
     }
+    if (g.kind === "croppinch") {
+      if (pts.size < 2 || !b.crop) return;
+      const [u, v] = [...pts.values()];
+      const d = Math.hypot(u.x - v.x, u.y - v.y) || 1;
+      return boardCropApply(b, boardCropZoomFixed(g.e, g.g, g.d / d));
+    }
+    if (g.kind === "idle") return;
     const dx = p.x - g.sx, dy = p.y - g.sy;
     if (!g.moved && Math.hypot(dx, dy) <= (b.touch ? 8 : 4)) return;
     g.moved = true;
@@ -603,6 +654,8 @@ function boardBindPointers(b) {
     if (!pts.size) stage.classList.remove("panning");
     if (!g) return;
     if (g.kind === "pinch") { g = pts.size ? one([...pts.values()][0], true, 1) : null; return; }
+    if (g.kind === "croppinch") { g = pts.size ? { kind: "idle" } : null; return; }
+    if (g.kind === "idle") { g = pts.size ? g : null; return; }
     if (g.moved && g.button === 2) panned = performance.now(); // the context menu event of this release is not wanted
     const tapped = e.type === "pointerup" && !g.moved;
     const menuAt = tapped && g.menuAt; // a context menu that came with the press (see "contextmenu"): now that it was no drag
@@ -611,7 +664,7 @@ function boardBindPointers(b) {
       b.grab = null;
       if (b.pending.size) boardArm(b); // a second from this release
     }
-    if (tapped && b.touch && !b.picking && !g.handle) {
+    if (tapped && b.touch && !b.picking && !b.crop && !g.handle) {
       const now = e.timeStamp; // when the finger lifted (a busy page may get to the two taps far apart)
       if (lastTap && now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 32) {
         lastTap = null;
@@ -625,12 +678,13 @@ function boardBindPointers(b) {
   stage.addEventListener("pointercancel", end);
   stage.addEventListener("pointerleave", () => { if (!pts.size) b.hover = null; });
   stage.addEventListener("dblclick", (e) => {
-    if (b.touch || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || boardInEditor(b, e.target)) return;
+    if (b.crop || b.touch || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey || boardInEditor(b, e.target)) return;
     boardDouble(b, boardHit(b, e.clientX, e.clientY));
   });
   stage.addEventListener("contextmenu", (e) => {
     if (boardInEditor(b, e.target)) return; // the system's menu: copy, paste
     e.preventDefault();
+    if (b.crop) return;
     if (b.touch || performance.now() - panned < 300 || (g && g.moved)) return;
     // On a Mac (and Linux) the browser raises this with the press of the right button (and of Ctrl+click, a right click there), not
     // with its release as on Windows: the press may still become a pan, so the menu waits for the release without a move. A
@@ -714,6 +768,22 @@ function boardKey(b, e) {
   const ctrl = e.ctrlKey || e.metaKey;
   // (a layout without Latin letters, a Korean input method: by the key's place)
   const is = (c) => e.key.toLowerCase() === c || (!/^[a-z]$/i.test(e.key) && e.code === "Key" + c.toUpperCase());
+  b.keyShift = e.shiftKey;
+  if (b.crop) { // the crop mode takes Enter (done) and Esc (cancel) only
+    let run = null;
+    if (e.key === "Enter" && !onButton && !composing(e)) run = () => boardCropFinish(b, true);
+    else if (e.key === "Escape" && !composing(e)) run = () => boardCropFinish(b, false);
+    if (!run) return;
+    e.preventDefault();
+    e.stopPropagation();
+    run();
+    return;
+  }
+  // C, V and Shift+V held for a drag (no Ctrl: copy and paste stay as they are)
+  if (!ctrl && !e.altKey && !e.metaKey) {
+    if (!e.shiftKey && is("c")) { b.keyC = true; e.preventDefault(); return; }
+    if (is("v")) { b.keyV = true; e.preventDefault(); return; }
+  }
   let run = null;
   if (ctrl && !e.altKey && is("z")) run = () => (e.shiftKey ? boardRedo(b) : boardUndo(b));
   else if (ctrl && !e.altKey && !e.shiftKey && is("a")) run = () => boardSelectAll(b);
@@ -721,6 +791,8 @@ function boardKey(b, e) {
   else if (boardLayoutKey(e, is)) run = () => { if (!e.repeat) boardLayout(b, boardLayoutKey(e, is)); };
   else if (!ctrl && e.altKey && e.shiftKey && (e.code === "KeyH" || e.code === "KeyV")) run = () => { if (!e.repeat) boardFlip(b, e.code === "KeyH" ? 1 : 2); };
   else if (!ctrl && !e.altKey && (e.key === "Delete" || e.key === "Backspace")) run = () => boardRemove(b);
+  else if (ctrl && e.altKey && e.shiftKey && is("c") && boardCropCanStart(b)) run = () => { if (!e.repeat) boardCropStart(b); };
+  else if (ctrl && !e.altKey && e.shiftKey && is("c") && boardCroppedSelected(b).length) run = () => { if (!e.repeat) boardResetCrop(b); };
   else if (ctrl && !e.altKey && !e.shiftKey && is("c") && boardOutIds(b).length) run = () => { if (!e.repeat) boardCopy(b); }; // (inside the key press: the browser asks for it)
   else if (DESK() && ctrl && !e.altKey && !e.shiftKey && is("v")) run = () => { if (!e.repeat) boardDeskPaste(b, boardAddAt(b, b.hover)); }; // (the browser: its paste event)
   else if (e.key === " " && !onButton && !ctrl && !e.altKey) run = () => { if (!e.repeat) boardFit(b, boardSelected(b)); };

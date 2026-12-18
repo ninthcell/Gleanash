@@ -97,6 +97,7 @@ const P = {
   redo: '<path d="m15.5 5 4 4-4 4"/><path d="M19.5 9H10a5 5 0 0 0 0 10h3"/>',
   toFront: '<rect x="9" y="9" width="11" height="11" rx="2.5" style="fill:currentColor"/><path d="M15 6V5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15H6"/>',
   toBack: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M15 6V5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v8A1.5 1.5 0 0 0 5.5 15H6V9.5A3.5 3.5 0 0 1 9.5 6z" style="fill:currentColor"/>',
+  crop: '<path d="M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13"/>',
   flipH: '<path d="M12 4v16" stroke-dasharray="2.5 3"/><path d="M8.5 8 4 16h4.5z" style="fill:currentColor"/><path d="M15.5 8 20 16h-4.5z"/>',
   flipV: '<path d="M4 12h16" stroke-dasharray="2.5 3"/><path d="M8 8.5 16 4v4.5z" style="fill:currentColor"/><path d="M8 15.5 16 20v-4.5z"/>',
   alignLeft: '<path d="M4 4v16"/><rect x="7" y="6" width="13" height="4.5" rx="1.5"/><rect x="7" y="13.5" width="8" height="4.5" rx="1.5"/>',

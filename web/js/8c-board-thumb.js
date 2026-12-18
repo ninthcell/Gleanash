@@ -198,8 +198,11 @@ function boardThumbCell(ctx, { e, item, pic, w, h }) {
   if (pic) {
     const f = e.f || 0;
     if (f) ctx.scale(f & 1 ? -1 : 1, f & 2 ? -1 : 1);
-    const fit = Math.max(w / pic.naturalWidth, h / pic.naturalHeight), sw = w / fit, sh = h / fit; // (cover, as the board screen)
-    ctx.drawImage(pic, (pic.naturalWidth - sw) / 2, (pic.naturalHeight - sh) / 2, sw, sh, -w / 2, -h / 2, w, h);
+    const nw = pic.naturalWidth, nh = pic.naturalHeight, crop = e.crop;
+    const sx0 = crop ? (nw * crop[0]) / 10000 : 0, sy0 = crop ? (nh * crop[1]) / 10000 : 0;
+    const cw = crop ? (nw * crop[2]) / 10000 : nw, ch = crop ? (nh * crop[3]) / 10000 : nh;
+    const fit = Math.max(w / cw, h / ch), sw = w / fit, sh = h / fit; // (cover within the shown part, as the board screen)
+    ctx.drawImage(pic, sx0 + (cw - sw) / 2, sy0 + (ch - sh) / 2, sw, sh, -w / 2, -h / 2, w, h);
   } else {
     const colour = item && item.palette && item.palette[0];
     ctx.fillStyle = colour ? hex(colour) : BT_CELL;

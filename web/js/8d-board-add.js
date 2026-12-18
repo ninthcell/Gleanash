@@ -92,8 +92,8 @@ function boardAddShut(b) {
 }
 /** Is the board (with its drawer) what the keys, a drop and a paste are for? */
 function boardFront(b) {
-  const top = layers.length ? layers[layers.length - 1].el : null;
-  return BOARD === b && (top === b.root || (!!b.drawer && top === b.drawer.el));
+  const topLayer = layers.length ? layers[layers.length - 1] : null, top = topLayer ? topLayer.el : null;
+  return BOARD === b && (top === b.root || (!!b.drawer && top === b.drawer.el) || (!!b.crop && topLayer === b.crop.layer));
 }
 /** Why `n` more do not fit, counting what is not written yet. */
 async function boardAddRoom(b, n) {

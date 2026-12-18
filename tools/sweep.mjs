@@ -235,6 +235,9 @@ function tierSuites(t) {
     "web:board_thumb": browserT("web/tests/board_thumb.mjs"),
     // Text (typed through an input method), grey and the canvas lock; two browsers sync the text and the grey; a phone's width and the desktop's screens.
     "web:board_text": browserT("web/tests/board_text.mjs", ["--port", "@relay"], { timeout: 10 }),
+    // Cropping pictures on the board: C + drag, the crop mode's handles (Shift, Shift+Alt, Esc), V and Shift+V inside the frame,
+    // the phone's menu, handles, pinch, done and back; a second session syncs the crop.
+    "web:board_crop": browserT("web/tests/board_crop.mjs", ["--port", "@relay"], { timeout: 10 }),
     // The board's desktop window features against a fake shell (board mode, the bar that hides, Ctrl+T, the WebView's keys, Alt+drag).
     "web:board_window": browserT("web/tests/board_window.mjs"),
     // Putting pictures on a board: a new board, "보드에 추가…", the library drawer (mouse and finger), dropped / pasted / picked files, locked folders, the 500 limit; the desktop's screens.
