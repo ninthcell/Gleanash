@@ -24,7 +24,8 @@ const check = (ok, what, got) => {
 };
 const J = JSON.stringify;
 
-const FRAMES = "https://www.youtube-nocookie.com https://player.bilibili.com https://player.vimeo.com https://platform.twitter.com";
+// `'self'` is the app's own isolated PDF frame page (web/pdf-frame.html); the four players are the rest.
+const FRAMES = "'self' https://www.youtube-nocookie.com https://player.bilibili.com https://player.vimeo.com https://platform.twitter.com";
 const SANDBOX = "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox";
 const ALLOW = "autoplay; encrypted-media; picture-in-picture; fullscreen";
 const X_ORIGIN = "https://platform.twitter.com";
@@ -59,10 +60,10 @@ console.log("the content security policies");
 const headers = fs.readFileSync(path.join(OUT, "_headers"), "utf8");
 const csp = (headers.match(/Content-Security-Policy: (.*)/) || [])[1] || "";
 const frameSrc = csp.split(";").map((s) => s.trim()).filter((s) => s.startsWith("frame-src"));
-check(J(frameSrc) === J(["frame-src " + FRAMES]), "_headers: frame-src is the four players", frameSrc);
+check(J(frameSrc) === J(["frame-src " + FRAMES]), "_headers: frame-src is this site and the four players", frameSrc);
 check(/Referrer-Policy: no-referrer/.test(headers), "_headers: the page still sends no referrer");
 const tauri = JSON.parse(fs.readFileSync(path.join(ROOT, "desktop-tauri", "tauri.conf.json"), "utf8")).app.security;
-check(tauri.csp["frame-src"] === FRAMES, "tauri.conf.json: frame-src is the four players", tauri.csp["frame-src"]);
+check(tauri.csp["frame-src"] === FRAMES, "tauri.conf.json: frame-src is this site and the four players", tauri.csp["frame-src"]);
 // WebView2 would run Tauri's freeze in the players' frames too and break them; app.rs freezes the top frame itself.
 check(tauri.freezePrototype === false && /\.initialization_script\(FREEZE_PROTOTYPE\)/.test(fs.readFileSync(path.join(ROOT, "desktop-tauri", "src", "app.rs"), "utf8")), "the desktop freezes Object.prototype in its own page only", tauri.freezePrototype);
 

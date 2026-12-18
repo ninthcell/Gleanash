@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gleanash PDF</title>
+<style>
+html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
+#stage { position: relative; display: inline-block; }
+#page { display: block; }
+#links { position: absolute; inset: 0; pointer-events: none; }
+#links .link { position: absolute; pointer-events: auto; cursor: pointer; }
+</style>
+</head>
+<body>
+<div id="stage"><canvas id="page" width="1" height="1"></canvas><div id="links"></div></div>
+<script src="/pdf-frame.js?v={{V}}"></script>
+</body>
+</html>
