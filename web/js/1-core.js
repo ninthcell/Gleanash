@@ -341,6 +341,8 @@ const SHAPES = ["landscape", "portrait", "square", "panorama"];
 // (Declared before S: `loadFilters` reads them while S is being made.)
 /** The kinds the filter popover offers (listing::KindFilter; "" = every kind). */
 const KINDS = ["image", "video", "audio", "link", "board"];
+/** The date filter's modes (listing::DateFilter::by). Declared before S too: `loadFilters` reads it while S is being made. */
+const DATE_BYS = ["added", "modified"];
 
 // ------------------------------------------------------------------ the colour filter's colour space and rule
 // listing.rs's twin. "OkHsv" here: h = OKLCH hue in degrees, s = chroma / the chroma of
@@ -523,7 +525,6 @@ function cleanColor(c) {
 // S.filters.date = {by: "added"|"modified", from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""} | null.
 // A local calendar day; "" is an open end. The dispatcher (and the phone's select) get
 // [from 00:00, the day after to 00:00) in ms from `dateBounds`; Rust knows no time zone.
-const DATE_BYS = ["added", "modified"];
 /** A "YYYY-MM-DD" local day as {y, m, d} when it names a real day, else null. */
 function parseDay(day) {
   if (typeof day !== "string") return null;
