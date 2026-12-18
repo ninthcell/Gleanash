@@ -10,6 +10,7 @@ const P = {
   menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
   more: '<path d="M6 12h.01M12 12h.01M18 12h.01" style="stroke-width:2.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
   close: '<path d="m6.5 6.5 11 11m0-11-11 11"/>',
   // `back`: leave a screen for the one under it (the phone's viewer, a step of the start screen); `chev`: opens
   // something further (a row, a tree node). Moving through a history is `arrowLeft` / `arrowRight`; closing an

@@ -1541,5 +1541,15 @@
 "Gleanash 아카이브와, 새 스크랩북을 둘 빈 폴더를 고르세요. 아카이브의 내용으로 새 스크랩북이 만들어집니다": {"en": "Pick a Gleanash archive and an empty folder for the new scrapbook. The new scrapbook is made from the archive's contents", "ja": "Gleanash アーカイブと、新しいスクラップブックを置く空のフォルダーを選んでください。アーカイブの内容から新しいスクラップブックが作られます", "zh": "请选择 Gleanash 存档，以及用来存放新剪贴簿的空文件夹。新剪贴簿将由存档内容创建"},
 "이 아카이브는 비밀번호 없이 열립니다. 새 스크랩북의 비밀번호만 정하세요.": {"en": "This archive opens without a password. Just set a password for the new scrapbook.", "ja": "このアーカイブはパスワードなしで開きます。新しいスクラップブックのパスワードだけ決めてください。", "zh": "此存档无需密码即可打开。只需为新剪贴簿设置密码。"},
 "스크랩북의 원본 하나가 손상되어 있어 내보내지 못했습니다": {"en": "An original in the scrapbook is damaged, so it could not be exported", "ja": "スクラップブックのオリジナルが1つ壊れているため、書き出せませんでした", "zh": "剪贴簿中有一个原图已损坏，无法导出"},
-"내보내기 형식은 eagle, folder, archive, archive_plain 중 하나입니다": {"en": "The export format is one of eagle, folder, archive and archive_plain", "ja": "書き出し形式は eagle、folder、archive、archive_plain のいずれかです", "zh": "导出格式必须是 eagle、folder、archive、archive_plain 之一"}
+"내보내기 형식은 eagle, folder, archive, archive_plain 중 하나입니다": {"en": "The export format is one of eagle, folder, archive and archive_plain", "ja": "書き出し形式は eagle、folder、archive、archive_plain のいずれかです", "zh": "导出格式必须是 eagle、folder、archive、archive_plain 之一"},
+"쪽": {"en":"Page","ja":"ページ","zh":"页"},
+"축소": {"en":"Zoom out","ja":"縮小","zh":"缩小"},
+"확대": {"en":"Zoom in","ja":"拡大","zh":"放大"},
+"맞추기": {"en":"Fit page width","ja":"幅に合わせる","zh":"适合宽度"},
+"PDF를 여는 중…": {"en":"Opening the PDF…","ja":"PDFを開いています…","zh":"正在打开 PDF…"},
+"이 PDF는 비밀번호가 걸려 있어 열 수 없습니다. 파일을 저장해 다른 앱에서 여세요": {"en":"This PDF is password-protected and cannot be opened. Save the file and open it in another app","ja":"このPDFにはパスワードがかかっているため開けません。ファイルを保存して別のアプリで開いてください","zh":"此 PDF 设有密码，无法打开。请保存文件并在其他应用中打开"},
+"PDF를 열 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식입니다": {"en":"Cannot open the PDF. The file is damaged or in an unsupported format","ja":"PDFを開けません。ファイルが破損しているか、対応していない形式です","zh":"无法打开 PDF。文件已损坏或格式不受支持"},
+"PDF 비밀번호": {"en":"PDF password","ja":"PDFのパスワード","zh":"PDF 密码"},
+"이 PDF는 비밀번호가 걸려 있습니다. 비밀번호를 넣어 주세요": {"en":"This PDF is password-protected. Enter its password","ja":"このPDFにはパスワードがかかっています。パスワードを入力してください","zh":"此 PDF 设有密码。请输入密码"},
+"PDF의 링크 열기": {"en":"Open the PDF link","ja":"PDFのリンクを開く","zh":"打开 PDF 中的链接"}
 }

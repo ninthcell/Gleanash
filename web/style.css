@@ -843,6 +843,26 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .viewer:has(.slide:nth-child(2) .vstate:not(.strip):not([data-state="nopicture"])) .v-src { bottom: calc(var(--safe-b) + 150px); }
 .viewer.chrome-off .v-src:not(.over-bar), html:not(.desk) .viewer.chrome-off .v-src, .viewer:has(.slide:nth-child(2) .vbar:not(.on)) .v-src.over-bar, .viewer:has(.slide:nth-child(2) .vbar.vb-hold) .v-src.over-bar { opacity: 0; visibility: hidden; } /* (vb-hold: the ruler is there) */
 .viewer.with-info .v-src { display: none; }
+/* PDF slide: the isolated frame fills the slide; the page/zoom bar floats above it */
+.viewer .slide .pdf-view { position: absolute; inset: 0; background: #202124; }
+.viewer .slide .pdf-view iframe { display: block; width: 100%; height: 100%; border: 0; background: #202124; }
+.viewer .slide .pdf-err .pdf-msg { color: #f0d8d4; max-width: 420px; }
+.viewer .v-pdf {
+  position: absolute; left: 50%; bottom: calc(var(--safe-b) + 16px); transform: translateX(-50%); z-index: 2;
+  display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 6px 8px; border-radius: 999px;
+  background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .14); color: #f2f3f5;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+.viewer .v-pdf[hidden] { display: none; }
+.viewer .v-pdf .sp { flex: 1; min-width: 8px; }
+.viewer .v-pdf .v-pdf-page { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.viewer .v-pdf .v-pdf-page input { width: 3.4em; height: 32px; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .22); border-radius: 9px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; text-align: center; padding: 0 2px; -moz-appearance: textfield; }
+.viewer .v-pdf .v-pdf-page input::-webkit-outer-spin-button, .viewer .v-pdf .v-pdf-page input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.viewer .v-pdf .v-pdf-b { width: 36px; height: 36px; }
+.viewer .v-pdf .v-pdf-b:disabled { opacity: .4; }
+.viewer .v-pdf .v-pdf-pct { height: 36px; min-width: 54px; justify-content: center; font-variant-numeric: tabular-nums; cursor: pointer; }
+.viewer .v-pdf .pill.photo, .viewer .v-pdf .rbtn.photo { background-color: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #f2f3f5; --state-rgb: 255, 255, 255; }
+.desk .viewer .v-pdf { bottom: 24px; }
 .viewer .vtop { position: absolute; left: 16px; right: 16px; top: calc(var(--safe-t) + var(--ios-top-blur) + 11px);z-index: 2; display: flex; align-items: center; gap: 8px; transition: opacity .2s; }
 .viewer .vtop .sp { flex: 1; }
 .viewer .vtop .rbtn svg { stroke-width: 2; }

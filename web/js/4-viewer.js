@@ -24,6 +24,13 @@ function openViewer(index, opts = {}) {
     </div>
     <button class="pill photo v-orig" id="v-orig" type="button" hidden></button>
     <div class="v-src" id="v-src"></div>
+    <div class="v-pdf" id="v-pdf" hidden>
+      <label class="v-pdf-page"><input id="v-pdf-page" type="number" min="1" value="1" inputmode="numeric" aria-label="${t("쪽")}"><span aria-hidden="true">/</span><span id="v-pdf-total">0</span></label>
+      <span class="sp"></span>
+      <button class="rbtn photo st v-pdf-b" id="v-pdf-out" type="button" aria-label="${t("축소")}" title="${t("축소")}">${ico("minus")}</button>
+      <button class="pill photo v-pdf-pct" id="v-pdf-pct" type="button" aria-label="${t("맞추기")}" title="${t("맞추기")}">100%</button>
+      <button class="rbtn photo st v-pdf-b" id="v-pdf-in" type="button" aria-label="${t("확대")}" title="${t("확대")}">${ico("plus")}</button>
+    </div>
     ${DESK() ? `<button class="v-side prev" id="v-prev" aria-label="${t("이전")}">${ico("back")}</button><button class="v-side next" id="v-next" aria-label="${t("다음")}">${ico("chev")}</button><span class="pill photo v-zoom" id="v-zoom" hidden></span>` : ""}`;
   document.body.appendChild(v);
   // The viewer covers the toolbar, so its top moves the window instead: the strip above the buttons, and the
@@ -104,6 +111,12 @@ function openViewer(index, opts = {}) {
   /** What a link item's slide is drawn from: unchanged, it is left alone (a player goes on playing). */
   const linkKey = (it) => JSON.stringify([it.url, it.name, it.has_thumb, it.fk, it.pending]);
   let drawn = "";
+  /** The button of a file card: save (phone) or open with the default app / export (desktop). */
+  const saveLabel = (it) => (!DESK() ? t("저장") : openableItem(it) ? t("기본 앱으로 열기") : t("내보내기…"));
+  const saveClick = (it) => {
+    if (DESK() && !openableItem(it)) return exportItems([it.id]);
+    (DESK() ? DS.openExternal(it.id) : DS.save(it)).catch((e) => toast(e.message, "err"));
+  };
   /** The button under any other item that came from a web page (a link item has it on its slide). */
   const paintSource = (it) => {
     const box = $("#v-src", v);
@@ -114,14 +127,195 @@ function openViewer(index, opts = {}) {
     if (!it) return "";
     if (it.board) return `<div class="linkcard">${ico("board")}<p><b>${esc(it.name)}</b></p><p>${esc(t("보드 · {0}", it.board.n))}</p><button class="btn primary" data-board="${esc(it.id)}">${t("보드 열기")}</button></div>`;
     if (isLink(it)) return linkSlide(it);
+    if (isPdf(it)) return `<div class="pdf-view" data-pdf="${esc(it.id)}"></div>`;
     if (isVideo(it)) return `<video data-orig="${esc(it.id)}" playsinline></video>`;
     if (isAudio(it)) return `${audioHero(it)}<audio data-orig="${esc(it.id)}" preload="metadata"></audio>`;
     if ((it.mime || "").startsWith("image/") && !["heic", "heif", "tiff", "tif"].includes(it.ext)) return `<img data-orig="${esc(it.id)}" alt="" draggable="false">`;
     if (it.has_thumb) return `<img data-thumb="${esc(it.id)}" alt="" draggable="false">`;
     // The desktop's button opens the file with the default app, or exports a type that would be run, not opened.
-    const label = !DESK() ? t("저장") : openableItem(it) ? t("기본 앱으로 열기") : t("내보내기…");
-    return `<div class="linkcard"><p><b>${esc((it.ext || t("파일")).toUpperCase())}</b></p><p>${esc(it.name)}</p><button class="btn primary" data-save="${esc(it.id)}">${label}</button></div>`;
+    return `<div class="linkcard"><p><b>${esc((it.ext || t("파일")).toUpperCase())}</b></p><p>${esc(it.name)}</p><button class="btn primary" data-save="${esc(it.id)}">${saveLabel(it)}</button></div>`;
   };
+  // ---- PDF documents: the bytes go to the isolated render frame (4e-pdf.js), which owns the
+  // continuous scroll, the page canvases and the zoom gestures; this side adds the page/zoom
+  // controls, the password and link prompts, the fetch with progress, and the reading position.
+  const pdfBar = $("#v-pdf", v);
+  const pdfPageIn = $("#v-pdf-page", v);
+  const pdfTotalEl = $("#v-pdf-total", v);
+  const pdfZoomEl = $("#v-pdf-pct", v);
+  const pdfOut = $("#v-pdf-out", v);
+  const pdfIn = $("#v-pdf-in", v);
+  let pdf = null, pdfToken = 0, pdfState = null, pdfPwPrompt = false;
+  const pdfErrorText = (code) => code === "password"
+    ? t("이 PDF는 비밀번호가 걸려 있어 열 수 없습니다. 파일을 저장해 다른 앱에서 여세요")
+    : t("PDF를 열 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식입니다");
+  const closePdf = () => {
+    pdfToken++;
+    if (pdf) { try { pdf.close(); } catch (_) { /* gone */ } pdf = null; }
+    pdfState = null;
+    pdfPwPrompt = false;
+    if (pdfBar) pdfBar.hidden = true;
+  };
+  const updatePdfUi = (st) => {
+    pdfState = st;
+    if (!pdfBar || !pdfState) return;
+    pdfBar.hidden = false;
+    if (pdfTotalEl) pdfTotalEl.textContent = String(st.pages || 0);
+    if (pdfPageIn) {
+      pdfPageIn.max = String(st.pages || 0);
+      if (document.activeElement !== pdfPageIn) pdfPageIn.value = String(st.page || 1);
+    }
+    if (pdfZoomEl) pdfZoomEl.textContent = Math.round((st.zoom || 1) * 100) + "%";
+    if (pdfOut) pdfOut.disabled = (st.zoom || 1) <= 1.001;
+    if (pdfIn) pdfIn.disabled = (st.zoom || 1) >= 7.999;
+  };
+  const pdfShowError = (slide, it, code) => {
+    const box = slide.querySelector(".pdf-view");
+    if (box) box.remove();
+    slide.querySelector(".pdf-err")?.remove();
+    const card = document.createElement("div");
+    card.className = "linkcard pdf-err";
+    card.innerHTML = `<p><b>${esc((it.ext || t("파일")).toUpperCase())}</b></p><p>${esc(it.name)}</p><p class="pdf-msg">${esc(pdfErrorText(code))}</p><button class="btn primary" type="button">${esc(saveLabel(it))}</button>`;
+    card.querySelector("button").onclick = () => saveClick(it);
+    slide.appendChild(card);
+  };
+  const confirmPdfLink = async (u, alive) => {
+    if (!alive()) return;
+    const ok = await askConfirm({ title: t("PDF의 링크 열기"), body: u, ok: t("열기"), icon: "globe" });
+    if (!ok || !alive()) return;
+    if (DESK() && DS.openUrl) return openSource(u);
+    const w = window.open(u, "_blank", "noopener,noreferrer");
+    if (!w) {
+      const a = document.createElement("a");
+      a.href = u; a.target = "_blank"; a.rel = "noopener noreferrer";
+      document.body.appendChild(a); a.click(); a.remove();
+    }
+  };
+  const openPdfSlide = (slide, it, at) => {
+    const box = slide.querySelector(".pdf-view");
+    if (!box) return;
+    const run = ++pdfToken;
+    const alive = () => run === pdfToken && at === idx && v.isConnected && box.isConnected;
+    const stateBox = document.createElement("div");
+    stateBox.className = "vstate";
+    stateBox.dataset.state = "fetching";
+    stateBox.textContent = t("PDF를 여는 중…");
+    slide.appendChild(stateBox);
+    const fail = (code) => {
+      if (!alive()) return;
+      stateBox.remove();
+      if (pdf) { try { pdf.close(); } catch (_) { /* gone */ } pdf = null; }
+      pdfState = null;
+      if (pdfBar) pdfBar.hidden = true;
+      pdfShowError(slide, it, code);
+    };
+    const askPassword = (h) => {
+      if (pdfPwPrompt) return;
+      pdfPwPrompt = true;
+      const wrong = stateBox.dataset.wrong === "1";
+      askText({
+        title: t("PDF 비밀번호"),
+        body: wrong ? t("비밀번호가 틀렸습니다") : t("이 PDF는 비밀번호가 걸려 있습니다. 비밀번호를 넣어 주세요"),
+        password: true, ok: t("열기"),
+      }).then((pw) => {
+        pdfPwPrompt = false;
+        if (!alive() || h !== pdf) return;
+        if (pw === null) return fail("password");
+        stateBox.dataset.wrong = "1";
+        h.unlock(pw);
+      });
+    };
+    const openBytes = (bytes) => {
+      if (!alive()) return;
+      stateBox.remove();
+      let h;
+      h = pdfOpen(bytes, {
+        viewer: true, parent: box, title: it.name,
+        onView: (st) => { if (alive() && h === pdf) updatePdfUi(st); },
+        onNav: (dir) => { if (alive() && h === pdf) go(dir); },
+        onClose: () => { if (alive() && h === pdf) closeTop(); },
+        onLink: (u) => { if (alive() && h === pdf) confirmPdfLink(u, alive); },
+        onPassword: () => { if (alive() && h === pdf) askPassword(h); },
+        onError: (code) => { if (alive() && h === pdf) fail(code); },
+      });
+      pdf = h;
+      h.ready.catch((e) => { if (alive() && h === pdf) fail((e && e.code) || "open"); });
+    };
+    const readHeld = async () => {
+      let blob = null;
+      try { blob = await DS.heldPicture(it); } catch (_) { blob = null; }
+      if (!blob) return null;
+      try { return await blob.arrayBuffer(); } catch (_) { return null; }
+    };
+    (async () => {
+      let bytes = await readHeld();
+      if (bytes) { if (alive()) openBytes(bytes); return; }
+      let o = null;
+      try {
+        o = await DS.original(it);
+      } catch (e) {
+        if (!alive()) return;
+        if (!(e && e.code === "NotHere")) {
+          toast((e && e.message) || String(e), "err");
+          return fail("open");
+        }
+      }
+      if (o) {
+        try {
+          if (!String(o.url).startsWith("blob:")) {
+            const r = await fetch(o.url, { credentials: "omit" });
+            if (r.ok) bytes = await r.arrayBuffer();
+          }
+        } catch (_) { bytes = null; } finally { if (o.done) o.done(); }
+        if (!alive()) return;
+        if (bytes) return openBytes(bytes);
+        toast(pdfErrorText("open"), "err");
+        return fail("open");
+      }
+      // Not on this device: fetch from a peer with the viewer's progress pill.
+      const f = viewerFetchOriginal(slide, it, alive);
+      fetches.push(f);
+      try {
+        const got = await f;
+        if (!got || !alive()) return;
+        if (got.done) got.done();
+        bytes = await readHeld();
+        if (!alive()) return;
+        if (bytes) return openBytes(bytes);
+        toast(pdfErrorText("open"), "err");
+        return fail("open");
+      } catch (e2) {
+        if (!alive()) return;
+        toast((e2 && e2.message) || String(e2), "err");
+        fail("open");
+      }
+    })();
+  };
+  if (pdfPageIn) {
+    const commitPage = () => {
+      if (!pdf || !pdfState) return;
+      const n = parseInt(pdfPageIn.value, 10);
+      if (!Number.isFinite(n)) { pdfPageIn.value = String(pdfState.page || 1); return; }
+      const p = Math.max(1, Math.min(pdfState.pages || 1, n));
+      pdfPageIn.value = String(p);
+      if (p !== pdfState.page) pdf.goto({ page: p, offset: 0 }).catch(() => {});
+    };
+    pdfPageIn.addEventListener("change", commitPage);
+    pdfPageIn.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); commitPage(); pdfPageIn.blur(); }
+    });
+  }
+  if (pdfOut) pdfOut.onclick = () => { if (pdf && pdfState) pdf.setZoom(Math.max(1, pdfState.zoom / 1.25)).catch(() => {}); };
+  if (pdfIn) pdfIn.onclick = () => { if (pdf && pdfState) pdf.setZoom(Math.min(8, pdfState.zoom * 1.25)).catch(() => {}); };
+  if (pdfZoomEl) pdfZoomEl.onclick = () => { if (pdf) pdf.setZoom(1).catch(() => {}); };
+  const pdfApi = {
+    /** Current {page, offset (0..1 within the page), zoom}, or null when no PDF is open. */
+    get: () => (pdf ? pdf.position() : Promise.resolve(null)),
+    /** Go to {page, offset?, zoom?}; resolves to the position shown, or null when no PDF is open. */
+    goto: (pos) => (pdf ? pdf.goto(pos) : Promise.resolve(null)),
+    current: () => (pdfState ? { page: pdfState.page, offset: pdfState.offset, zoom: pdfState.zoom } : null),
+  };
+  S.viewerPdf = pdfApi;
+
   /**
    * Play a video that is still arriving from the front received (`DS.streamPartial`): the same URL goes on
    * when the rest has come, so nothing restarts. When that stream fails (the desktop answers 409/503, the
@@ -189,6 +383,7 @@ function openViewer(index, opts = {}) {
   document.addEventListener("visibilitychange", onVisible);
   const fill = () => {
     const shownNow = seq.list[idx];
+    closePdf();
     // (a clip plays its original's file: the engine is told that one, once it is known)
     onScreen = shownNow && isMedia(shownNow) && !shownNow.pending && !shownNow.clip ? shownNow.id : null;
     tellFocus();
@@ -199,16 +394,16 @@ function openViewer(index, opts = {}) {
     if (player) player.destroy();
     player = null;
     [...track.children].forEach((slide, k) => {
+      const pdfView = slide.querySelector(".pdf-view");
+      if (pdfView && k === 1) {
+        const it = entryOf(pdfView.dataset.pdf) || (opts.list && opts.list.find((x) => x.id === pdfView.dataset.pdf));
+        if (it) openPdfSlide(slide, it, idx);
+      }
       const el = slide.querySelector("[data-orig],[data-thumb]");
       const bo = slide.querySelector("[data-board]");
       if (bo) bo.onclick = () => openBoard(bo.dataset.board);
       const sv = slide.querySelector("[data-save]");
-      if (sv) sv.onclick = () => {
-        const it = entryOf(sv.dataset.save);
-        if (!it) return;
-        if (DESK() && !openableItem(it)) return exportItems([it.id]);
-        (DESK() ? DS.openExternal(it.id) : DS.save(it)).catch((e) => toast(e.message, "err"));
-      };
+      if (sv) sv.onclick = () => { const it = entryOf(sv.dataset.save); if (it) saveClick(it); };
       if (!el) return;
       const eid = el.dataset.orig || el.dataset.thumb;
       const it = entryOf(eid) || (opts.list && opts.list.find((x) => x.id === eid)); // (a board's item may be in no list the source holds)
@@ -470,6 +665,15 @@ function openViewer(index, opts = {}) {
     if (e.target.closest && e.target.closest(".vb-scrub") && /^(Arrow|Home$|End$)/.test(e.key)) return; // the focused scrub bar keeps its arrows
     if (player && player.ratesKey(e)) { e.preventDefault(); e.stopPropagation(); return; } // the open speed strip: Esc closes it first
     if (DESK() && player && isMedia(seq.list[idx]) && player.key(e)) { e.preventDefault(); e.stopPropagation(); return; } // I / O / L / Backspace / , / . / < / > / Shift+arrows: the loop and the speed (4c-player.js)
+    const pdfHere = pdf && isPdf(seq.list[idx]);
+    if (pdfHere && /^(PageUp|PageDown|Home|End)$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); pdf.key(e.key); return; }
+    if (pdfHere && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "0")) {
+      e.preventDefault(); e.stopPropagation();
+      const s = pdfState ? pdfState.zoom : 1;
+      pdf.setZoom(e.key === "0" ? 1 : s * (e.key === "-" ? 0.8 : 1.25)).catch(() => {});
+      return;
+    }
+    if (pdfHere && e.key === " " && !e.repeat) { e.preventDefault(); e.stopPropagation(); pdf.key(e.shiftKey ? "PageUp" : "PageDown"); return; }
     if (e.key === "ArrowRight") go(1); else if (e.key === "ArrowLeft") go(-1);
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeTop(); }
     // Space: a video plays / pauses, a picture closes (as before)
@@ -478,7 +682,7 @@ function openViewer(index, opts = {}) {
     else if (DESK() && e.key === "Delete") { e.preventDefault(); trashHere(); }
     else if (DESK() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") { e.preventDefault(); const it = seq.list[idx]; if (it) copyItems([it.id]); }
   };
-  const close = () => { if (player) player.destroy(); player = null; if (ui) ui.destroy(); onScreen = null; tellFocus(); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("message", onEmbedMessage); window.removeEventListener("online", onNetwork); window.removeEventListener("offline", onNetwork); S.onReplaced = null; S.viewerKeep = null; S.viewerOpenOriginal = null; S.viewerInfoClosed = null; setThemeColorViewer(false); if (BOARD) setThemeColorViewer(true); v.remove(); fetches.forEach((f) => f.cancel()); urls.forEach((u) => u.done()); document.body.style.overflow = BOARD ? "hidden" : ""; document.removeEventListener("keydown", onKey, true); if (DESK() && !opts.list) deskViewerClosed(seq.list[idx]); };
+  const close = () => { closePdf(); if (S.viewerPdf === pdfApi) S.viewerPdf = null; if (player) player.destroy(); player = null; if (ui) ui.destroy(); onScreen = null; tellFocus(); document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("message", onEmbedMessage); window.removeEventListener("online", onNetwork); window.removeEventListener("offline", onNetwork); S.onReplaced = null; S.viewerKeep = null; S.viewerOpenOriginal = null; S.viewerInfoClosed = null; setThemeColorViewer(false); if (BOARD) setThemeColorViewer(true); v.remove(); fetches.forEach((f) => f.cancel()); urls.forEach((u) => u.done()); document.body.style.overflow = BOARD ? "hidden" : ""; document.removeEventListener("keydown", onKey, true); if (DESK() && !opts.list) deskViewerClosed(seq.list[idx]); };
   document.addEventListener("keydown", onKey, true);
   // The picture on screen merged into an entry with another id: keep showing it under that id.
   S.onReplaced = (a, b) => {

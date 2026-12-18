@@ -164,12 +164,18 @@ library keys.
 - **Messages** (both sides check source, origin and shape; fields are type- and
   range-checked, unknown or malformed messages are ignored):
   - parent → frame: `init{lib, worker}` (handshake once, transferring the two module
-    buffers), `open{bytes, password?}`, `password{password}`, `render{id, page, width}`,
-    `thumb{id, width}`, and asset replies `asset{path, bytes}` / `assetError{path}`.
+    buffers), `open{bytes, password?, viewer?}`, `password{password}`, `render{id, page, width}`,
+    `thumb{id, width}`, `goto{id, page, offset?, zoom?}`, `zoom{id, scale}`,
+    `state{id}`, `key{key}` (the continuous viewer: `PageUp`, `PageDown`, `Home`, `End`,
+    `ArrowLeft`, `ArrowRight`, `Escape`), and asset replies `asset{path, bytes}` /
+    `assetError{path}`.
   - frame → parent: `loaded{version}`, `ready{pages}`, `rendered{id, page, width,
     height, pixelWidth, pixelHeight}`, `thumb{id, page, width, height, mime, bytes}`
-    (first page, PNG), `password{wrong}`, `error{id?, code}`, `link{url}` and asset
-    requests `asset{path}`. The parent accepts only messages whose `source` is the
+    (first page, PNG), `password{wrong}`, `error{id?, code}`, `link{url}`,
+    `view{page, offset, zoom, pages}`, `viewed{id, page, offset, zoom, pages}` (the
+    answer to `goto`/`zoom`/`state`), `nav{dir}` (a horizontal swipe or Left/Right asks
+    the parent to move to the previous/next item, `dir` -1/1), `close` (Escape), and
+    asset requests `asset{path}`. The parent accepts only messages whose `source` is the
     frame's window and whose `origin` is `"null"`; the frame accepts only messages from
     `parent`, the first must be `init` (it records that origin), and every later one
     must come from the same origin. Asset paths are restricted to
@@ -178,12 +184,38 @@ library keys.
     `http:`/`https:` URL become clickable overlays that send `link{url}` to the parent;
     `javascript:`, `file:`, relative and other URLs are ignored. The parent checks the
     URL again and hands it to the host (`onLink`).
-- **API.** `pdfOpen(bytes, {parent, title, onLink, onPassword, onError})` returns a
-  handle `{el, ready, render(page, width), thumb(width), thumbSize(width),
+- **Viewer mode.** `open{viewer: true}` turns the frame into a continuous vertical
+  column of page-sized slots (fitted to its width). Only the visible pages plus two
+  before and after get a canvas; canvases more than four pages away are freed and the
+  slot stays as a page-sized placeholder. A canvas is drawn at `baseWidth × zoom ×
+  devicePixelRatio`, so zooming in re-renders the visible pages larger. The frame owns
+  the vertical scroll and the PDF's zoom gestures (pinch, ctrl+wheel, double click/tap;
+  its own scroll keys), reports `view{page, offset, zoom, pages}` as it moves, and
+  sends `nav`/`close` when a horizontal swipe or Left/Right/Escape happens inside it
+  (while zoomed in, horizontal drags pan the page instead of changing items). Its
+  `goto` scrolls to `page + offset × pageHeight` (offset 0..1); `state` answers the
+  current position.
+- **API.** `pdfOpen(bytes, {parent, title, viewer, onLink, onPassword, onError, onView,
+  onNav, onClose})` returns a handle `{el, ready, render(page, width), thumb(width),
+  thumbSize(width), position(), goto({page, offset?, zoom?}), setZoom(scale), key(key),
   unlock(password), close()}`; `ready` is `{pages}`, `thumb` a PNG `Blob`, `thumbSize`
-  `{blob, width, height}`; `pdfThumb(bytes, width)` opens a temporary offscreen frame
-  and resolves the first-page `Blob`. The caller appends the frame's container or
-  passes `parent`.
+  `{blob, width, height}`, `position()` is `{page, offset, zoom}`; `pdfThumb(bytes,
+  width)` opens a temporary offscreen frame and resolves the first-page `Blob`. The
+  caller appends the frame's container or passes `parent`.
+- **The viewer's PDF slide** (`web/js/4-viewer.js`): the original bytes are read
+  (`DS.heldPicture`, then `DS.original`, with the viewer's fetch-from-a-peer progress
+  pill when the cache does not hold it) and handed to `pdfOpen(bytes, {viewer: true})`.
+  The floating bar shows a go-to-page field and `n / m` pages, zoom − / 100 % / +.
+  Keyboard PageUp/PageDown/Home/End scroll the document (Space does PageDown on the
+  desktop); Left/Right and horizontal swipes still move to the previous/next item.
+  `link{url}` asks first and then opens the address the way link items do (the desktop
+  shell's `open_url`, a new tab in the browser). A password-protected PDF asks for
+  its password; a wrong one asks again; a damaged file shows the message with the
+  existing save button. A PDF item opened from a mood board (item menu, Enter, double
+  click/tap) uses the same slide. While a PDF is shown, `S.viewerPdf` exposes
+  `{get(), goto(pos), current()}`: `get()` resolves `{page, offset, zoom}` (offset
+  0..1 within the page), `goto` takes `{page, offset?, zoom?}`, and `current()` is the
+  last known position synchronously (for saving the reading position).
 - **Previews.** A PDF's first page becomes its preview where its card is shown
   (`web/js/5h-video.js`): when a card with no preview is on screen and the original
   is on this device (`DS.heldPicture` reads a PDF too), the page draws the first
@@ -293,6 +325,7 @@ pass another Chromium-based browser's exe) and remove their temporary profiles.
 | `node web/tests/embed_viewer.mjs` | the embedded players of link items in the viewer, headless and without a network (a local proxy refuses and records every outside request): ▶ and no request before it, the iframe's address, `referrerpolicy` and `sandbox`, gone on the next slide, X's height only from its own frame, the offline note, `frame-src` in `_headers` and `tauri.conf.json` |
 | `node web/tests/pdf_frame.mjs [browser.exe] [--port N] [--dist dir]` | the isolated PDF render frame with the deployed CSP, samples built in memory at run time (a two-page Korean text PDF printed by Edge from a test HTML page, a Type0 CMap PDF, a link PDF, and a CVE-2024-4367 FontMatrix-shape PDF whose payload is assembled from split strings and only posts a marker if evaluated): `ready{pages}`, first-page `thumb` PNG size (160×207, 120×155), `render` size and painted Korean text pixels, `pdfThumb`, CMap bytes fetched through the parent, https-only link hand-off, inside the opaque frame indexedDB/localStorage/sessionStorage and parent/top DOM/storage/globals are `SecurityError`, no dialog/marker/CSP violation from the FontMatrix shape, and the same open/thumb after an offline reload from the service worker shell |
 | `node web/tests/pdf_preview.mjs [browser.exe] [--port 20945] [--shots=dir]` | PDF first-page previews (the `5h-video.js` queue with the isolated frame, a local relay for the second peer; every PDF is built in memory at run time): a PDF added without a preview (as the desktop adds one) keeps the plain PDF card and "PDF" badge until the visible card's queue draws the first page as a 640-px PNG in the page's shape (640 × 828 for a letter page), with a palette, sealed under the item's file key, the card showing it in that shape; the library drawer cell and a mood board element carry the "PDF" badge, the board element shows the preview and opens no original; a second browser joins through the relay and its card shows the preview fetched from the first; a broken PDF and a password-protected PDF are tried once and remembered with their reason (`pdf: invalid`, `pdf: password`), no retry, the frame closed; results in `--shots` (`grid-pdf.png`, `board-pdf.png`) |
+| `node web/tests/pdf_viewer.mjs [browser.exe] [--port N] [--dist dir] [--shots dir]` | the PDF slide in the viewer (`4-viewer.js` + `4e-pdf.js` + `pdf-frame.js`), Gleanash Go in headless Edge with a real library; PDFs are built in memory at run time: a 300-page PDF opens with `n / 300`, the go-to-page input moves to 150, zoom re-renders at higher resolution, PageUp/PageDown/Home/End scroll the document without moving to another item, `S.viewerPdf.get/goto` return and restore `{page, offset, zoom}`, scrolling to the end keeps live canvases bounded and prints the canvas counts and heap sizes as numbers, with far pages left as page-sized placeholders, Left/Right and a horizontal swipe still move between items, a PDF whose original is not here shows the fetch pill with a progress bar and opens once it arrives, a broken PDF shows the message and save button, a password-protected one asks (wrong then right), a link asks before opening, and double-clicking a PDF on a mood board opens the viewer; `--shots` saves `viewer-pdf.png` |
 | `node web/tests/device_list.mjs` | the device list's logical-device projection (`1f-devices.js`): a member's rotated records are one row, the local platform wins for this device, offline members stay, a user's 연결 끊기 hides only the removed member (a not-yet-admitted restored PC and memberless records stay), a re-admitted member returns, and a peer whose record has not arrived is one row |
 | `node web/tests/board_layout.mjs` | the pure functions of `js/8b-board-layout.js`: each align and arrange (random with a seed), overlapping and turned elements, 500 of them, groups (nested, gone, looped), the keys |
 | `node web/tests/device_name.mjs` | the name a web device gives itself (`deviceName`, from `ENV`): an iPhone stays `iPhone` though its user agent says "like Mac OS X"; an iPad, including one on the desktop site ("MacIntel" with touch points), is `iPad`; an installed app says `Gleanash · …`; Mac, Android and Windows get their browser and OS |

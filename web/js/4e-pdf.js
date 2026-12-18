@@ -3,10 +3,13 @@
 // script bug cannot reach the library's keys, IndexedDB, this page's DOM or storage; it sees the one PDF
 // passed to `open` and replies only through validated postMessage objects (contract: web/README.md "PDF").
 //
-//   const h = pdfOpen(bytes, { onLink, onPassword, onError, parent, title }); // handle, iframe appended
+//   const h = pdfOpen(bytes, { onLink, onPassword, onError, parent, title, viewer }); // handle, iframe appended
 //   const ready = await h.ready;        // { pages }
 //   const thumb = await h.thumb(320);   // Blob (image/png, first page)
 //   const info = await h.render(1, 600); // { page, width, height, pixelWidth, pixelHeight }
+//   // viewer mode (opts.viewer): continuous scroll in the frame; onView(state), onNav(dir), onClose
+//   const pos = await h.position();     // { page, offset, zoom } (offset is 0..1 within the page)
+//   await h.goto({ page: 5, offset: 0.5, zoom: 2 }); await h.setZoom(1); h.key("PageDown");
 //   h.unlock("password"); h.close();
 //   const blob = await pdfThumb(bytes, 320); // one-shot first-page preview
 (() => {
@@ -19,6 +22,9 @@
   const isObj = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const isWidth = (v) => typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= MAX_WIDTH;
+  const isOffset = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
+  const isZoom = (v) => typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= 8;
+  const isPages = (v) => isInt(v, 0, 1000000);
   const isAssetPath = (p) => typeof p === "string" && p.length <= 160 && !p.includes("..") && ASSET_PATH.test(p);
   const httpUrl = (s) => {
     if (typeof s !== "string" || s.length > 4096) return null;
@@ -116,8 +122,30 @@
           if (typeof m.version === "string") loadedResolve(m.version);
           break;
         case "ready":
-          if (!isInt(m.pages, 0, 1000000)) return;
+          if (!isPages(m.pages)) return;
           settleReady(true, { pages: m.pages });
+          break;
+        case "view":
+        case "viewed": {
+          if (!isInt(m.page, 1, MAX_PAGE) || !isOffset(m.offset) || !isZoom(m.zoom) || !isPages(m.pages)) return;
+          const state = { page: m.page, offset: m.offset, zoom: m.zoom, pages: m.pages };
+          if (m.t === "view") {
+            if (typeof opts.onView === "function") { try { opts.onView(state); } catch (_) { /* caller */ } }
+          } else {
+            if (!isInt(m.id, 0, 0xffffffff)) return;
+            const p = pending.get(m.id);
+            if (!p || !(p.kind === "goto" || p.kind === "zoom" || p.kind === "state")) return;
+            pending.delete(m.id); clearTimeout(p.timer);
+            p.resolve(state);
+          }
+          break;
+        }
+        case "nav":
+          if (m.dir !== -1 && m.dir !== 1) return;
+          if (typeof opts.onNav === "function") { try { opts.onNav(m.dir); } catch (_) { /* caller */ } }
+          break;
+        case "close":
+          if (typeof opts.onClose === "function") { try { opts.onClose(); } catch (_) { /* caller */ } }
           break;
         case "rendered": {
           if (!isInt(m.id, 0, 0xffffffff)) return;
@@ -189,7 +217,9 @@
           if (closed) return;
           if (data.err) throw data.err;
           const bytes = data.buf;
-          post({ gl: GL, t: "open", bytes }, [bytes]);
+          const openMsg = { gl: GL, t: "open", bytes };
+          if (opts.viewer) openMsg.viewer = true;
+          post(openMsg, [bytes]);
         }).catch((err) => settleReady(false, err));
       }, { once: true });
       if (URL_FRAME) iframe.src = GLEANASH_PDF_FRAME;
@@ -219,6 +249,30 @@
       render(page, width) {
         if (!isInt(page, 1, MAX_PAGE) || !isWidth(width)) return Promise.reject(new RangeError("pdf render: page or width"));
         return request("render", { t: "render", page, width });
+      },
+      /** Current continuous-view position `{page, offset, zoom}`. */
+      position() {
+        return request("state", { t: "state" }).then((s) => ({ page: s.page, offset: s.offset, zoom: s.zoom }));
+      },
+      /** Go to `{page, offset?, zoom?}` in the continuous view; resolves to the position now shown. */
+      goto(pos) {
+        if (!isObj(pos) || !isInt(pos.page, 1, MAX_PAGE)) return Promise.reject(new RangeError("pdf goto: page"));
+        if (pos.offset !== undefined && !isOffset(pos.offset)) return Promise.reject(new RangeError("pdf goto: offset"));
+        if (pos.zoom !== undefined && !isZoom(pos.zoom)) return Promise.reject(new RangeError("pdf goto: zoom"));
+        const msg = { t: "goto", page: pos.page };
+        if (pos.offset !== undefined) msg.offset = pos.offset;
+        if (pos.zoom !== undefined) msg.zoom = pos.zoom;
+        return request("goto", msg).then((s) => ({ page: s.page, offset: s.offset, zoom: s.zoom }));
+      },
+      /** Zoom to an absolute scale in the continuous view; resolves to the position now shown. */
+      setZoom(scale) {
+        if (!isZoom(scale)) return Promise.reject(new RangeError("pdf zoom: scale"));
+        return request("zoom", { t: "zoom", scale }).then((s) => ({ page: s.page, offset: s.offset, zoom: s.zoom }));
+      },
+      /** Scroll the continuous view by a key (`PageUp`, `PageDown`, `Home`, `End`). */
+      key(key) {
+        const keys = ["PageUp", "PageDown", "Home", "End", "ArrowLeft", "ArrowRight", "Escape"];
+        if (typeof key === "string" && keys.includes(key)) post({ gl: GL, t: "key", key });
       },
       unlock(password) {
         if (typeof password === "string" && password.length <= 1024) post({ gl: GL, t: "password", password });
