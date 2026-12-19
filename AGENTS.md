@@ -23,7 +23,7 @@ browser. The Windows app runs the shared web UI in Tauri + WebView2.
 
 | Path | What |
 |---|---|
-| `core/` | `gleanash-core`: pure logic, native + wasm32. Causal store (`store.rs`: dots, vectors, deltas, tombs, checksum, durability gate, epoch guard), merge (`merge.rs`), dedupe, membership (`member.rs`), wire messages |
+| `core/` | `gleanash-core`: pure logic, native + wasm32. Causal store (`store.rs`: dots, vectors, deltas, tombs, checksum, durability gate, epoch guard), merge (`merge.rs`), dedupe, membership (`member/`), wire messages |
 | `store/` | `gleanash-store`: the desktop's on-disk store of one library folder (journal, snapshot, preview pack, originals, device marker) |
 | `sync/` | `gleanash-sync`: the sans-I/O sync state machine (`machine.rs`) and the desktop driver (`native.rs`, feature `native`) |
 | `net/` | `gleanash-net`: peer transport (relay client, handshake, sessions, WebRTC direct path, pairing) |
