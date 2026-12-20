@@ -483,6 +483,8 @@ function makeTauriSource(tr) {
     openExternal: (id) => call("open_external", { id }).then(message),
     /** A web address in the default browser (the window itself never follows links). */
     openUrl: (url) => call("open_url", { url }).then(() => ""),
+    refindState: () => (typeof navigator !== "undefined" && navigator.onLine === false ? { ok: false, why: t("오프라인") } : { ok: true, why: "" }),
+    refindPdf: (it) => call("refind_pdf", { id: it.id }).then(message),
     // ---- importing an Eagle library: a folder the person picked
     eagleProbe: (path) => call("eagle_probe", { path }),
     eagleImport: (path, opts = {}) => call("eagle_import", { path, ...opts }),

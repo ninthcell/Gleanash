@@ -3005,6 +3005,109 @@ fn different_arxiv_versions_are_separate_items() {
     ok(&c, json!({"cmd": "close"}));
 }
 
+/// "PDF 다시 찾기" on a paper link item (the desktop command and a peer's
+/// `fetch_url`): the resolver runs again and a PDF replaces the link's file
+/// group in one commit, keeping `cite`, name, tags, folders and address. With
+/// no PDF the command fails with the sentence and the record stays a link,
+/// ready to be asked again.
+#[test]
+fn refind_pdf_runs_the_resolver_again_and_keeps_the_record() {
+    let t = Tmp::new("refindpdf");
+    let link_url = "https://doi.org/10.1234/blocked";
+    let peer_url = "https://example.org/peer-blocked-again";
+    let pdf = b"%PDF-1.4 found again\n%%EOF\n".to_vec();
+    let blocked = Page::Paper {
+        pdf: None,
+        cite: paper_cite("Blocked Paper", "10.1234/blocked", "1706.03762v7"),
+        page_url: link_url.into(),
+    };
+    let web = vec![
+        (link_url, blocked.clone()),
+        (
+            peer_url,
+            Page::Paper {
+                pdf: None,
+                cite: paper_cite("Peer Blocked Again", "10.1234/peeragain", ""),
+                page_url: peer_url.into(),
+            },
+        ),
+    ];
+    let (c, s, asked) = link_library(&t, web);
+    ok(&c, json!({"cmd": "folder", "name": "Papers"}));
+    let folder = s.library().folders[0].id.clone();
+    let r = ok(&c, json!({"cmd": "import_url", "url": link_url, "folder": folder}));
+    let id = r["ids"][0].as_str().unwrap().to_string();
+    ok(&c, json!({"cmd": "edit", "ids": [id], "edit": {"name": "my paper", "add_tags": ["read"]}}));
+    let before = s.item_of(&id).unwrap();
+    assert!(before.link && !before.has_original() && before.cite.is_some(), "{before:?}");
+    assert_eq!(before.name, "my paper");
+    assert_eq!(before.tags, vec!["read".to_string()]);
+    assert_eq!(before.folders, vec![folder.clone()]);
+
+    // No PDF but the page answers: the command says so and writes nothing.
+    let r = call(&c, json!({"cmd": "refind_pdf", "id": id})).unwrap_err();
+    assert_eq!(r.code, "failed");
+    assert_eq!(r.message, tr("PDF를 찾지 못했습니다"));
+    let after = s.item_of(&id).unwrap();
+    assert!(after.link && !after.has_original() && after.cite.is_some() && after.name == "my paper", "{after:?}");
+    assert_eq!(after.tags, vec!["read".to_string()]);
+    assert_eq!(after.folders, vec![folder.clone()]);
+    assert_eq!(after.url, link_url);
+
+    // Now the resolver finds a PDF: the record becomes a PDF item in one edit,
+    // keeping its cite, name, address, tags and folder.
+    let fetch = s.fetcher.lock().unwrap().clone();
+    let found_pdf = pdf.clone();
+    let seen_refind = asked.clone();
+    *s.fetcher.lock().unwrap() = Arc::new(move |u: &str, g| {
+        if u == link_url {
+            seen_refind.lock().unwrap().push(u.to_string());
+            Ok(Page::Paper {
+                pdf: Some((found_pdf.clone(), "1706.03762.pdf".into())),
+                cite: paper_cite("Different Title", "10.9999/new", ""),
+                page_url: link_url.into(),
+            })
+        } else {
+            fetch(u, g)
+        }
+    });
+    asked.lock().unwrap().clear();
+    let r = ok(&c, json!({"cmd": "refind_pdf", "id": id}));
+    assert_eq!(r["message"], json!(""));
+    assert_eq!(*asked.lock().unwrap(), [link_url]);
+    let it = s.item_of(&id).unwrap();
+    assert!(!it.link && it.has_original() && it.ext == "pdf" && it.mime == "application/pdf", "{it:?}");
+    assert_eq!(it.name, "my paper", "a person's name stays");
+    assert_eq!(it.url, link_url);
+    assert_eq!(it.tags, vec!["read".to_string()]);
+    assert_eq!(it.folders, vec![folder.clone()]);
+    assert_eq!(it.cite.as_ref().unwrap().title, "Blocked Paper", "the record's own cite stays");
+    assert_eq!(it.cite.as_ref().unwrap().doi, "10.1234/blocked");
+    assert_eq!(s.read_file(&id, "original").unwrap(), pdf);
+    assert_eq!(s.library().items.len(), 1, "one record, no new item");
+
+    // A peer's fetch_url on a paper link is an explicit retry too (Gleanash Go's button).
+    let r = ok(&c, json!({"cmd": "import_url", "url": peer_url}));
+    let pid = r["ids"][0].as_str().unwrap().to_string();
+    let fetch2 = s.fetcher.lock().unwrap().clone();
+    *s.fetcher.lock().unwrap() = Arc::new(move |u: &str, g| {
+        if u == peer_url {
+            Ok(Page::Paper {
+                pdf: Some((b"%PDF-1.4 peer again\n".to_vec(), "peer.pdf".into())),
+                cite: paper_cite("Peer Blocked Again", "10.1234/peeragain", ""),
+                page_url: peer_url.into(),
+            })
+        } else {
+            fetch2(u, g)
+        }
+    });
+    s.fetch_for_peer(peer_url, &pid).unwrap();
+    let it = s.item_of(&pid).unwrap();
+    assert!(!it.link && it.has_original() && it.ext == "pdf" && it.name == "Peer Blocked Again", "{it:?}");
+    assert_eq!(it.cite.as_ref().unwrap().doi, "10.1234/peeragain");
+    ok(&c, json!({"cmd": "close"}));
+}
+
 /// `fetch_url` for a paper: filling an address item and making a new paper
 /// link item when no PDF was found both succeed.
 #[test]

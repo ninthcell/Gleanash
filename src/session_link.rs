@@ -40,6 +40,13 @@ fn has_original(f: &merge::FileInfo) -> bool {
     !f.fk.is_empty() && f.clip.is_none() && !f.link && f.board.is_none()
 }
 
+/// A paper link item: paper metadata and no original yet. Background fill
+/// leaves it alone (a blocked site would be asked again and again); only the
+/// explicit "PDF 다시 찾기" command and a peer's `fetch_url` retry it.
+fn is_paper_link(v: &merge::ItemView) -> bool {
+    v.cite.is_some() && !has_original(&v.file)
+}
+
 /// Is there something to download for this record: an address-only item, or a
 /// link item whose preview is of another address? A paper link that already
 /// has its metadata and no original is not retried automatically (a blocked
@@ -392,6 +399,49 @@ impl Session {
         }
     }
 
+    /// The PDF of the paper link record `id`, asked for again explicitly ("PDF
+    /// 다시 찾기" and a peer's `fetch_url` for a paper link): run the resolver on
+    /// its address again and, when a PDF comes, write it as the record's original
+    /// in one commit (its `cite`, name, address, tags and folders stay; it is no
+    /// longer a link item).
+    pub(crate) fn refind_paper_pdf(&self, id: &str) -> Res<()> {
+        let Some(v) = self.record_view(id) else {
+            return Err(tr("항목이 없습니다").to_string());
+        };
+        if !is_paper_link(&v) {
+            return Err(tr("PDF를 찾지 못했습니다").to_string());
+        }
+        let url = v.url.clone();
+        let page = self.fetch(&url).map_err(|_| tr("PDF를 찾지 못했습니다").to_string())?;
+        self.write_paper_pdf(&v.id, &url, &v.file.fk, &page)
+    }
+
+    /// Put the PDF in `page` on the paper link record `id`: its original and new
+    /// file group in one commit; `cite`, name, address, tags and folders stay.
+    fn write_paper_pdf(&self, id: &str, url: &str, old_fk: &str, page: &Page) -> Res<()> {
+        let Page::Paper { pdf: Some((bytes, name)), .. } = page else {
+            return Err(tr("PDF를 찾지 못했습니다").to_string());
+        };
+        let name = if name.is_empty() { crate::fetch::file_name(url) } else { name.clone() };
+        let (_, file) = self.store_blobs(id, bytes, &name)?;
+        let wrote = AtomicBool::new(false);
+        self.edit_items(std::slice::from_ref(&id.to_string()), &|d, c, now| {
+            if d.url == url && d.cite.is_some() && !has_original(&d.file) && d.file.fk == old_fk {
+                d.set_file(file.clone(), c, now);
+                wrote.store(true, Ordering::Relaxed);
+            }
+            Ok(())
+        })?;
+        if wrote.load(Ordering::Relaxed) {
+            self.check_blobs(id);
+            Ok(())
+        } else if self.record_view(id).is_some_and(|v| has_original(&v.file)) {
+            Ok(())
+        } else {
+            Err(tr("PDF를 찾지 못했습니다").to_string())
+        }
+    }
+
     /// A connected device asks this desktop to fetch `url` as item `id`:
     /// download, write the blobs, then commit the record.
     pub fn fetch_for_peer(&self, url: &str, id: &str) -> Result<(), String> {
@@ -399,12 +449,14 @@ impl Session {
         if !gleanash_store::valid_id(id) {
             return Err("bad item id".into());
         }
-        let filled = || self.record_view(id).is_some_and(|v| !wants_fill(&v));
+        let ready = |v: &merge::ItemView| !wants_fill(v) && !is_paper_link(v);
+        let filled = || self.record_view(id).is_some_and(|v| ready(&v));
         if filled() {
             return Ok(());
         }
         if !claim_fill(self, id, url) {
-            // Being filled here already (the automatic fill): wait for it.
+            // Being filled here already (the automatic fill or another explicit
+            // retry): wait for it.
             let t0 = Instant::now();
             while t0.elapsed() < Duration::from_secs(60) {
                 if filled() {
@@ -414,39 +466,56 @@ impl Session {
             }
             return Err(FAILED.into());
         }
-        let page = self.fetch(url)?;
-        // The record (address only) usually comes with the same sync burst.
-        let t0 = Instant::now();
-        while self.record_view(id).is_none() && t0.elapsed() < Duration::from_secs(10) {
-            std::thread::sleep(Duration::from_millis(100));
+        let r = (|| -> Result<(), String> {
+            let page = self.fetch(url)?;
+            // The record (address only) usually comes with the same sync burst.
+            let t0 = Instant::now();
+            while self.record_view(id).is_none() && t0.elapsed() < Duration::from_secs(10) {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            if let Some(v) = self.record_view(id) {
+                if v.url != url {
+                    // Another address by now: the automatic fill takes that one.
+                    return Ok(());
+                }
+                if wants_fill(&v) {
+                    if self.fill_records(&[id.to_string()], url, &page) == 0 && !filled() {
+                        return Err(if matches!(page, Page::NoImage(_)) { crate::fetch::not_found() } else { FAILED.into() });
+                    }
+                    return Ok(());
+                }
+                if is_paper_link(&v) {
+                    return self.write_paper_pdf(&v.id, url, &v.file.fk, &page);
+                }
+                return Ok(());
+            }
+            match &page {
+                Page::Link { title, thumb, final_url } => {
+                    let preview = thumb.as_ref().and_then(|t| crate::backend::make_preview(&t.0));
+                    let title = if title.is_empty() { final_url } else { title };
+                    self.write_link(id, LinkWrite { url: final_url, title, preview, ..Default::default() }).map(|_| ())
+                }
+                Page::Media(bytes, name) | Page::Image(bytes, name, _) => {
+                    let name = if name.is_empty() { crate::fetch::file_name(url) } else { name.clone() };
+                    self.add_file_as(id, bytes, &name, url).map(|_| ())
+                }
+                Page::Paper { pdf: Some((bytes, name)), cite, .. } => {
+                    let name = if name.is_empty() { crate::fetch::file_name(url) } else { name.clone() };
+                    self.add_paper_file_as(id, bytes, &name, cite, url).map(|_| ())
+                }
+                Page::Paper { pdf: None, cite, .. } => {
+                    let title = cite.title.trim();
+                    let name = if title.is_empty() { url } else { title };
+                    self.write_link(id, LinkWrite { url, name, title, preview: None, cite: Some(cite), ..Default::default() }).map(|_| ())
+                }
+                Page::NoImage(_) => Err(crate::fetch::not_found()),
+            }
+        })();
+        // An explicit retry that found no PDF may be asked for again: do not keep
+        // it in the automatic fill's tried set.
+        if self.record_view(id).is_some_and(|v| v.url == url && is_paper_link(&v)) {
+            lock(&self.fill_tried).remove(id);
         }
-        if let Some(v) = self.record_view(id) {
-            // Another address by now: the automatic fill takes that one.
-            if v.url == url && self.fill_records(&[id.to_string()], url, &page) == 0 && !filled() {
-                return Err(if matches!(page, Page::NoImage(_)) { crate::fetch::not_found() } else { FAILED.into() });
-            }
-            return Ok(());
-        }
-        match &page {
-            Page::Link { title, thumb, final_url } => {
-                let preview = thumb.as_ref().and_then(|t| crate::backend::make_preview(&t.0));
-                let title = if title.is_empty() { final_url } else { title };
-                self.write_link(id, LinkWrite { url: final_url, title, preview, ..Default::default() }).map(|_| ())
-            }
-            Page::Media(bytes, name) | Page::Image(bytes, name, _) => {
-                let name = if name.is_empty() { crate::fetch::file_name(url) } else { name.clone() };
-                self.add_file_as(id, bytes, &name, url).map(|_| ())
-            }
-            Page::Paper { pdf: Some((bytes, name)), cite, .. } => {
-                let name = if name.is_empty() { crate::fetch::file_name(url) } else { name.clone() };
-                self.add_paper_file_as(id, bytes, &name, cite, url).map(|_| ())
-            }
-            Page::Paper { pdf: None, cite, .. } => {
-                let title = cite.title.trim();
-                let name = if title.is_empty() { url } else { title };
-                self.write_link(id, LinkWrite { url, name, title, preview: None, cite: Some(cite), ..Default::default() }).map(|_| ())
-            }
-            Page::NoImage(_) => Err(crate::fetch::not_found()),
-        }
+        r
     }
 }

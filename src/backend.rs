@@ -143,6 +143,8 @@ pub enum Job {
     RenameLibrary(String),
     Upload(Vec<PathBuf>, Option<String>),
     ImportUrl(String, Option<String>),
+    /// Find the PDF of a paper link item again.
+    RefindPdf(String),
     /// A picture dragged out of a browser: the
     /// files that came with the drag (name, bytes), the address of the link it
     /// was in, the address of the picture itself, and the folder.
@@ -399,6 +401,12 @@ pub fn run(s: &Session, copies: &crate::plaincopies::PlainCopies, job: Job, send
         }
         Job::CompareAgain => changed(s.restart_sync(), tr("모든 기록을 다시 비교합니다")),
         Job::Tidy(id) => send(Reply::Changed(s.tidy(&id).map(|n| trf!("같은 사진 {0}개를 정리했습니다", n)))),
+        Job::RefindPdf(id) => {
+            send(Reply::Progress(tr("논문 PDF를 찾는 중…").into()));
+            let r = s.refind_paper_pdf(&id).map(|_| String::new());
+            send(Reply::Progress(String::new()));
+            send(Reply::Changed(r));
+        }
         Job::Patch(id, p) => changed(s.patch(&id, &p), ""),
         Job::Batch(b, msg) => changed(s.batch(&b), &msg),
         Job::CreateFolder(name, parent) => send(Reply::FolderCreated(s.create_folder(&name, parent.as_deref()))),

@@ -535,6 +535,7 @@ pub fn run(d: &Arc<Mutex<Demo>>, job: Job, send: &dyn Fn(Reply)) {
             run(d, Job::Upload(paths, folder), send);
         }
         Job::ImportUrl(_, _) => send(Reply::Changed(Err(tr("데모 스크랩북에서는 주소 가져오기를 쓸 수 없습니다").into()))),
+        Job::RefindPdf(_) => send(Reply::Changed(Err(tr("PDF를 찾지 못했습니다").into()))),
         Job::Export(items, dir) => {
             let mut n = 0;
             drop(g);

@@ -31,6 +31,8 @@ const SYNC = {
   noRoom: new Map(), roomTimer: 0, roomChecks: new Map(),
   // address-only items sent as fetch_url: id -> {req, at, error}
   fetching: new Map(), req: 0,
+  // "PDF 다시 찾기" requests: req -> tab tag (leader), tag -> waiter (any tab)
+  refindTag: 0, refindWait: new Map(), refindReqs: new Map(),
   broken: new Set(), fetched: 0, tickTimer: 0, stTimer: 0, heardClear: null, heardClearOf: null, indexTimer: 0, retryTimer: 0,
   // the relay the transport was asked to use, and the watch on a relay this device just moved to
   relayAt: "", relayWatch: 0, relayRetryTimer: 0, relayT0: null,
@@ -127,8 +129,10 @@ function onSyncMessage(m) {
     loadLocalOnly(L.store).then(syncStatusChanged, () => syncStatusChanged());
   }
   else if (m.t === "note" && !SYNC.engine) syncNoteUi(m.note);
+  else if (m.t === "refind_done") syncRefindDone(m.tag, m.error);
   else if (m.t === "member") memberReload();
   else if (!SYNC.engine) return;
+  else if (m.t === "refind") syncRefindIssue(m.id, m.url, m.tag);
   else if (m.t === "hi") syncStatusSoon(0);
   else if (m.t === "filled") { // another tab filled in an original (no commit: nothing else tells this engine)
     const eng = SYNC.engine;
@@ -1166,6 +1170,46 @@ function syncFetchDone(req, error) {
     if (error) { f.error = error; f.at = Date.now(); } else { f.done = true; f.at = Date.now(); }
     if (typeof syncViewerUpdate === "function") syncViewerUpdate();
   }
+  const tag = SYNC.refindReqs.get(req);
+  if (tag !== undefined) {
+    SYNC.refindReqs.delete(req);
+    syncPost({ t: "refind_done", tag, error: error ? String(error) : "" });
+    syncRefindDone(tag, error);
+  }
+}
+/** A paper link item's "PDF 다시 찾기": send fetch_url to the desktop (the leader tab does),
+ * resolve when the desktop answers done, reject with "PDF를 찾지 못했습니다" otherwise. */
+function syncRefindIssue(id, url, tag) {
+  const eng = SYNC.engine;
+  if (!eng) return;
+  const req = ++SYNC.req;
+  SYNC.refindReqs.set(req, tag);
+  eng.input({ in: "fetch_url", req, url, id });
+}
+function syncRefindDone(tag, error) {
+  const w = SYNC.refindWait.get(tag);
+  if (!w) return;
+  SYNC.refindWait.delete(tag);
+  clearTimeout(w.timer);
+  if (error) w.reject(new Error(t("PDF를 찾지 못했습니다")));
+  else w.resolve(true);
+}
+function syncRefindPdf(id, url) {
+  const fail = () => Promise.reject(new Error(t("PDF를 찾지 못했습니다")));
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return fail();
+  const desktop = ((SYNC.st && SYNC.st.peers) || []).some((p) => p.kind === "desktop" && p.sync !== "hello");
+  if (!desktop) return fail();
+  const tag = ++SYNC.refindTag;
+  const p = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      SYNC.refindWait.delete(tag);
+      reject(new Error(t("PDF를 찾지 못했습니다")));
+    }, 120000);
+    SYNC.refindWait.set(tag, { resolve, reject, timer });
+  });
+  if (SYNC.engine) syncRefindIssue(id, url, tag);
+  else syncPost({ t: "refind", tag, id, url });
+  return p;
 }
 /** State of an address-only item: "fetching" (asked a desktop), "failed" (its error), or "" (waiting for a desktop). */
 function syncPendingState(id) {

@@ -285,6 +285,12 @@ pub enum Request {
         #[serde(default)]
         folder: Option<String>,
     },
+    /// Find the PDF of a paper link item again (resolver, then its original in
+    /// one commit; `cite`, name, tags and folders stay). Fails with
+    /// "PDF를 찾지 못했습니다" when no PDF comes.
+    RefindPdf {
+        id: String,
+    },
     /// A picture dragged out of a browser: the
     /// files the drag carried, the address of the link around it (`url`) and of
     /// the picture itself (`src`). Added v1, additive.
@@ -1916,6 +1922,7 @@ impl Control {
             R::Upload { paths, folder } => self.job(&self.need()?, Job::Upload(paths.into_iter().map(PathBuf::from).collect(), folder)),
             R::Address { url, folder } => self.need()?.add_address(&url, folder.as_deref()).map(|it| json!(it.id)).map_err(Error::failed),
             R::ImportUrl { url, folder } => self.job(&self.need()?, Job::ImportUrl(url, folder)),
+            R::RefindPdf { id } => self.job(&self.need()?, Job::RefindPdf(id)),
             R::WebDrop { files, url, src, folder } => {
                 let files = files.into_iter().map(|f| crate::crypto::b64d(&f.data).map(|b| (f.name, b)).ok_or_else(|| Error::new("bad_request", "data: not base64"))).collect::<Result<Vec<_>, _>>()?;
                 self.web_drop(files, url, src, folder)

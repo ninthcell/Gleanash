@@ -183,12 +183,13 @@ function openViewer(index, opts = {}) {
   const linkSlide = (it) => {
     const pend = it.pending ? `<p class="pending-note" data-pending="${esc(DS.pendingState(it.id))}">${DS.pendingState(it.id) === "fetching" ? t("데스크톱이 그림을 받아 오는 중입니다") : t("지금은 주소만 저장했습니다. 그림은 나중에 받아 옵니다")}</p>` : "";
     const src = sourceLink(it.url, "btn primary st");
+    const acts = isPaperLink(it) ? `<div class="lk-acts">${src}${refindBtnHtml(it, "btn st")}</div>` : src;
     const play = playHtml(it);
-    if (!it.has_thumb && !play) return `<div class="linkcard">${ico("link")}<p><b>${esc(it.name)}</b></p><p>${esc(it.url)}</p>${pend}${src}</div>`;
+    if (!it.has_thumb && !play) return `<div class="linkcard">${ico("link")}<p><b>${esc(it.name)}</b></p><p>${esc(it.url)}</p>${pend}${acts}</div>`;
     const site = siteName(it.url);
     const media = it.has_thumb ? `<img class="lk-img" data-thumb="${esc(it.id)}" alt="" draggable="false">` : ""; // (no preview yet: ▶ alone)
     return `<div class="lk"><div class="lk-media">${media}${play}</div>
-      <div class="lk-cap"><p class="lk-title"><b>${esc(it.name)}</b></p>${site ? `<p class="lk-site">${esc(site)}</p>` : ""}${it.has_thumb ? "" : pend}${src}</div></div>`;
+      <div class="lk-cap"><p class="lk-title"><b>${esc(it.name)}</b></p>${site ? `<p class="lk-site">${esc(site)}</p>` : ""}${it.has_thumb ? "" : pend}${acts}</div></div>`;
   };
   // ---- the site's embedded player. Nothing is asked of the site until ▶ is pressed; the next `render` (another
   // slide) and closing the viewer take the iframe out.
