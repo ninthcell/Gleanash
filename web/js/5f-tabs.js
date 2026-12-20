@@ -116,18 +116,33 @@ function bindRowMenus(c) {
   const rowAt = (el) => { const r = el && el.closest && el.closest("[data-folder], [data-v]"); return r && c.contains(r) && drawerRowMenu(r) ? r : null; };
   const stop = () => { clearTimeout(timer); timer = 0; press = null; };
   // The release that ends a long press raises a click where the finger is: on the row (it would choose the folder) or
-  // on the new sheet's scrim (it would close the menu at once). Swallow that one click, wherever it lands.
-  const swallow = (e) => { e.preventDefault(); e.stopPropagation(); unswallow(); };
-  const unswallow = () => window.removeEventListener("click", swallow, true);
+  // on the new sheet's scrim (it would close the menu at once). Swallow that one click, wherever it lands. Only a
+  // trusted click can be that release (a script's click() is not one), and a new gesture or a cancelled touch ends
+  // the window, so a later tap is never swallowed.
+  let swallowClick = null, swallowUp = null, swallowTimer = 0;
+  const unswallow = () => {
+    if (swallowClick) window.removeEventListener("click", swallowClick, true);
+    if (swallowUp) window.removeEventListener("pointerup", swallowUp, true);
+    window.removeEventListener("pointerdown", unswallow, true);
+    window.removeEventListener("pointercancel", unswallow, true);
+    clearTimeout(swallowTimer);
+    swallowClick = swallowUp = null; swallowTimer = 0;
+  };
+  const armSwallow = () => {
+    unswallow();
+    swallowClick = (e) => { if (!e.isTrusted) return; e.preventDefault(); e.stopPropagation(); unswallow(); };
+    swallowUp = () => { swallowTimer = setTimeout(unswallow, 400); };
+    window.addEventListener("click", swallowClick, true);
+    window.addEventListener("pointerup", swallowUp, true);
+    window.addEventListener("pointerdown", unswallow, true);
+    window.addEventListener("pointercancel", unswallow, true);
+  };
   const open = (row, held) => {
     stop();
     const m = drawerRowMenu(row);
     if (!m) return;
     fired = true;
-    if (held) {
-      window.addEventListener("click", swallow, true);
-      window.addEventListener("pointerup", () => setTimeout(unswallow, 400), { capture: true, once: true });
-    }
+    if (held) armSwallow();
     if (navigator.vibrate) navigator.vibrate(15);
     menuSheet(m.title, m.items);
   };
