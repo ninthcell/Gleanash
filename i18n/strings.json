@@ -1558,7 +1558,7 @@
 "쪽": {"en":"Page","ja":"ページ","zh":"页"},
 "축소": {"en":"Zoom out","ja":"縮小","zh":"缩小"},
 "확대": {"en":"Zoom in","ja":"拡大","zh":"放大"},
-"맞추기": {"en":"Fit page width","ja":"幅に合わせる","zh":"适合宽度"},
+"맞추기": {"en":"Fit page height","ja":"高さに合わせる","zh":"适合高度"},
 "PDF를 여는 중…": {"en":"Opening the PDF…","ja":"PDFを開いています…","zh":"正在打开 PDF…"},
 "이 PDF는 비밀번호가 걸려 있어 열 수 없습니다. 파일을 저장해 다른 앱에서 여세요": {"en":"This PDF is password-protected and cannot be opened. Save the file and open it in another app","ja":"このPDFにはパスワードがかかっているため開けません。ファイルを保存して別のアプリで開いてください","zh":"此 PDF 设有密码，无法打开。请保存文件并在其他应用中打开"},
 "PDF를 열 수 없습니다. 파일이 손상되었거나 지원하지 않는 형식입니다": {"en":"Cannot open the PDF. The file is damaged or in an unsupported format","ja":"PDFを開けません。ファイルが破損しているか、対応していない形式です","zh":"无法打开 PDF。文件已损坏或格式不受支持"},

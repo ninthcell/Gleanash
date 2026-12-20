@@ -192,7 +192,9 @@ library keys.
     `javascript:`, `file:`, relative and other URLs are ignored. The parent checks the
     URL again and hands it to the host (`onLink`).
 - **Viewer mode.** `open{viewer: true}` turns the frame into a continuous vertical
-  column of page-sized slots (fitted to its width). Only the visible pages plus two
+  column of page-sized slots. 100 % is the height fit: the first page fills the view
+  between the top and bottom pads, never wider than the frame (a narrow portrait
+  screen fits the width instead). Only the visible pages plus two
   before and after get a canvas and a pdf.js text layer (`TextLayer`; Korean CMaps are
   asked through the parent as for rendering); canvases and text layers more than four
   pages away are freed and the slot stays as a page-sized placeholder. A canvas is drawn

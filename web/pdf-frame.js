@@ -475,7 +475,7 @@
       v.pages.push(p);
       pagesEl.appendChild(el);
     }
-    v.baseW = Math.max(1, Math.round(scroll.clientWidth || window.innerWidth || 300));
+    v.baseW = fitBaseW(scroll, v.ratios);
     v.lastH = scroll.clientHeight;
     layoutViewer(v);
     bindViewerInput(v);
@@ -498,6 +498,16 @@
     updateViewVisible(v);
     scroll.scrollTop = 0;
     sendView(v, true);
+  }
+
+  // 100 % is the height fit: the first page fills the view between the top and bottom pads, but never
+  // grows wider than the viewport (a narrow portrait screen still fits the width).
+  function fitBaseW(scroll, ratios) {
+    const w = Math.max(1, Math.round(scroll.clientWidth || window.innerWidth || 300));
+    const h = Math.max(1, Math.round(scroll.clientHeight || window.innerHeight || 400));
+    const ratio = ratios && ratios[0] > 0 ? ratios[0] : 1;
+    const availH = Math.max(1, h - VIEW_PAD_TOP - VIEW_PAD_BOTTOM);
+    return Math.max(1, Math.min(w, Math.floor(availH / ratio)));
   }
 
   function layoutViewer(v) {
@@ -551,11 +561,11 @@
 
   function resizeViewer(v) {
     if (viewer !== v) return;
-    const w = Math.max(1, Math.round(v.scroll.clientWidth || window.innerWidth || 300));
+    const baseW = fitBaseW(v.scroll, v.ratios);
     const h = v.scroll.clientHeight;
-    if (Math.abs(w - v.baseW) < 1 && Math.abs(h - v.lastH) < 1) return;
+    if (Math.abs(baseW - v.baseW) < 1 && Math.abs(h - v.lastH) < 1) return;
     const pos = viewPos(v);
-    v.baseW = w;
+    v.baseW = baseW;
     v.lastH = h;
     layoutViewer(v);
     restoreViewerPos(v, pos);

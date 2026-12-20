@@ -229,8 +229,17 @@ try {
   check(await funtil(sid, `document.querySelectorAll("#pages .pg").length === 300`), "the frame has 300 page-sized slots");
   check(await funtil(sid, `document.querySelectorAll("#pages .pg canvas").length > 0`), "visible pages render canvases");
   await funtil(sid, `document.querySelectorAll("#pages .pg.loaded canvas").length > 0 && [...document.querySelectorAll("#pages .pg canvas")].some((c) => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) if (d[i] < 200 || d[i + 1] < 200) return true; return false; })`, 15000);
-  const layout = await fev(sid, `(() => { const s = document.getElementById("scroll"); const p = document.querySelector("#pages .pg"); const r = p.getBoundingClientRect(); return { vw: s.clientWidth, vh: s.clientHeight, ar: r.height / r.width, h: s.scrollHeight, w: s.scrollWidth }; })()`);
-  check(layout && Math.abs(layout.ar - 792 / 612) < 0.03 && layout.h > layout.vh * 20, "pages are fitted to the width and scroll as one tall column", layout);
+  const layout = await fev(sid, `(() => { const s = document.getElementById("scroll"); const p = document.querySelector("#pages .pg"); const r = p.getBoundingClientRect(); return { vw: s.clientWidth, vh: s.clientHeight, pw: r.width, ph: r.height, ar: r.height / r.width, h: s.scrollHeight, w: s.scrollWidth }; })()`);
+  check(layout && Math.abs(layout.ar - 792 / 612) < 0.03 && layout.ph <= layout.vh - 176 + 1 && layout.pw <= layout.vw + 1 && layout.h > layout.vh * 20, "the page fits the height on this narrow screen and the pages scroll as one tall column", layout);
+  // A wide window: 100 % is the height fit, narrower than the frame and centred.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 860, deviceScaleFactor: 1, mobile: false });
+  const wideExpr = `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); const sr = s.getBoundingClientRect(); return { vw: s.clientWidth, vh: s.clientHeight, pw: r.width, ph: r.height, left: r.left - sr.left }; })()`;
+  check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "in a wide window 100% fits the page height");
+  const wide = await fev(sid, wideExpr);
+  check(wide && wide.ph <= wide.vh - 176 + 1 && wide.ph >= wide.vh - 176 - 2 && wide.pw < wide.vw && Math.abs(wide.left - (wide.vw - wide.pw) / 2) <= 2, "…narrower than the frame and centred", wide);
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 430, height: 860, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.width - s.clientWidth) <= 1; })()`, 8000), "a narrow portrait window fits the width instead");
+  await wait(300);
   const canvases0 = await fev(sid, `document.querySelectorAll("#pages .pg canvas").length`);
   check(typeof canvases0 === "number" && canvases0 > 0 && canvases0 <= 16, "at the top the live canvases are bounded", canvases0);
   await shot("viewer-pdf");
@@ -250,7 +259,7 @@ try {
   const zoomUi = await t.js(`({ pct: document.querySelector("#v-pdf-pct").textContent, out: document.querySelector("#v-pdf-out").disabled })`);
   check(zoomUi.pct === "200%" && zoomUi.out === false, "the zoom control shows 200%", zoomUi);
   await t.js(`document.querySelector("#v-pdf-pct").click(); true`);
-  check(await t.until(`(async () => { const p = await S.viewerPdf.get(); return Math.abs(p.zoom - 1) < 0.001; })()`, 8000), "the zoom button resets to fit width");
+  check(await t.until(`(async () => { const p = await S.viewerPdf.get(); return Math.abs(p.zoom - 1) < 0.001; })()`, 8000), "the zoom button resets to 100% (the height fit)");
   await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
   await wait(200);
   await fev(sid, `(() => {
