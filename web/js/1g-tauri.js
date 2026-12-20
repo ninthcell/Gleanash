@@ -96,8 +96,8 @@ function makeTauriSource(tr) {
       const date = dateBounds(f.date);
       if (date) out.filters.date = date;
     }
-    const s = { added: ["Added", true], old: ["Added", false], name: ["Name", false], size: ["Size", true], star: ["Star", true], modified: ["Modified", true], pixels: ["Pixels", true] }[q.sort] || ["Added", true];
-    out.sort = s[0]; out.desc = s[1];
+    out.sort = { added: "Added", name: "Name", size: "Size", star: "Star", modified: "Modified", pixels: "Pixels" }[sortField(q.sort)];
+    out.desc = typeof q.desc === "boolean" ? q.desc : sortDesc(q.sort);
     return out;
   }
   // ---- keeping the snapshots: counts, devices and membership after changes (coalesced)

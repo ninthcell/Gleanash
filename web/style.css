@@ -649,7 +649,7 @@ html.pub-locked body, html.pub-locked body * { visibility: hidden !important; }
 #pub-lock-ask { text-align: left; }
 .pub-unsent { align-self: flex-start; }
 .pub-unsent.warn, #pub-lock-unsent.warn { color: var(--warn); }
-.fab[aria-disabled="true"], #empty-up[aria-disabled="true"], #d-folderimp[aria-disabled="true"] { opacity: .45; }
+.fab[aria-disabled="true"], #empty-up[aria-disabled="true"] { opacity: .45; }
 #pub-hidden-note { margin: 0 16px 8px; align-items: center; }
 #pub-hidden-note button { flex: none; width: 28px; height: 28px; margin: -4px -6px -4px 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; }
 #pub-ended ol { margin: 6px 0 0; padding-left: 18px; }
@@ -1785,7 +1785,7 @@ html.desk.side-off { --grid-left: 16px; }
 :is(.d-pop, .fsheet) .cp-rng { display: contents; }
 :is(.d-pop, .fsheet) .cp-rng input[type="range"] { width: 100%; min-width: 0; padding: 0; min-height: 28px; height: 28px; border: 0; background: none; accent-color: var(--accent); }
 :is(.d-pop, .fsheet) .cp-rng output { min-width: 3.4em; text-align: right; font-variant-numeric: tabular-nums; }
-/* the date filter (web/js/7h-datepick.js): mode chips, two date fields, month navigation, the 7×6 calendar with one ink circle per day and the range band */
+/* the date filter (web/js/7h-datepick.js): mode chips, two date fields, year and month navigation rows, the 7×6 calendar with one ink circle per day and the range band */
 .fp-date .dp-mode { gap: 6px; }
 .fp-date .dp-inputs { display: flex; align-items: center; gap: 6px; }
 .fp-date .dp-in { min-height: 32px; height: 32px; width: 0; flex: 1; padding: 0 10px; border-radius: 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -1793,6 +1793,7 @@ html.desk.side-off { --grid-left: 16px; }
 .fp-date .dp-in.bad { outline: 2px solid var(--danger); border-color: transparent; }
 .fp-date .dp-dash { color: var(--muted); }
 .fp-date .dp-nav { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+.fp-date .dp-nav + .dp-nav { margin-top: 0; }
 .fp-date .dp-nav b { font-size: 13.5px; }
 .fp-date .dp-nav .copybtn svg { width: 16px; height: 16px; }
 .fp-date .copybtn.hot { --st: rgba(var(--state-rgb), var(--hover-a)); }
@@ -1815,8 +1816,8 @@ html.desk.side-off { --grid-left: 16px; }
 .dp-band.pv { background: rgba(var(--ink-rgb), .045); }
 .dp-tip { position: absolute; z-index: 5; bottom: calc(100% - 2px); left: 50%; translate: -50% 0; white-space: nowrap; font-size: 11.5px; padding: 3px 8px; border-radius: 8px; background: var(--ink); color: var(--base); pointer-events: none; }
 .fp-date .dp-sum { font-size: 12px; color: var(--muted); min-height: 18px; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
+.fp-date .dp-sum:empty { display: none; }
 .fp-date .dp-sum b { color: var(--ink); font-weight: 600; }
-.fp-date .dp-hint::before { content: "·"; margin-right: 6px; }
 .fp-date .dp-err { color: var(--danger); }
 .fsheet .fp-date .dp-in { min-height: 40px; height: 40px; font-size: 16px; }
 .fsheet .fp-date .dp-nav b { font-size: 16px; }

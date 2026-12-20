@@ -29,7 +29,9 @@
   const isInt = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
   const isWidth = (v) => typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= MAX_WIDTH;
   const isOffset = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
-  const isZoom = (v) => typeof v === "number" && Number.isFinite(v) && v >= 1 && v <= 8;
+  const MIN_ZOOM = 0.1;
+  const MAX_ZOOM = 8;
+  const isZoom = (v) => typeof v === "number" && Number.isFinite(v) && v >= MIN_ZOOM && v <= MAX_ZOOM;
   const isPages = (v) => isInt(v, 0, 1000000);
   const isAssetPath = (p) => typeof p === "string" && p.length <= 160 && !p.includes("..") && ASSET_PATH.test(p);
   const httpUrl = (s) => {

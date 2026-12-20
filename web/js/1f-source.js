@@ -93,7 +93,8 @@
 // Queries: {view: "all"|"uncat"|"untagged"|"recent"|"random"|"tags"|"trash"|"onlyhere"|"folder:<id>"|"tag:<t>" ("onlyhere": the phone only),
 //           search, filters: {tags, folders, shapes, min_star, exts, kind: ""|"image"|"video"|"audio"|"link"|"board",
 //           color: {h, s, v, dh, ds, dv}|null, date: {by: "added"|"modified", from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""}|null},
-//           sort: "added"|"old"|"name"|"size"|"star"|"modified"|"pixels", seed}
+//           sort: "added"|"name"|"size"|"star"|"modified"|"pixels", desc: bool (when left out: the field's own default;
+//           the former "old" is "added" ascending), seed}
 let DS = null;
 
 /** A small event hub. */
@@ -173,15 +174,19 @@ const HWasmSource = (() => {
         (!color || colorMatches(color, i.palette, i.palette_w)) &&
         dateOk(i));
     }
+    // Ascending; a descending order reverses the whole comparison, ties included (listing::select).
     const by = {
-      added: (a, b) => b.added - a.added, old: (a, b) => a.added - b.added,
-      name: (a, b) => a.name.localeCompare(b.name, "ko", { numeric: true }), size: (a, b) => b.size - a.size,
-      star: (a, b) => b.star - a.star || b.added - a.added, modified: (a, b) => b.modified - a.modified,
-      pixels: (a, b) => b.width * b.height - a.width * a.height,
+      added: (a, b) => a.added - b.added,
+      name: (a, b) => a.name.localeCompare(b.name, "ko", { numeric: true }), size: (a, b) => a.size - b.size,
+      star: (a, b) => a.star - b.star || a.added - b.added, modified: (a, b) => a.modified - b.modified,
+      pixels: (a, b) => a.width * a.height - b.width * b.height,
     };
     if (v === "random") items.sort((a, b) => rand(q.seed || 0, a.id) - rand(q.seed || 0, b.id));
-    else if (v === "recent") items = items.sort(by.added).slice(0, 300);
-    else items.sort(by[q.sort] || by.added);
+    else if (v === "recent") items = items.sort((a, b) => by.added(b, a)).slice(0, 300);
+    else {
+      const cmp = by[sortField(q.sort)], desc = typeof q.desc === "boolean" ? q.desc : sortDesc(q.sort);
+      items.sort(desc ? (a, b) => cmp(b, a) : cmp);
+    }
     return items;
   }
   let rev = 0, lastQ = null, lastList = null, lastRev = -1;
