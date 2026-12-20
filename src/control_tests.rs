@@ -291,6 +291,7 @@ fn date_filter_and_date_hist() {
     // First call without bounds: min/max only, counts null.
     let head = ok(&c, json!({"cmd": "date_hist", "query": {"view": "all"}, "by": "added"}));
     assert!(head["rev"].is_u64(), "{head}");
+    assert_eq!(head["none"], 0);
     let (min, max) = (head["min"].as_i64().unwrap(), head["max"].as_i64().unwrap());
     assert!(min > 0 && max >= min && head["counts"].is_null(), "{head}");
     let bounds = json!([min, max + 1]);
@@ -311,6 +312,12 @@ fn date_filter_and_date_hist() {
     let (mm, mx) = (mhead["min"].as_i64().unwrap(), mhead["max"].as_i64().unwrap());
     let mh = ok(&c, json!({"cmd": "date_hist", "query": {"view": "all"}, "by": "modified", "bounds": [mm, mx + 1]}));
     assert_eq!(mh["counts"], json!([total]));
+    // Taken: the demo has no dates taken yet, so all live items are in `none`.
+    let th = ok(&c, json!({"cmd": "date_hist", "query": {"view": "all"}, "by": "taken"}));
+    assert_eq!((th["min"].clone(), th["max"].clone(), th["none"].clone()), (Value::Null, Value::Null, json!(total)));
+    // Sorting by taken is accepted; every item has no date taken, so newest added first.
+    let sorted = ok(&c, json!({"cmd": "list", "query": {"view": "all", "sort": "Taken", "desc": true}, "limit": 100}));
+    assert_eq!(sorted["total"], total);
     // An unknown timestamp is refused.
     assert!(call(&c, json!({"cmd": "date_hist", "query": {}, "by": "created"})).is_err());
     ok(&c, json!({"cmd": "close"}));

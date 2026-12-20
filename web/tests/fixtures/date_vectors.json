@@ -1,15 +1,17 @@
 {
-  "_": "Fixed vectors of the date filter and the date histogram. Read by src/listing.rs `date_vectors` and web/tests/tauri_adapter.mjs: listing::DateFilter/select/date_hist, 1-core.js `dateBounds` and the phone's selection must give the same answers. Timestamps are Unix ms in America/New_York (the test sets TZ before any Date call; 2026-03-08 is a 23-hour DST day, 2026-11-01 a 25-hour one). `cases`: S.filters.date, its wire form listing::DateFilter {by, from, to} (ms, [from, to), end day included, null = open), and the ids selected. `hist`: a filters object (without date), by, ascending bounds (or null: counts null), and what listing::date_hist answers.",
+  "_": "Fixed vectors of the date filter, the date histogram and the taken sort. Read by src/listing.rs `date_vectors` and web/tests/tauri_adapter.mjs: listing::DateFilter/select/date_hist/SortBy::Taken, 1-core.js `dateBounds`/`dayKey` and the phone's selection must give the same answers. Timestamps are Unix ms in America/New_York (the test sets TZ before any Date call; 2026-03-08 is a 23-hour DST day, 2026-11-01 a 25-hour one). `taken` is floating wall-clock time written as if UTC, so its calendar days are UTC days (edges at Date.UTC midnight). `cases`: S.filters.date, its wire form listing::DateFilter {by, from, to} (ms, [from, to), end day included, null = open), and the ids selected. `hist`: a filters object (without date), by, ascending bounds (or null: counts null), `none` (items stamped 0) and what listing::date_hist answers. `sorts`: the phone sort key, its wire Query {sort, desc}, and the ids in order.",
   "tz": "America/New_York",
   "items": [
-    {"id": "a", "added": 1772946000000, "modified": 1772945999999, "tags": ["t"]},
-    {"id": "b", "added": 1773028799999, "modified": 1773028799999},
-    {"id": "c", "added": 1773028800000, "modified": 1797526800000, "tags": ["t"]},
-    {"id": "d", "added": 1793552400000, "modified": 1793505600000},
-    {"id": "e", "added": 1797483600000, "modified": 1797569999999, "tags": ["t"]},
-    {"id": "f", "added": 1797570000000, "modified": 1797483600000},
-    {"id": "z", "added": 0, "modified": 1797526800000},
-    {"id": "m", "added": 1797526800000, "modified": 1797440400000}
+    {"id": "a", "added": 1772946000000, "modified": 1772945999999, "taken": 1772933400000, "tags": ["t"]},
+    {"id": "b", "added": 1773028799999, "modified": 1773028799999, "taken": 1773014400000},
+    {"id": "c", "added": 1773028800000, "modified": 1797526800000, "taken": 1773014399999, "tags": ["t"]},
+    {"id": "d", "added": 1793552400000, "modified": 1793505600000, "taken": 0},
+    {"id": "e", "added": 1797483600000, "modified": 1797569999999, "taken": 1772933400000, "tags": ["t"]},
+    {"id": "f", "added": 1797570000000, "modified": 1797483600000, "taken": 0},
+    {"id": "z", "added": 0, "modified": 1797526800000, "taken": 0},
+    {"id": "m", "added": 1797526800000, "modified": 1797440400000, "taken": 1797422400000},
+    {"id": "n1", "added": 0, "modified": 0, "taken": 1797508800000},
+    {"id": "n2", "added": 0, "modified": 0, "taken": 1797508800000}
   ],
   "cases": [
     {"note": "spring DST day (23 h): a at 00:00, b one ms before the next day; c at the next midnight stays out", "date": {"by": "added", "from": "2026-03-08", "to": "2026-03-08"}, "wire": {"by": "added", "from": 1772946000000, "to": 1773028800000}, "ids": ["a", "b"]},
@@ -19,15 +21,29 @@
     {"note": "open end (from only): z has added 0 and is left out", "date": {"by": "added", "from": "2026-12-17", "to": ""}, "wire": {"by": "added", "from": 1797483600000, "to": null}, "ids": ["e", "f", "m"]},
     {"note": "modified: z has added 0 but a modified stamp; the end day is included", "date": {"by": "modified", "from": "2026-12-17", "to": "2026-12-17"}, "wire": {"by": "modified", "from": 1797483600000, "to": 1797570000000}, "ids": ["c", "e", "f", "z"]},
     {"note": "modified, open end", "date": {"by": "modified", "from": "2026-12-16", "to": ""}, "wire": {"by": "modified", "from": 1797397200000, "to": null}, "ids": ["c", "e", "f", "m", "z"]},
-    {"note": "many days, end day included (f at the next midnight stays out)", "date": {"by": "added", "from": "2026-03-07", "to": "2026-12-17"}, "wire": {"by": "added", "from": 1772859600000, "to": 1797570000000}, "ids": ["a", "b", "c", "d", "e", "m"]}
+    {"note": "many days, end day included (f at the next midnight stays out)", "date": {"by": "added", "from": "2026-03-07", "to": "2026-12-17"}, "wire": {"by": "added", "from": 1772859600000, "to": 1797570000000}, "ids": ["a", "b", "c", "d", "e", "m"]},
+    {"note": "taken: UTC day 2026-03-08 (floating wall clock: 01:30Z is still Mar 7 in New York), a/e and c; b at the next UTC midnight stays out", "date": {"by": "taken", "from": "2026-03-08", "to": "2026-03-08"}, "wire": {"by": "taken", "from": 1772928000000, "to": 1773014400000}, "ids": ["a", "c", "e"]},
+    {"note": "taken: 2026-03-09 at UTC midnight is the start of its UTC day (b), the end day is included", "date": {"by": "taken", "from": "2026-03-09", "to": "2026-03-09"}, "wire": {"by": "taken", "from": 1773014400000, "to": 1773100800000}, "ids": ["b"]},
+    {"note": "taken: open start, items with taken 0 (d, f, z) and added 0 (n1, n2) are left out", "date": {"by": "taken", "from": "", "to": "2026-03-08"}, "wire": {"by": "taken", "from": null, "to": 1773014400000}, "ids": ["a", "c", "e"]},
+    {"note": "taken: open end, m (Dec 16 noon) is before the 17th, n1 and n2 on the 17th are in, items with taken 0 are left out", "date": {"by": "taken", "from": "2026-12-17", "to": ""}, "wire": {"by": "taken", "from": 1797465600000, "to": null}, "ids": ["n1", "n2"]},
+    {"note": "taken: Dec 16..17 at UTC midnights includes both days' noon stamps", "date": {"by": "taken", "from": "2026-12-16", "to": "2026-12-17"}, "wire": {"by": "taken", "from": 1797379200000, "to": 1797552000000}, "ids": ["m", "n1", "n2"]}
   ],
   "hist": [
-    {"note": "added around the spring DST day: a and b on Mar 8, c on Mar 9; min/max leave out z's 0", "filters": {}, "by": "added", "bounds": [1772859600000, 1772946000000, 1773028800000, 1773115200000], "min": 1772946000000, "max": 1797570000000, "counts": [0, 2, 1]},
-    {"note": "modified around Dec 16-18", "filters": {}, "by": "modified", "bounds": [1797397200000, 1797483600000, 1797570000000, 1797656400000], "min": 1772945999999, "max": 1797569999999, "counts": [1, 4, 0]},
-    {"note": "another filter (tag t) before the count", "filters": {"tags": ["t"]}, "by": "added", "bounds": [1772859600000, 1772946000000, 1773028800000, 1773115200000], "min": 1772946000000, "max": 1797483600000, "counts": [0, 1, 1]},
-    {"note": "one interval around Dec 17 of modified", "filters": {}, "by": "modified", "bounds": [1797483600000, 1797570000000], "min": 1772945999999, "max": 1797569999999, "counts": [4]},
-    {"note": "bounds that leave out every stamp", "filters": {}, "by": "added", "bounds": [1797380000000, 1797390000000], "min": 1772946000000, "max": 1797570000000, "counts": [0]},
-    {"note": "0 has no date: not counted even in [0, 1)", "filters": {}, "by": "added", "bounds": [0, 1], "min": 1772946000000, "max": 1797570000000, "counts": [0]},
-    {"note": "no bounds: min/max only, counts null", "filters": {}, "by": "added", "bounds": null, "min": 1772946000000, "max": 1797570000000, "counts": null}
+    {"note": "added around the spring DST day: a and b on Mar 8, c on Mar 9; min/max leave out z/n1/n2's 0 (none)", "filters": {}, "by": "added", "bounds": [1772859600000, 1772946000000, 1773028800000, 1773115200000], "min": 1772946000000, "max": 1797570000000, "none": 3, "counts": [0, 2, 1]},
+    {"note": "modified around Dec 16-18 (n1/n2 have no modified: none)", "filters": {}, "by": "modified", "bounds": [1797397200000, 1797483600000, 1797570000000, 1797656400000], "min": 1772945999999, "max": 1797569999999, "none": 2, "counts": [1, 4, 0]},
+    {"note": "another filter (tag t) before the count (no zero stamps in it)", "filters": {"tags": ["t"]}, "by": "added", "bounds": [1772859600000, 1772946000000, 1773028800000, 1773115200000], "min": 1772946000000, "max": 1797483600000, "none": 0, "counts": [0, 1, 1]},
+    {"note": "one interval around Dec 17 of modified", "filters": {}, "by": "modified", "bounds": [1797483600000, 1797570000000], "min": 1772945999999, "max": 1797569999999, "none": 2, "counts": [4]},
+    {"note": "bounds that leave out every stamp", "filters": {}, "by": "added", "bounds": [1797380000000, 1797390000000], "min": 1772946000000, "max": 1797570000000, "none": 3, "counts": [0]},
+    {"note": "0 has no date: not counted even in [0, 1)", "filters": {}, "by": "added", "bounds": [0, 1], "min": 1772946000000, "max": 1797570000000, "none": 3, "counts": [0]},
+    {"note": "no bounds: min/max only, counts null", "filters": {}, "by": "added", "bounds": null, "min": 1772946000000, "max": 1797570000000, "none": 3, "counts": null},
+    {"note": "taken around the UTC days Mar 8-9: a/e/c on Mar 8, b on Mar 9; d/f/z without a date taken are none", "filters": {}, "by": "taken", "bounds": [1772928000000, 1773014400000, 1773100800000], "min": 1772933400000, "max": 1797508800000, "none": 3, "counts": [3, 1]},
+    {"note": "taken on Dec 17 UTC: n1 and n2 at noon; m (Dec 16 noon) is before the bound", "filters": {}, "by": "taken", "bounds": [1797465600000, 1797552000000], "min": 1772933400000, "max": 1797508800000, "none": 3, "counts": [2]},
+    {"note": "taken: 0 has no date, not counted even in [0, 1)", "filters": {}, "by": "taken", "bounds": [0, 1], "min": 1772933400000, "max": 1797508800000, "none": 3, "counts": [0]},
+    {"note": "taken: no bounds, min/max and none only", "filters": {}, "by": "taken", "bounds": null, "min": 1772933400000, "max": 1797508800000, "none": 3, "counts": null},
+    {"note": "taken with tag t: a, c, e (all dated), none 0", "filters": {"tags": ["t"]}, "by": "taken", "bounds": [1772928000000, 1773014400000], "min": 1772933400000, "max": 1773014399999, "none": 0, "counts": [3]}
+  ],
+  "sorts": [
+    {"note": "taken newest first: n2/n1 (tie: added then id reversed), m, b, c, e/a (tie: added), then the items without a date taken last (newest added first: f, d, z)", "sort": "taken", "wire": {"sort": "Taken", "desc": true}, "ids": ["n2", "n1", "m", "b", "c", "e", "a", "f", "d", "z"]},
+    {"note": "taken oldest first: id and added ties go the other way (n1 before n2, a before e); the items without a date taken stay last, still newest added first", "sort": "taken_old", "wire": {"sort": "Taken", "desc": false}, "ids": ["a", "e", "c", "b", "m", "n1", "n2", "f", "d", "z"]}
   ]
 }
