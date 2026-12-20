@@ -498,8 +498,11 @@ pub fn run(s: &Session, copies: &crate::plaincopies::PlainCopies, job: Job, send
                 // A video page: a link item.
                 Ok(Page::Link { title, thumb, final_url }) => s.add_link(&final_url, &title, thumb.as_ref().map(|t| t.0.as_slice()), folder).map(added),
                 Ok(Page::Media(b, name)) => s.add_file_ex(&b, &name_or(name), folder, &url).map(added),
+                // A paper waits for its own import path; until then a PDF is
+                // added like any file and a paper without one gives no image.
+                Ok(Page::Paper { pdf: Some((b, name)), .. }) => s.add_file_ex(&b, &name_or(name), folder, &url).map(added),
                 Ok(Page::Image(b, name, title)) => s.add_file_named(&b, &name_or(name), &title, folder, &url).map(added),
-                Ok(Page::NoImage(_)) => Err(crate::fetch::not_found()),
+                Ok(Page::NoImage(_)) | Ok(Page::Paper { pdf: None, .. }) => Err(crate::fetch::not_found()),
                 Err(e) if e == crate::fetch::not_found() || e == tr("웹 주소가 아닙니다") || e == crate::fetch::blocked_message() => Err(e),
                 // Offline or the site did not answer: keep the address, the picture comes later (§7).
                 Err(_) => s.add_address(&url, folder).map(|it| {

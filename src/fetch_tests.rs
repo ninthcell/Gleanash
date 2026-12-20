@@ -19,8 +19,17 @@ fn moved(to: &str) -> (u16, &'static str, String, Vec<u8>) {
     (302, "text/html", format!("Location: {to}\r\n"), vec![])
 }
 
+type Answer = Arc<dyn Fn(&str, &[(String, String)]) -> (u16, &'static str, String, Vec<u8>) + Send + Sync>;
+
+/// One request the local stand-in saw.
+#[derive(Clone, Debug)]
+struct Seen {
+    address: String,
+    headers: Vec<(String, String)>,
+}
+
 /// (status, content type, extra header lines, body) for `host/path`.
-fn site(address: &str) -> (u16, &'static str, String, Vec<u8>) {
+fn site(address: &str, _headers: &[(String, String)]) -> (u16, &'static str, String, Vec<u8>) {
     let picture = (200, "image/jpeg", String::new(), JPEG.to_vec());
     match address {
         "www.youtube.com/watch?v=M7lc1UVf-VE" | "www.youtube.com/watch?v=M7lc1UVf-VE&feature=youtu.be" => html(concat!(
@@ -69,7 +78,8 @@ fn site(address: &str) -> (u16, &'static str, String, Vec<u8>) {
 }
 
 /// One connection: a `CONNECT` tunnel (what a proxy gets) and the requests in it.
-fn serve(stream: TcpStream) -> std::io::Result<()> {
+/// `https` connections are refused at once, so an `http://` fallback is taken.
+fn serve_conn(stream: TcpStream, answer: Answer, seen: Option<Arc<std::sync::Mutex<Vec<Seen>>>>) -> std::io::Result<()> {
     let mut out = stream.try_clone()?;
     let mut input = BufReader::new(stream);
     loop {
@@ -77,35 +87,71 @@ fn serve(stream: TcpStream) -> std::io::Result<()> {
         if input.read_line(&mut first)? == 0 {
             return Ok(());
         }
+        let mut headers: Vec<(String, String)> = Vec::new();
         while input.read_line(&mut line)? > 0 && line != "\r\n" {
             if let Some((k, v)) = line.split_once(':') {
-                if k.eq_ignore_ascii_case("host") {
-                    host = v.trim().trim_end_matches(":80").to_string();
+                let k = k.trim().to_ascii_lowercase();
+                let v = v.trim().to_string();
+                if k == "host" {
+                    host = v.trim_end_matches(":80").to_string();
                 }
+                headers.push((k, v));
             }
             line.clear();
         }
         if first.starts_with("CONNECT ") {
+            let target = first.split(' ').nth(1).unwrap_or("");
+            // A tunnel to an https port is refused at once: the stand-in
+            // speaks plain HTTP only, so the http:// fallback gets its turn.
+            if target.ends_with(":443") {
+                if let Some(seen) = &seen {
+                    seen.lock().unwrap().push(Seen { address: format!("CONNECT {target}"), headers });
+                }
+                out.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")?;
+                return Ok(());
+            }
             out.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")?;
             continue;
         }
         let path = first.split(' ').nth(1).unwrap_or("/");
-        let (status, content_type, headers, body) = site(&format!("{host}{path}"));
-        write!(out, "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n{headers}\r\n", body.len())?;
+        let address = if path.starts_with("http://") || path.starts_with("https://") {
+            path.split_once("://").map(|(_, r)| r).unwrap_or(path).to_string()
+        } else {
+            format!("{host}{path}")
+        };
+        if let Some(seen) = &seen {
+            seen.lock().unwrap().push(Seen { address: address.clone(), headers: headers.clone() });
+        }
+        let (status, content_type, extra, body) = answer(&address, &headers);
+        write!(out, "HTTP/1.1 {status} X\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n{extra}\r\n", body.len())?;
         out.write_all(&body)?;
     }
 }
 
-/// An agent whose every request goes to the stand-in.
-fn web() -> ureq::Agent {
+/// An agent whose every request goes to a local stand-in, recording what it saw.
+fn web_rec(answer: impl Fn(&str, &[(String, String)]) -> (u16, &'static str, String, Vec<u8>) + Send + Sync + 'static) -> (ureq::Agent, Arc<std::sync::Mutex<Vec<Seen>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let proxy = format!("http://{}", listener.local_addr().unwrap());
+    let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let answer: Answer = Arc::new(answer);
+    let record = seen.clone();
     std::thread::spawn(move || {
         for s in listener.incoming().flatten() {
-            std::thread::spawn(move || serve(s));
+            let answer = answer.clone();
+            let record = record.clone();
+            std::thread::spawn(move || {
+                let _ = serve_conn(s, answer, Some(record));
+            });
         }
     });
-    config().proxy(Some(ureq::Proxy::new(&proxy).unwrap())).build().into()
+    let agent = config().proxy(Some(ureq::Proxy::new(&proxy).unwrap())).build().into();
+    (agent, seen)
+}
+
+/// An agent whose every request goes to the stand-in.
+fn web() -> ureq::Agent {
+    let (agent, _) = web_rec(|address, headers| site(address, headers));
+    agent
 }
 
 fn link(title: &str, thumb: &str, final_url: &str) -> Page {
@@ -295,24 +341,32 @@ fn pdf_answers_are_files() {
     });
     let a = agent(Some(addr));
     let got = |path: &str| fetch_with(&a, &format!("http://{addr}{path}"));
+    let pdf = |path: &str| match got(path) {
+        Ok(Page::Paper { pdf: Some((bytes, name)), .. }) => (bytes, name),
+        other => panic!("{path}: not a PDF file: {other:?}"),
+    };
     let doc = DOC.as_bytes().to_vec();
-    assert_eq!(got("/paper.pdf"), Ok(Page::Media(doc.clone(), "paper.pdf".into())));
-    assert_eq!(got("/octet"), Ok(Page::Media(doc.clone(), "octet.pdf".into())));
-    assert_eq!(got("/blank-type"), Ok(Page::Media(doc.clone(), "blank-type.pdf".into())));
-    match got("/big.pdf").unwrap() {
-        Page::Media(bytes, name) => {
+    for (path, want_name) in [
+        ("/paper.pdf", "paper.pdf"),
+        ("/octet", "octet.pdf"),
+        ("/blank-type", "blank-type.pdf"),
+    ] {
+        let (bytes, name) = pdf(path);
+        assert_eq!((bytes, name.as_str()), (doc.clone(), want_name), "{path}");
+    }
+    match pdf("/big.pdf") {
+        (bytes, name) => {
             assert_eq!((bytes.len(), name.as_str()), (big_len, "big.pdf"));
             assert!(bytes.starts_with(b"%PDF-1.7"));
         }
-        other => panic!("not a file: {other:?}"),
     }
     // A bot-check page named as a PDF is not one.
     assert_eq!(got("/fake.pdf"), Err(not_found()));
-    assert_eq!(got("/star"), Ok(Page::Media(doc.clone(), "업무 문서.pdf".into())));
-    assert_eq!(got("/plain"), Ok(Page::Media(doc.clone(), "report final.pdf".into())));
-    assert_eq!(got("/noext"), Ok(Page::Media(doc.clone(), "paper.pdf".into())));
-    assert_eq!(got("/pdfs/1706.03762"), Ok(Page::Media(doc, "1706.03762.pdf".into())));
-    assert_eq!(got("/moved"), Ok(Page::Media(b"%PDF-1.4\nmoved\n".to_vec(), "redirected.pdf".into())));
+    assert_eq!(pdf("/star"), (doc.clone(), "업무 문서.pdf".into()));
+    assert_eq!(pdf("/plain"), (doc.clone(), "report final.pdf".into()));
+    assert_eq!(pdf("/noext"), (doc.clone(), "paper.pdf".into()));
+    assert_eq!(pdf("/pdfs/1706.03762"), (doc, "1706.03762.pdf".into()));
+    assert_eq!(pdf("/moved"), (b"%PDF-1.4\nmoved\n".to_vec(), "redirected.pdf".into()));
 }
 
 #[test]
@@ -328,19 +382,393 @@ fn pdf_needs_the_marker_near_the_start() {
     assert!(!is_pdf("application/pdf", &late));
 }
 
+// ---------------------------------------------------------------- paper links
+
+const CSL_ACCEPT: &str = "application/vnd.citationstyles.csl+json";
+
+fn paper_fetch_lim(agent: &ureq::Agent, url: &str, limiter: &mut crate::paper::Limiter) -> Result<Page, String> {
+    fetch_with_in(agent, url, limiter, &crate::paper::Endpoints { doi: "http://doi.org/" })
+}
+
+fn paper_fetch(agent: &ureq::Agent, url: &str) -> Result<Page, String> {
+    paper_fetch_lim(agent, url, &mut crate::paper::Limiter::none())
+}
+
+fn seen_header(seen: &[Seen], address: &str, name: &str) -> Option<String> {
+    seen.iter()
+        .rev()
+        .find(|s| s.address == address)?
+        .headers
+        .iter()
+        .find(|(k, _)| k == name)
+        .map(|(_, v)| v.clone())
+}
+
+#[test]
+fn arxiv_abs_page_is_a_paper_not_the_logo() {
+    let doc = b"%PDF-1.5 arxiv".to_vec();
+    let doc2 = doc.clone();
+    let (a, seen) = web_rec(move |address, _| match address {
+        "arxiv.org/abs/1706.03762" => html(concat!(
+            r#"<meta name="citation_title" content="Attention Is All You Need">"#,
+            r#"<meta name="citation_author" content="Vaswani, Ashish">"#,
+            r#"<meta name="citation_author" content="Shazeer, Noam">"#,
+            r#"<meta name="citation_date" content="2017/06/12">"#,
+            r#"<meta name="citation_pdf_url" content="http://arxiv.org/pdf/1706.03762">"#,
+            r#"<meta name="citation_arxiv_id" content="1706.03762">"#,
+            r#"<meta property="og:image" content="http://arxiv.org/static/arxiv-logo-fb.png">"#
+        )),
+        "arxiv.org/pdf/1706.03762" => (200, "application/pdf", String::new(), doc2.clone()),
+        _ => (404, "text/html", String::new(), vec![]),
+    });
+    let page = paper_fetch(&a, "http://arxiv.org/abs/1706.03762").expect("fetched");
+    match page {
+        Page::Paper { pdf: Some((bytes, name)), cite, page_url } => {
+            assert_eq!(bytes, doc);
+            assert_eq!(name, "1706.03762.pdf");
+            assert_eq!(cite.title, "Attention Is All You Need");
+            assert_eq!(cite.author.len(), 2);
+            assert_eq!((cite.author[0].family.as_str(), cite.author[0].given.as_str()), ("Vaswani", "Ashish"));
+            assert_eq!(cite.issued, "2017-06-12");
+            assert_eq!(cite.arxiv, "1706.03762");
+            assert_eq!(cite.src, "arxiv");
+            assert_eq!(cite.pdf, "http://arxiv.org/pdf/1706.03762");
+            assert_eq!(page_url, "http://arxiv.org/abs/1706.03762");
+        }
+        other => panic!("not a paper: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    assert!(!seen.iter().any(|s| s.address.contains("logo")), "the logo must not be fetched: {seen:?}");
+    // The http PDF address is tried as https first, then as given.
+    let first_pdf = seen.iter().position(|s| s.address == "CONNECT arxiv.org:443");
+    let http_pdf = seen.iter().position(|s| s.address == "arxiv.org/pdf/1706.03762");
+    assert!(first_pdf.is_some() && http_pdf.is_some(), "{seen:?}");
+    assert!(first_pdf.unwrap() < http_pdf.unwrap());
+    assert_eq!(seen_header(&seen, "arxiv.org/pdf/1706.03762", "referer").as_deref(), Some("http://arxiv.org/abs/1706.03762"));
+}
+
+#[test]
+fn acl_page_gets_doi_metadata_and_its_pdf() {
+    let csl = r#"{
+        "type": "paper-conference",
+        "title": "BERT: Pre-training of Deep Bidirectional Transformers",
+        "author": [{"family": "Devlin", "given": "Jacob"}],
+        "issued": {"date-parts": [[2019, 6]]},
+        "container-title": "NAACL-HLT",
+        "page": "4171-4186",
+        "publisher": "ACL",
+        "DOI": "10.18653/v1/N19-1423"
+    }"#;
+    let doc = b"%PDF-1.4 acl".to_vec();
+    let doc2 = doc.clone();
+    let (a, seen) = web_rec(move |address, headers| {
+        let accept = headers.iter().find(|(k, _)| k == "accept").map(|(_, v)| v.as_str()).unwrap_or("");
+        match address {
+            "doi.org/10.18653/v1/n19-1423" if accept == CSL_ACCEPT => {
+                (200, "application/vnd.citationstyles.csl+json", String::new(), csl.as_bytes().to_vec())
+            }
+            "aclanthology.org/N19-1423/" => html(concat!(
+                r#"<meta name="citation_title" content="BERT: Pre-training of Deep Bidirectional Transformers">"#,
+                r#"<meta name="citation_author" content="Devlin, Jacob">"#,
+                r#"<meta name="citation_author" content="Chang, Ming-Wei">"#,
+                r#"<meta name="citation_publication_date" content="2019/07">"#,
+                r#"<meta name="citation_conference_title" content="NAACL-HLT">"#,
+                r#"<meta name="citation_firstpage" content="4171"><meta name="citation_lastpage" content="4186">"#,
+                r#"<meta name="citation_doi" content="10.18653/v1/N19-1423">"#,
+                r#"<meta name="citation_abstract" content="We introduce BERT.">"#,
+                r#"<meta name="citation_pdf_url" content="http://aclanthology.org/N19-1423.pdf">"#
+            )),
+            "aclanthology.org/N19-1423.pdf" => (200, "application/pdf", String::new(), doc2.clone()),
+            _ => (404, "text/html", String::new(), vec![]),
+        }
+    });
+    let page = paper_fetch(&a, "http://aclanthology.org/N19-1423/").expect("fetched");
+    match page {
+        Page::Paper { pdf: Some((bytes, name)), cite, page_url } => {
+            assert_eq!(bytes, doc);
+            assert_eq!(name, "N19-1423.pdf");
+            assert_eq!(cite.title, "BERT: Pre-training of Deep Bidirectional Transformers");
+            assert_eq!(
+                cite.author,
+                vec![gleanash_core::cite::Name { family: "Devlin".into(), given: "Jacob".into(), literal: String::new() }],
+                "the DOI response's authors win over the page's"
+            );
+            assert_eq!(cite.issued, "2019-06");
+            assert_eq!(cite.container, "NAACL-HLT");
+            assert_eq!(cite.page, "4171-4186");
+            assert_eq!(cite.publisher, "ACL");
+            assert_eq!(cite.doi, "10.18653/v1/n19-1423");
+            assert_eq!(cite.r#abstract, "We introduce BERT.", "the empty abstract is filled from the page");
+            assert_eq!(cite.src, "doi");
+            assert_eq!(cite.pdf, "http://aclanthology.org/N19-1423.pdf");
+            assert_eq!(page_url, "http://aclanthology.org/N19-1423/");
+        }
+        other => panic!("not a paper: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen_header(&seen, "doi.org/10.18653/v1/n19-1423", "accept").as_deref(),
+        Some(CSL_ACCEPT),
+        "the DOI request asks for CSL-JSON"
+    );
+    assert_eq!(
+        seen_header(&seen, "aclanthology.org/N19-1423.pdf", "referer").as_deref(),
+        Some("http://aclanthology.org/N19-1423/"),
+        "the information page is the Referer"
+    );
+}
+
+#[test]
+fn pmlr_page_falls_back_to_its_http_pdf_address() {
+    let doc = b"%PDF-1.7 pmlr".to_vec();
+    let doc2 = doc.clone();
+    let (a, seen) = web_rec(move |address, _| match address {
+        "proceedings.mlr.press/v139/radford21a.html" => html(concat!(
+            r#"<meta name="citation_title" content="Learning Transferable Visual Models">"#,
+            r#"<meta name="citation_author" content="Radford, Alec">"#,
+            r#"<meta name="citation_publication_date" content="2021/07/01">"#,
+            r#"<meta name="citation_conference_title" content="ICML">"#,
+            r#"<meta name="citation_pdf_url" content="http://proceedings.mlr.press/v139/radford21a/radford21a.pdf">"#,
+            r#"<meta property="og:image" content="http://proceedings.mlr.press/logo.png">"#
+        )),
+        "proceedings.mlr.press/v139/radford21a/radford21a.pdf" => (200, "application/pdf", String::new(), doc2.clone()),
+        _ => (404, "text/html", String::new(), vec![]),
+    });
+    let page = paper_fetch(&a, "http://proceedings.mlr.press/v139/radford21a.html").expect("fetched");
+    match page {
+        Page::Paper { pdf: Some((bytes, name)), cite, .. } => {
+            assert_eq!(bytes, doc);
+            assert_eq!(name, "radford21a.pdf");
+            assert_eq!(cite.r#type, "paper-conference");
+            assert_eq!(cite.title, "Learning Transferable Visual Models");
+            assert_eq!(cite.container, "ICML");
+            assert_eq!(cite.issued, "2021-07-01");
+            assert_eq!(cite.src, "page");
+            assert_eq!(cite.pdf, "http://proceedings.mlr.press/v139/radford21a/radford21a.pdf");
+        }
+        other => panic!("not a paper: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    assert!(
+        seen.iter().any(|s| s.address == "CONNECT proceedings.mlr.press:443"),
+        "the https address is tried first: {seen:?}"
+    );
+    assert_eq!(
+        seen_header(&seen, "proceedings.mlr.press/v139/radford21a/radford21a.pdf", "referer").as_deref(),
+        Some("http://proceedings.mlr.press/v139/radford21a.html")
+    );
+}
+
+#[test]
+fn bot_check_page_still_gives_the_paper_from_its_doi() {
+    let csl = r#"{
+        "type": "journal-article",
+        "title": "A Nature Paper",
+        "author": [{"family": "Curie", "given": "Marie"}],
+        "issued": {"date-parts": [[2020]]},
+        "container-title": "Nature",
+        "DOI": "10.1038/s41586-020-0001-1"
+    }"#;
+    let (a, seen) = web_rec(move |address, headers| {
+        let accept = headers.iter().find(|(k, _)| k == "accept").map(|(_, v)| v.as_str()).unwrap_or("");
+        match address {
+            "doi.org/10.1038/s41586-020-0001-1" if accept == CSL_ACCEPT => {
+                (200, "application/vnd.citationstyles.csl+json", String::new(), csl.as_bytes().to_vec())
+            }
+            "doi.org/10.1038/s41586-020-0001-1" => html(
+                r#"<title>Just a moment...</title><meta name="robots" content="noindex"><script src="/_fs-ch-1234/script.js"></script>"#,
+            ),
+            _ => (404, "text/html", String::new(), vec![]),
+        }
+    });
+    let page = paper_fetch(&a, "http://doi.org/10.1038/s41586-020-0001-1").expect("fetched");
+    match page {
+        Page::Paper { pdf: None, cite, page_url } => {
+            assert_eq!(cite.title, "A Nature Paper");
+            assert_eq!(cite.author.len(), 1);
+            assert_eq!(cite.issued, "2020");
+            assert_eq!(cite.container, "Nature");
+            assert_eq!(cite.doi, "10.1038/s41586-020-0001-1");
+            assert_eq!(cite.src, "doi");
+            assert_eq!(page_url, "http://doi.org/10.1038/s41586-020-0001-1");
+        }
+        other => panic!("not a paper: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    assert_eq!(
+        seen.iter().filter(|s| s.address == "doi.org/10.1038/s41586-020-0001-1").count(),
+        2,
+        "the page, then the CSL response: {seen:?}"
+    );
+}
+
+#[test]
+fn a_blocked_publisher_page_uses_doi_metadata() {
+    let csl = r#"{
+        "type": "journal-article",
+        "title": "Deep Learning",
+        "author": [{"family": "LeCun", "given": "Yann"}],
+        "issued": {"date-parts": [[2015, 5, 28]]},
+        "container-title": "Nature",
+        "DOI": "10.1145/3292500.3330701"
+    }"#;
+    let (a, _seen) = web_rec(move |address, headers| {
+        let accept = headers.iter().find(|(k, _)| k == "accept").map(|(_, v)| v.as_str()).unwrap_or("");
+        match address {
+            "doi.org/10.1145/3292500.3330701" if accept == CSL_ACCEPT => {
+                (200, "application/vnd.citationstyles.csl+json", String::new(), csl.as_bytes().to_vec())
+            }
+            "dl.acm.org/doi/10.1145/3292500.3330701" => (403, "text/html", String::new(), b"forbidden".to_vec()),
+            _ => (404, "text/html", String::new(), vec![]),
+        }
+    });
+    let page = paper_fetch(&a, "http://dl.acm.org/doi/10.1145/3292500.3330701").expect("fetched");
+    match page {
+        Page::Paper { pdf: None, cite, page_url } => {
+            assert_eq!(cite.title, "Deep Learning");
+            assert_eq!(cite.doi, "10.1145/3292500.3330701");
+            assert_eq!(cite.src, "doi");
+            assert_eq!(page_url, "http://dl.acm.org/doi/10.1145/3292500.3330701");
+        }
+        other => panic!("not a paper: {other:?}"),
+    }
+}
+
+#[test]
+fn broken_pdf_candidates_fail_one_by_one() {
+    let doc = b"%PDF-1.4 real".to_vec();
+    let doc2 = doc.clone();
+    let (a, seen) = web_rec(move |address, _| match address {
+        "example.org/paper" => html(concat!(
+            r#"<meta name="citation_title" content="A Paper">"#,
+            r#"<meta name="citation_pdf_url" content="/loop">"#,
+            r#"<link rel="alternate" type="application/pdf" href="/403.pdf">"#,
+            r#"<link rel="alternate" type="application/pdf" href="/fake.pdf">"#,
+            r#"<link rel="alternate" type="application/pdf" href="/empty202">"#,
+            r#"<link rel="alternate" type="application/pdf" href="http://other.example/429.pdf">"#,
+            r#"<link rel="alternate" type="application/pdf" href="http://third.example/real.pdf">"#
+        )),
+        "example.org/loop" => (302, "text/html", "Location: /loop2\r\n".into(), vec![]),
+        "example.org/loop2" => (302, "text/html", "Location: /loop\r\n".into(), vec![]),
+        "example.org/403.pdf" => (403, "text/html", String::new(), b"forbidden".to_vec()),
+        "example.org/fake.pdf" => (200, "application/pdf", String::new(), b"<!doctype html><title>checking</title>".to_vec()),
+        "example.org/empty202" => (202, "application/pdf", String::new(), vec![]),
+        "other.example/429.pdf" => (429, "text/html", String::new(), b"slow down".to_vec()),
+        "third.example/real.pdf" => (
+            200,
+            "application/pdf",
+            "Content-Disposition: filename=\"real.pdf\"\r\n".into(),
+            doc2.clone(),
+        ),
+        _ => (404, "text/html", String::new(), vec![]),
+    });
+    let page = paper_fetch(&a, "http://example.org/paper").expect("fetched");
+    match page {
+        Page::Paper { pdf: Some((bytes, name)), cite, .. } => {
+            assert_eq!(bytes, doc);
+            assert_eq!(name, "real.pdf");
+            assert_eq!(cite.title, "A Paper");
+            assert_eq!(cite.src, "page");
+            assert_eq!(cite.pdf, "http://third.example/real.pdf");
+        }
+        other => panic!("not a paper with a PDF: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    for path in [
+        "example.org/403.pdf",
+        "example.org/fake.pdf",
+        "example.org/empty202",
+        "other.example/429.pdf",
+        "third.example/real.pdf",
+    ] {
+        assert!(seen.iter().any(|s| s.address == path), "{path} was not tried: {seen:?}");
+    }
+    assert!(seen.iter().any(|s| s.address == "example.org/loop"), "the redirect loop candidate was tried: {seen:?}");
+}
+
+#[test]
+fn pdf_candidates_are_capped_and_deduplicated() {
+    let mut head = String::from(r#"<meta name="citation_title" content="Many">"#);
+    head.push_str(r#"<meta name="citation_pdf_url" content="http://a.example/dup.pdf?x=1">"#);
+    head.push_str(r#"<link rel="alternate" type="application/pdf" href="http://a.example/dup.pdf?x=2">"#);
+    // Candidates on separate hosts: six are tried, the seventh is not.
+    for host in ["b", "b", "c", "d", "e", "f", "g"] {
+        head.push_str(&format!(r#"<link rel="alternate" type="application/pdf" href="http://{host}.example/p.pdf">"#));
+    }
+    let (a, seen) = web_rec(move |address, _| {
+        if address == "example.org/many" {
+            html(&head)
+        } else {
+            (403, "text/html", String::new(), vec![])
+        }
+    });
+    let page = paper_fetch(&a, "http://example.org/many").expect("fetched");
+    match page {
+        Page::Paper { pdf: None, cite, .. } => assert_eq!(cite.title, "Many"),
+        other => panic!("not a paper: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    let tried: Vec<&str> = seen
+        .iter()
+        .map(|s| s.address.as_str())
+        .filter(|a| !a.starts_with("CONNECT ") && *a != "example.org/many")
+        .collect();
+    assert_eq!(tried.len(), 6, "at most six candidates: {tried:?}");
+    assert_eq!(tried.iter().filter(|a| a.starts_with("a.example/dup.pdf")).count(), 1, "queries are dropped: {tried:?}");
+    assert!(!tried.iter().any(|a| a.starts_with("g.example/")), "the seventh candidate is not tried: {tried:?}");
+}
+
+#[test]
+fn five_failures_skip_the_host_for_the_rest_of_the_round() {
+    let (a, seen) = web_rec(|_, _| (403, "text/html", String::new(), vec![]));
+    let mut limiter = crate::paper::Limiter::none();
+    for i in 0..6 {
+        let r = paper_fetch_lim(&a, &format!("http://bad.example/page{i}"), &mut limiter);
+        assert!(r.is_err(), "attempt {i}");
+    }
+    assert_eq!(seen.lock().unwrap().len(), 5, "the sixth request is skipped after five failures");
+}
+
+#[test]
+fn a_blog_page_keeps_the_old_picture_rule() {
+    let (a, seen) = web_rec(|address, _| match address {
+        "example.com/blog" => html(r#"<title>A blog</title><meta property="og:image" content="/logo.png">"#),
+        "example.com/title-only" => {
+            html(r#"<meta name="citation_title" content="Only a title"><meta property="og:image" content="/logo.png">"#)
+        }
+        "example.com/logo.png" => (200, "image/png", String::new(), b"\x89PNG\r\n\x1a\n".to_vec()),
+        _ => (404, "text/html", String::new(), vec![]),
+    });
+    for (path, title) in [("/blog", "A blog"), ("/title-only", "")] {
+        let page = paper_fetch(&a, &format!("http://example.com{path}")).unwrap();
+        match page {
+            Page::Image(bytes, name, got_title) => {
+                assert_eq!(name, "logo.png");
+                assert!(bytes.starts_with(b"\x89PNG"));
+                assert_eq!(got_title, title);
+            }
+            other => panic!("{path}: not an image page: {other:?}"),
+        }
+    }
+    let seen = seen.lock().unwrap();
+    assert!(seen.iter().all(|s| !s.address.contains("doi.org")), "no DOI lookup for a blog: {seen:?}");
+}
+
 /// The real sites: `cargo test -p gleanash --lib fetch::tests::real_sites -- --ignored --nocapture`.
 #[test]
 #[ignore]
 fn real_pdf() {
     let page = fetch_page("https://arxiv.org/pdf/1706.03762").expect("fetched");
     match page {
-        Page::Media(bytes, name) => {
+        Page::Paper { pdf: Some((bytes, name)), cite, .. } => {
             assert!(bytes.starts_with(b"%PDF-"), "not a PDF: {name}");
             assert!(name.ends_with(".pdf"), "{name}");
             assert!(bytes.len() > 100_000, "{name}: {} bytes", bytes.len());
-            println!("{name}\n  PDF {} bytes", bytes.len());
+            assert_eq!(cite.title, "Attention Is All You Need");
+            assert_eq!(cite.arxiv, "1706.03762v7", "the version of the fetched PDF");
+            println!("{name}\n  PDF {} bytes\n  {}", bytes.len(), cite.title);
         }
-        other => panic!("not a file: {}", other.title()),
+        other => panic!("not a paper PDF: {}", other.title()),
     }
 }
 
@@ -375,6 +803,50 @@ fn real_sites() {
             }
             other => {
                 println!("{url}\n  {:?}", other.map(|_| "a file or a page without a picture"));
+                failed.push(url);
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// The real open sites: `cargo test -p gleanash --lib fetch::tests::real_papers -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn real_papers() {
+    let mut failed = vec![];
+    for url in [
+        "https://arxiv.org/abs/1706.03762",
+        "https://arxiv.org/pdf/1706.03762",
+        "https://aclanthology.org/N19-1423/",
+        "https://proceedings.mlr.press/v139/radford21a.html",
+        "https://openaccess.thecvf.com/content_cvpr_2016/html/He_Deep_Residual_Learning_CVPR_2016_paper.html",
+        "https://proceedings.neurips.cc/paper/2017/hash/3f5ee243547dee91fbd053c1c4a845aa-Abstract.html",
+        "https://doi.org/10.18653/v1/N19-1423",
+    ] {
+        match fetch_page(url) {
+            Ok(Page::Paper { pdf, cite, page_url }) => {
+                let pdf_ok = pdf
+                    .as_ref()
+                    .is_some_and(|(bytes, name)| bytes.starts_with(b"%PDF-") && name.ends_with(".pdf"));
+                println!(
+                    "{url}\n  title {:?}\n  authors {} doi {:?} arxiv {:?} pdf {:?} page {page_url}",
+                    cite.title,
+                    cite.author.len(),
+                    cite.doi,
+                    cite.arxiv,
+                    pdf.as_ref().map(|(bytes, name)| (bytes.len(), name.as_str()))
+                );
+                if !pdf_ok || cite.title.is_empty() {
+                    failed.push(url);
+                }
+            }
+            Err(e) => {
+                println!("{url}\n  error: {e}");
+                failed.push(url);
+            }
+            Ok(other) => {
+                println!("{url}\n  not a paper with a PDF: {:?}", other.title());
                 failed.push(url);
             }
         }

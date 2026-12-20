@@ -141,6 +141,8 @@ impl Session {
     /// Download for address-only items (§7) and for link items whose address
     /// changed. Returns how many records were filled.
     pub fn fill_address_items(&self) -> usize {
+        // One round: host spacing and the failed-host skip start fresh here.
+        let _round = crate::paper::Round::begin();
         let mut n = 0;
         for ((_, url), ids) in self.fill_wanted() {
             let ids: Vec<String> = ids.into_iter().filter(|id| claim_fill(self, id, &url)).collect();
@@ -182,7 +184,10 @@ impl Session {
         let records: Vec<merge::ItemView> = ids.iter().filter_map(|id| self.record_view(id)).filter(|v| v.url == url && wants_fill(v)).collect();
         let (links, bare): (Vec<_>, Vec<_>) = records.into_iter().partition(|v| v.file.link || matches!(page, Page::Link { .. }));
         let mut n = if links.is_empty() { 0 } else { self.fill_links(&links, url, page) };
-        if let Page::Media(bytes, name) | Page::Image(bytes, name, _) = page {
+        if let Page::Media(bytes, name)
+        | Page::Image(bytes, name, _)
+        | Page::Paper { pdf: Some((bytes, name)), .. } = page
+        {
             let name = if name.is_empty() { crate::fetch::file_name(url) } else { name.clone() };
             for v in &bare {
                 let Ok((_, file)) = self.store_blobs(&v.id, bytes, &name) else { continue };
@@ -213,8 +218,11 @@ impl Session {
         let (to, title, picture) = match page {
             Page::Link { title, thumb, final_url } => (final_url.as_str(), title.clone(), thumb.as_ref().map(|t| &t.0)),
             Page::Image(bytes, _, title) => (url, title.clone(), Some(bytes)),
-            Page::Media(bytes, name) => (url, name.rsplit_once('.').map_or(name.as_str(), |x| x.0).to_string(), Some(bytes)),
+            Page::Media(bytes, name) | Page::Paper { pdf: Some((bytes, name)), .. } => {
+                (url, name.rsplit_once('.').map_or(name.as_str(), |x| x.0).to_string(), Some(bytes))
+            }
             Page::NoImage(title) => (url, title.clone(), None),
+            Page::Paper { pdf: None, .. } => (url, String::new(), None),
         };
         let preview = picture.and_then(|b| crate::backend::make_preview(b));
         let (name, title) = self.link_names(records, url, to, &title);
@@ -283,7 +291,11 @@ impl Session {
         if let Some(v) = self.record_view(id) {
             // Another address by now: the automatic fill takes that one.
             if v.url == url && self.fill_records(&[id.to_string()], url, &page) == 0 && !filled() {
-                return Err(if matches!(page, Page::NoImage(_)) { crate::fetch::not_found() } else { FAILED.into() });
+                return Err(if matches!(page, Page::NoImage(_) | Page::Paper { pdf: None, .. }) {
+                    crate::fetch::not_found()
+                } else {
+                    FAILED.into()
+                });
             }
             return Ok(());
         }
@@ -293,11 +305,13 @@ impl Session {
                 let title = if title.is_empty() { final_url } else { title };
                 self.write_link(id, LinkWrite { url: final_url, title, preview, ..Default::default() }).map(|_| ())
             }
-            Page::Media(bytes, name) | Page::Image(bytes, name, _) => {
+            Page::Media(bytes, name)
+            | Page::Image(bytes, name, _)
+            | Page::Paper { pdf: Some((bytes, name)), .. } => {
                 let name = if name.is_empty() { crate::fetch::file_name(url) } else { name.clone() };
                 self.add_file_as(id, bytes, &name, url).map(|_| ())
             }
-            Page::NoImage(_) => Err(crate::fetch::not_found()),
+            Page::NoImage(_) | Page::Paper { pdf: None, .. } => Err(crate::fetch::not_found()),
         }
     }
 }

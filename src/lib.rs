@@ -44,6 +44,7 @@ pub mod moov;
 pub mod newlib;
 pub mod open;
 pub mod pairing;
+pub mod paper;
 pub mod plaincopies;
 pub mod recentlinks;
 pub mod relaymove;
