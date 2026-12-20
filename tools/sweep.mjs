@@ -257,6 +257,8 @@ function tierSuites(t) {
     "web:disconnect_safety": browserT("web/tests/disconnect_safety.mjs"),
     // The web app's folder import: the tree, names, dates, again adds nothing.
     "web:folder_import": browserT("web/tests/folder_import_flow.mjs", ["--port", "@relay"]),
+    // Adding a photo in the web app: its EXIF date taken is stored, also when the picked File's slice() fails and its size is unknown.
+    "web:taken_add": browserT("web/tests/taken_add.mjs", ["--port", "@relay"]),
     // The CSP is `connect-src 'self' wss: https:`: the page reaches a wss:// relay that is not the build relay; ws://, http:// stay blocked.
     "web:csp_relay": browserT("web/tests/csp_relay.mjs", ["--port", "@relay"]),
     // The desktop start screens (no role card, the whole-library notice, free space) and the "originals are coming" band.

@@ -208,6 +208,7 @@ const SUITES = {
   "web:lan_help": { paths: PAGE, wasm: true },
   "web:disconnect_safety": { paths: PAGE, wasm: true },
   "web:folder_import": { paths: PAGE, wasm: true },
+  "web:taken_add": { paths: [...PAGE, TAKEN_FX], wasm: true },
   "web:csp_relay": { paths: [...PAGE, ...RELAY, "web/tests/fixtures/**"], wasm: true },
   "web:desk_start": { paths: [...PAGE, "desktop-tauri/src/app.rs"], wasm: true },
   "web:desk_margins": { paths: PAGE, wasm: true },

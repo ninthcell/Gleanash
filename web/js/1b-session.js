@@ -586,14 +586,19 @@ function takenLocalOffset(utcMs) { return -new Date(utcMs).getTimezoneOffset(); 
 /**
  * The date a file's own metadata records (EXIF, MP4), read by the core
  * explorer through `taken.probe`: the prefix (64 KiB) and each `need` come
- * from `file.slice`, never the whole file; each `need_offset` is answered
+ * from `file.slice` (a File or Blob), never the whole file, or from `bytes`
+ * when the caller already has them in memory; each `need_offset` is answered
  * with `localOffset(utcMs)`. Returns `{taken, taken_off?}` or null.
  */
 async function probeTaken(file, now, localOffset = takenLocalOffset) {
-  const len = file.size || 0;
+  // A Uint8Array already read from the file: no second read of the File (an
+  // Android gallery's content URI can stop answering a later read).
+  const mem = file && ArrayBuffer.isView(file) ? new Uint8Array(file.buffer, file.byteOffset, file.byteLength) : null;
+  const len = mem ? mem.length : file.size || 0;
   if (!len) return null;
+  const piece = async (at, n) => (mem ? mem.subarray(at, at + n) : new Uint8Array(await file.slice(at, at + n).arrayBuffer()));
   const prefixLen = Math.min(len, 64 << 10);
-  const b64 = HCrypto.b64e(new Uint8Array(await file.slice(0, prefixLen).arrayBuffer()));
+  const b64 = HCrypto.b64e(await piece(0, prefixLen));
   const reads = [];
   let offset;
   for (let steps = 0; steps < 64; steps++) {
@@ -602,8 +607,7 @@ async function probeTaken(file, now, localOffset = takenLocalOffset) {
     const r = HCore.call("taken.probe", args);
     if (r.need) {
       const at = r.need.offset, n = r.need.len;
-      const bytes = new Uint8Array(await file.slice(at, at + n).arrayBuffer());
-      reads.push({ offset: at, b64: HCrypto.b64e(bytes) });
+      reads.push({ offset: at, b64: HCrypto.b64e(await piece(at, n)) });
       continue;
     }
     if (r.need_offset != null) { offset = localOffset(r.need_offset); continue; }
@@ -642,6 +646,13 @@ async function addLocalFile(file, meta, prev) {
   if (ch) { const m = await merged(); if (m) return m; }
   L.lastAddMerged = false;
   const id = HCrypto.newId(), fk = HCrypto.newFileKey(), now = Date.now();
+  // The date taken from the file's own metadata, in the same commit. A probe
+  // that fails leaves the item without a date; it never stops the add. The
+  // bytes already in memory answer it when there are any: an Android gallery's
+  // content URI can stop answering a later read (or slice) of the picked File
+  // by the time the original is sealed.
+  let tk = null;
+  try { tk = await probeTaken(bytes || file, now); } catch (e) { console.warn("taken probe", e); }
   // The original first, segment by segment (docs/FILE_FORMAT.md): a large file is read from the File in
   // pieces and hashed in the same pass, never whole in memory.
   const hasher = big ? HCrypto.sha256() : null;
@@ -659,16 +670,11 @@ async function addLocalFile(file, meta, prev) {
   if (!ext) ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "video/mp4": "mp4" })[file.type] || "";
   if (ext === "jpeg") ext = "jpg";
   // `meta.added`: when it was added elsewhere (a folder's file time).
-  const info = { ext, mime: fileType(file) || "application/octet-stream", size: file.size, added: meta.added > 0 ? meta.added : now, fk, ch };
-  // The date taken from the file's own metadata, in the same commit. A probe
-  // that fails leaves the item without a date; it never stops the add.
-  try {
-    const tk = await probeTaken(file, now);
-    if (tk) {
-      info.taken = tk.taken;
-      if (tk.taken_off != null) info.taken_off = tk.taken_off;
-    }
-  } catch (e) { console.warn("taken probe", e); }
+  const info = { ext, mime: fileType(file) || "application/octet-stream", size: bytes ? bytes.length : file.size, added: meta.added > 0 ? meta.added : now, fk, ch };
+  if (tk) {
+    info.taken = tk.taken;
+    if (tk.taken_off != null) info.taken_off = tk.taken_off;
+  }
   if (prev) {
     Object.assign(info, { width: prev.width, height: prev.height, palette: prev.palette, palette_w: prev.palette_w, has_thumb: true });
     await L.store.blobs.put(id, "thumb", await HCrypto.sealFile(fk, id, "thumb", new Uint8Array(await prev.thumb.arrayBuffer())));
