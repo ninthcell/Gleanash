@@ -11,8 +11,9 @@ import path from "node:path";
 import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
-// The date vectors are local days in America/New_York (a 23-hour and a 25-hour DST day); set
-// before any Date call so `dateBounds` builds the ms the fixed vectors expect.
+// The date vectors are local days in America/New_York (a 23-hour and a 25-hour DST day) and
+// UTC days for floating `taken` times; set before any Date call so `dateBounds` and `dayKey`
+// build the ms the fixed vectors expect.
 process.env.TZ = "America/New_York";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -82,7 +83,8 @@ check("query: all, newest first", stable(W({ view: "all", search: "", sort: "add
 check("query: a folder by its id", stable(W({ view: "folder:F1", search: "", sort: "added" })) === stable({ search: "", filters: {}, sort: "Added", desc: true, view: "folder", arg: "F1" }));
 check("query: a tag, by name", stable(W({ view: "tag:sea", search: "x", sort: "name" })) === stable({ search: "x", filters: {}, sort: "Name", desc: false, view: "tag", arg: "sea" }));
 check("query: oldest first, random with a seed", W({ view: "all", sort: "old" }).desc === false && W({ view: "random", seed: 0.5 }).arg === 2147483647);
-check("query: the direction apart from the field", ["added", "name", "size", "star", "modified", "pixels"].every((k) => W({ view: "all", sort: k, desc: false }).desc === false && W({ view: "all", sort: k, desc: true }).desc === true)
+check("query: date taken is the field Taken, newest first by default, both directions", W({ view: "all", sort: "taken" }).sort === "Taken" && W({ view: "all", sort: "taken" }).desc === true && W({ view: "all", sort: "taken", desc: false }).desc === false);
+check("query: the direction apart from the field", ["added", "name", "size", "star", "modified", "pixels", "taken"].every((k) => W({ view: "all", sort: k, desc: false }).desc === false && W({ view: "all", sort: k, desc: true }).desc === true)
   && W({ view: "all", sort: "name", desc: true }).sort === "Name" && W({ view: "all", sort: "size", desc: false }).sort === "Size");
 check("query: an unknown field is the date added", W({ view: "all", sort: "nope" }).sort === "Added" && W({ view: "all", sort: "nope" }).desc === true);
 check("remembered order: the field's own direction until one is chosen", run(`[sortField("old"), sortDesc("old", null), sortDesc("name", null), sortDesc("size", null), sortDesc("name", "desc"), sortDesc("added", "asc")]`).join() === "added,false,false,true,true,false");
@@ -93,7 +95,7 @@ await new Promise((res) => run(`LM.load`)(res));
 const page = REC.pairs.find((p) => p.req.cmd === "list" && p.req.query.view === "all" && p.ans.ok && p.ans.result.total === 2).ans.result;
 check("LM: the list as the dispatcher ordered it", stable(run("S").list.map((i) => i.id)) === stable(page.items.map((i) => i.id)), run("S").list.map((i) => i.id));
 const it0 = run("S").list[0];
-check("items normalized: every shared field present, defaults filled", ["tags", "folders", "palette", "palette_w", "members"].every((k) => Array.isArray(it0[k])) && typeof it0.annotation === "string" && it0.cite === null && it0.file === true && typeof it0.star === "number");
+check("items normalized: every shared field present, defaults filled", ["tags", "folders", "palette", "palette_w", "members"].every((k) => Array.isArray(it0[k])) && typeof it0.annotation === "string" && it0.cite === null && it0.file === true && typeof it0.star === "number" && typeof it0.taken === "number" && it0.taken_off === null);
 check("no key material in what the screens get", !JSON.stringify(run("S").list).includes('"fk"'));
 check("get(id) is the last seen entry", src.get(it0.id) === it0);
 run(`S.view = "trash";`);
@@ -191,7 +193,9 @@ ctx.__dv = DV;
 const db = (x) => stable(run(`dateBounds(${JSON.stringify(x)})`));
 const badBounds = DV.cases.filter((c) => db(c.date) !== stable(c.wire)).map((c) => [c.note, run(`dateBounds(${JSON.stringify(c.date)})`), c.wire]);
 check(`dateBounds: ${DV.cases.length} fixed days agree with listing::DateFilter (DST, open ranges, included end day)`, badBounds.length === 0 && DV.cases.length >= 8, badBounds);
-check("dateBounds: broken or empty values are no date filter", [null, { by: "created", from: "2026-12-01" }, { by: "added", from: "2026-02-30" }, { by: "added", from: "", to: "" }, { by: "added", from: "2026-12-1" }, { by: "added", from: 5 }].every((x) => db(x) === "null"));
+check("dateBounds: broken or empty values are no date filter", [null, { by: "created", from: "2026-12-01" }, { by: "added", from: "2026-02-30" }, { by: "taken", from: "2026-02-30" }, { by: "added", from: "", to: "" }, { by: "added", from: "2026-12-1" }, { by: "added", from: 5 }].every((x) => db(x) === "null"));
+const aTaken = DV.items.find((i) => i.id === "a").taken;
+check("dayKey: taken reads UTC getters (a at 01:30Z is Mar 7 locally in New York, Mar 8 for taken)", run(`dayKey(${aTaken}, "taken")`) === "2026-03-08" && run(`dayKey(${aTaken})`) === "2026-03-07");
 const dItems = DV.items.map((x) => ({ name: x.id, ext: "png", tags: [], folders: [], annotation: "", url: "", star: 0, deleted: false, ...x }));
 ctx.__lib = { items: dItems, folders: [] };
 run(`S.lib = __lib;`);
@@ -200,18 +204,25 @@ const badSelect = DV.cases.filter((c) => {
   const r = run("HWasmSource").list(dq({ date: c.date }), 0, 100).items.map((i) => i.id).sort();
   return stable(r) !== stable(c.ids);
 });
-check(`date filter: ${DV.cases.length} fixed vectors agree with listing::select (added/modified, open ends, end included, zero stamp)`, badSelect.length === 0 && DV.cases.length >= 8, badSelect);
+check(`date filter: ${DV.cases.length} fixed vectors agree with listing::select (added/modified/taken, open ends, end included, zero stamp, UTC taken days)`, badSelect.length === 0 && DV.cases.length >= 12, badSelect);
 const badWire = DV.cases.filter((c) => stable(W(dq({ date: c.date })).filters.date) !== stable(c.wire));
 check("query: the date filter goes to the dispatcher as listing::DateFilter {by, from, to} ms (null = open)", badWire.length === 0, badWire);
 check("query: an empty date filter adds nothing", stable(W(dq({ date: { by: "added", from: "", to: "" } }))) === stable({ search: "", filters: {}, sort: "Added", desc: true, view: "all" }));
+const badSort = DV.sorts.filter((c) => {
+  const q = { ...dq({}), sort: c.sort, desc: c.desc };
+  const ids = run("HWasmSource").list(q, 0, 100).items.map((i) => i.id);
+  const w = W(q);
+  return stable(ids) !== stable(c.ids) || w.sort !== c.wire.sort || w.desc !== c.wire.desc;
+});
+check(`taken sort: ${DV.sorts.length} fixed vectors agree with listing::select (no-date last, ties by added then id) and the dispatcher query`, badSort.length === 0 && DV.sorts.length >= 2, badSort);
 const badHist = DV.hist.filter((c) => {
   const r = run("HWasmSource").date_hist(dq(c.filters), c.by, c.bounds);
-  return stable({ min: r.min, max: r.max, counts: r.counts }) !== stable({ min: c.min, max: c.max, counts: c.counts });
+  return stable({ min: r.min, max: r.max, none: r.none, counts: r.counts }) !== stable({ min: c.min, max: c.max, none: c.none, counts: c.counts });
 });
-check(`phone date_hist: ${DV.hist.length} fixed vectors agree with listing::date_hist`, badHist.length === 0 && DV.hist.length >= 6, badHist);
+check(`phone date_hist: ${DV.hist.length} fixed vectors agree with listing::date_hist (min/max/counts and none)`, badHist.length === 0 && DV.hist.length >= 10, badHist);
 // date_hist leaves the date filter in its query out (the calendar counts without its own filter).
 const dhIgnore = run("HWasmSource").date_hist(dq({ ...DV.hist[0].filters, date: { by: "added", from: "2099-01-01", to: "" } }), "added", DV.hist[0].bounds);
-check("phone date_hist: the date filter in the query is left out", stable({ min: dhIgnore.min, max: dhIgnore.max, counts: dhIgnore.counts }) === stable({ min: DV.hist[0].min, max: DV.hist[0].max, counts: DV.hist[0].counts }));
+check("phone date_hist: the date filter in the query is left out", stable({ min: dhIgnore.min, max: dhIgnore.max, none: dhIgnore.none, counts: dhIgnore.counts }) === stable({ min: DV.hist[0].min, max: DV.hist[0].max, none: DV.hist[0].none, counts: DV.hist[0].counts }));
 // Remembered date filter: kept when valid, dropped when broken, counted as one filter.
 store.set("filters", JSON.stringify({ date: { by: "modified", from: "2026-12-01", to: "" } }));
 check("remembered filters: a date filter comes back and counts as one", stable(run(`loadFilters().date`)) === stable({ by: "modified", from: "2026-12-01", to: "" }) && run(`filterCount(loadFilters())`) === 1 && run(`loadFilters().date`) !== undefined);
@@ -220,33 +231,37 @@ check("remembered filters: a broken date filter is dropped", run(`loadFilters().
 store.set("filters", JSON.stringify({ date: { by: "added", from: "2026-02-30", to: "" } }));
 check("remembered filters: a date that is not a day is dropped", run(`loadFilters().date`) === null);
 check("noFilters has date: null", run(`noFilters().date`) === null && run(`filterCount(noFilters())`) === 0);
-// The whole-period histogram (DS.dateHist): {from, to, days}; the phone and the desktop give the same.
+// The whole-period histogram (DS.dateHist): {from, to, days, none}; the phone and the desktop give the same.
 run(`var __dhOrig = HWasmSource.date_hist, __dhCalls = 0; HWasmSource.date_hist = function(q, by, bounds) { __dhCalls++; return __dhOrig.call(HWasmSource, q, by, bounds); };`);
 const wantDay = (day) => Math.round((Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) - Date.UTC(2026, 2, 8)) / 86400000);
 const ph = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "added")`);
 const phCalls = run("__dhCalls");
-check("phone dateHist: {from, to, days} from the earliest to the latest item day, zero stamps left out", ph.from === "2026-03-08" && ph.to === "2026-12-18" && ph.days.length === wantDay("2026-12-18") + 1 && ph.days[wantDay("2026-03-08")] === 2 && ph.days[wantDay("2026-03-09")] === 1 && ph.days[wantDay("2026-11-01")] === 1 && ph.days[wantDay("2026-12-17")] === 2 && ph.days[wantDay("2026-12-18")] === 1 && ph.days.reduce((a, b) => a + b, 0) === 7, ph);
+check("phone dateHist: {from, to, days, none} from the earliest to the latest item day, zero stamps left out (none 3)", ph.from === "2026-03-08" && ph.to === "2026-12-18" && ph.days.length === wantDay("2026-12-18") + 1 && ph.days[wantDay("2026-03-08")] === 2 && ph.days[wantDay("2026-03-09")] === 1 && ph.days[wantDay("2026-11-01")] === 1 && ph.days[wantDay("2026-12-17")] === 2 && ph.days[wantDay("2026-12-18")] === 1 && ph.days.reduce((a, b) => a + b, 0) === 7 && ph.none === 3, ph);
 const ph2 = await run(`HWasmSource.dateHist(${JSON.stringify(dq({ date: { by: "modified", from: "2026-12-01", to: "" } }))}, "added")`);
 check("phone dateHist: cached by (query without date, rev, by); the date filter is left out", phCalls === 2 && run("__dhCalls") === 2 && stable(ph2) === stable(ph), [phCalls, run("__dhCalls")]);
 const phMod = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "modified")`);
 check("phone dateHist: another mode is another key (modified: a..e, f, m, z — z's added 0 does not matter)", phMod.from === "2026-03-07" && phMod.to === "2026-12-17" && phMod.days.reduce((a, b) => a + b, 0) === 8 && run("__dhCalls") === 4, phMod.from + ".." + phMod.to);
+const phTaken = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "taken")`);
+check("phone dateHist: taken uses UTC days (Mar 8 .. Dec 17), 0 stamps left out (none 3), a/e/c on Mar 8, b on Mar 9, m Dec 16, n1/n2 Dec 17", phTaken.from === "2026-03-08" && phTaken.to === "2026-12-17" && phTaken.days.length === wantDay("2026-12-17") - wantDay("2026-03-08") + 1 && phTaken.days[wantDay("2026-03-08")] === 3 && phTaken.days[wantDay("2026-03-09")] === 1 && phTaken.days[wantDay("2026-12-16")] === 1 && phTaken.days[wantDay("2026-12-17")] === 2 && phTaken.days.reduce((a, b) => a + b, 0) === 7 && phTaken.none === 3 && run("__dhCalls") === 6, phTaken);
 // No items: an empty histogram (opening or changing a library drops the cache).
 ctx.__emptyLib = { items: [], folders: [] };
 run(`var __savedLib = S.lib; S.lib = __emptyLib; clearDateHist();`);
 const phEmpty = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "added")`);
-check("phone dateHist: no items gives an empty histogram", stable(phEmpty) === stable({ from: "", to: "", days: [] }), phEmpty);
+check("phone dateHist: no items gives an empty histogram (none 0)", stable(phEmpty) === stable({ from: "", to: "", days: [], none: 0 }), phEmpty);
 run(`S.lib = __savedLib; clearDateHist(); HWasmSource.date_hist = __dhOrig;`);
 // Desktop: first without bounds (min/max), then with the day bounds (counts); same answer as the phone.
 emit("gl:event", { v: 1, ev: "library", rev: 42, full: false, items: [], removed: [], replaced: [], folders: src.folders() });
 {
   const real = transport.call;
   const dhistCalls = [];
-  const stampsFor = (by) => DV.items.map((i) => (by === "modified" ? i.modified : i.added) || 0).filter((t) => t !== 0).sort((a, b) => a - b);
+  const stampsFor = (by) => DV.items.map((i) => (by === "taken" ? i.taken : by === "modified" ? i.modified : i.added) || 0);
   transport.call = async (env) => {
     if (env.cmd === "date_hist") {
       dhistCalls.push(env);
       sent.push(env);
-      const stamps = stampsFor(env.by), min = stamps.length ? stamps[0] : null, max = stamps.length ? stamps[stamps.length - 1] : null;
+      const all = stampsFor(env.by), none = all.filter((t) => t === 0).length;
+      const stamps = all.filter((t) => t !== 0).sort((a, b) => a - b);
+      const min = stamps.length ? stamps[0] : null, max = stamps.length ? stamps[stamps.length - 1] : null;
       let counts = null;
       if (env.bounds) {
         counts = new Array(Math.max(0, env.bounds.length - 1)).fill(0);
@@ -256,18 +271,22 @@ emit("gl:event", { v: 1, ev: "library", rev: 42, full: false, items: [], removed
           for (const ts of stamps) { if (ts < env.bounds[0]) continue; if (ts >= last) break; while (ts >= env.bounds[k + 1]) k++; counts[k]++; }
         }
       }
-      return { v: 1, id: env.id, ok: true, result: { rev: 42, min, max, counts } };
+      return { v: 1, id: env.id, ok: true, result: { rev: 42, min, max, none, counts } };
     }
     return real(env);
   };
   const tq = dq({ date: { by: "added", from: "", to: "2026-03-08" } });
   const dh = await src.dateHist(tq, "added");
   check("desktop dateHist: first without bounds for min/max, then with the local day bounds; the date filter is left out", dhistCalls.length === 2 && !("bounds" in dhistCalls[0]) && Array.isArray(dhistCalls[1].bounds) && dhistCalls[1].bounds.length === dh.days.length + 1 && dhistCalls.every((e) => !e.query.filters.date) && dhistCalls[1].bounds[0] === Date.UTC(2026, 2, 8, 5) && dhistCalls[1].bounds[1] === Date.UTC(2026, 2, 9, 4), dhistCalls.map((e) => [Object.keys(e), e.bounds && e.bounds.length]));
-  check("desktop dateHist: the same {from, to, days} as the phone", stable(dh) === stable(ph), [dh.from, dh.to, dh.days.length, ph.days.length]);
+  check("desktop dateHist: the same {from, to, days, none} as the phone", stable(dh) === stable(ph), [dh.from, dh.to, dh.days.length, ph.days.length]);
   const again = await src.dateHist(tq, "added");
   check("desktop dateHist: cached by (query without date, rev, by), no call at the same rev", stable(again) === stable(dh) && dhistCalls.length === 2, dhistCalls.length);
   await src.dateHist(dq({}), "modified");
   check("desktop dateHist: another mode asks again", dhistCalls.length === 4, dhistCalls.length);
+  const dht = await src.dateHist(dq({}), "taken");
+  check("desktop dateHist: taken asks with UTC day bounds, gives the phone's answer", stable(dht) === stable(phTaken) && dhistCalls.length === 6 && dhistCalls[4].by === "taken" && dhistCalls[4].bounds === undefined && dhistCalls[5].bounds[0] === Date.UTC(2026, 2, 8) && dhistCalls[5].bounds[1] === Date.UTC(2026, 2, 9), dhistCalls.map((e) => [e.by, e.bounds && e.bounds.slice(0, 2)]));
+  const rawTaken = await src.date_hist(dq({}), "taken");
+  check("desktop date_hist: by taken, none passed through", rawTaken.none === 3 && rawTaken.min === DV.hist.find((c) => c.by === "taken").min, rawTaken);
   transport.call = real;
 }
 run(`S.lib = null;`);

@@ -83,7 +83,7 @@ try {
   check(await t.js(`document.querySelector("#b-sort").getAttribute("aria-label") === t("보기")`), "the button is named view");
   check(await openView(), "the view button opens a sheet");
   const keys = await t.js(`[...document.querySelectorAll("[data-sort]")].map((b) => b.dataset.sort)`);
-  check(J(keys) === J(["added", "name", "size", "star", "modified", "pixels"]), "all six fields (the desktop's)", keys);
+  check(J(keys) === J(["added", "name", "size", "star", "modified", "pixels", "taken"]), "all seven fields (the desktop's)", keys);
   const dirs = await t.js(`[...document.querySelectorAll("[data-dir]")].map((b) => b.dataset.dir + (b.classList.contains("on") ? "*" : ""))`);
   check(J(dirs) === J(["asc", "desc*"]), "the direction apart, newest first at the start", dirs);
   check(await t.js(`document.querySelectorAll("[data-size]").length === 3 && !!document.querySelector("[data-names]") && !!document.querySelector("[data-badges]")`), "the sizes, names and marks (the desktop's)");

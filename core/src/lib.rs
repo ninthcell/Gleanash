@@ -14,6 +14,8 @@
 //! - [`link`]: link items, a web page with a preview and no original, and
 //!   [`embedlink`], the addresses with an official embed.
 //! - [`wire`]: peer protocol messages (§4.4). Types only.
+//! - [`taken`]: the date a picture or video was taken, read from EXIF or
+//!   MP4/QuickTime metadata without I/O.
 //! - [`member`]: device identities, rekey documents and key epochs, and what
 //!   a follower carries into a new epoch (§13: 연결 끊기).
 //!
@@ -31,6 +33,7 @@ pub mod member;
 pub mod merge;
 pub mod sha256;
 pub mod store;
+pub mod taken;
 pub mod vclock;
 pub mod wire;
 

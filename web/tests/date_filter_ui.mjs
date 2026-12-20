@@ -6,7 +6,10 @@
 //   - the desktop previews the range under the pointer while the start is picked; the phone has no hover
 //   - direct input: several formats, bad values show an error and keep the filter and list, one side is an open range,
 //     from > to is swapped, Enter or leaving the fields applies
-//   - the mode chips change the circles and the counts and keep the range; dateBy is remembered while no date filter is on
+//   - the mode chips (찍은 날짜, 추가한 날짜, 수정한 날짜) change the circles and the counts and keep the range;
+//     dateBy is remembered while no date filter is on; taken days are UTC days and the taken summary line says how
+//     many items without a date taken are left out
+//   - sort menu has the taken orders; the info panel shows the date taken row above date added with its UTC offset
 //   - circles: r = 9 + (rmax - 9) * sqrt(min(n / base, 1)), rmax 18 / 21, base p95 (max under 20 days), 0 has none,
 //     no circle leaves its cell, out-of-month cells have no circle
 //   - the year and month rows move freely: empty months and years can be reached, both at and beyond today's month and
@@ -72,11 +75,24 @@ for (let i = 0; i < TOTAL; i++) {
   const parts = addedDays[i].split("-").map(Number);
   const mk = modifiedDays[i] || null;
   const mp = mk ? mk.split("-").map(Number) : null;
-  ITEM_SPECS.push({ name: "date-" + pad2(i), id: "it" + i, added: tsNoon(parts[0], parts[1] - 1, parts[2]), modified: mp ? tsNoon(mp[0], mp[1] - 1, mp[2]) : 0 });
+  ITEM_SPECS.push({ name: "date-" + pad2(i), id: "it" + i, added: tsNoon(parts[0], parts[1] - 1, parts[2]), modified: mp ? tsNoon(mp[0], mp[1] - 1, mp[2]) : 0, taken: 0, taken_off: null, day: addedDays[i] });
 }
+// Three items of added day 12 carry a date taken (floating wall clock written as UTC); the rest have none.
+// Two straddle a UTC midnight: 23:30 on day 11 (day 11 UTC) and 00:30 on day 12 (day 12 UTC), so a local-day
+// calendar would place them on the wrong cells in any non-UTC time zone.
+const TAKEN_SPECS = ITEM_SPECS.filter((s) => s.day === D(12)).slice(0, 3);
+TAKEN_SPECS[0].taken = Date.UTC(TY, TM, 11, 23, 30); TAKEN_SPECS[0].taken_off = 540;
+TAKEN_SPECS[1].taken = Date.UTC(TY, TM, 12, 0, 30); TAKEN_SPECS[1].taken_off = -300;
+TAKEN_SPECS[2].taken = Date.UTC(TY, TM, 12, 12, 0); TAKEN_SPECS[2].taken_off = null;
+const TAKEN_A = TAKEN_SPECS[0], TAKEN_B = TAKEN_SPECS[1], TAKEN_C = TAKEN_SPECS[2];
+const TAKEN_NONE = TOTAL - TAKEN_SPECS.length;
+const NO_TAKEN = ITEM_SPECS.find((s) => !s.taken);
+const takenNoneLabel = (n) => "찍은 날짜가 없는 항목 " + new Intl.NumberFormat("ko").format(n) + "개는 빠집니다";
+const fmtTakenUtc = (ms) => { const d = new Date(ms); return `${d.getUTCFullYear()}/${pad2(d.getUTCMonth() + 1)}/${pad2(d.getUTCDate())} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`; };
+const offSuffix = (off, local) => off == null || off === local ? "" : ` (UTC${off < 0 ? "-" : "+"}${pad2(Math.floor(Math.abs(off) / 60))}:${pad2(Math.abs(off) % 60)})`;
 const ITEMS = ITEM_SPECS.map((s, i) => ({
   id: s.id, name: s.name, ext: "png", mime: "image/png", size: 1000, width: 300, height: 200, tags: [], folders: [], annotation: "", url: "", star: 0, palette: [], palette_w: [],
-  added: s.added, modified: s.modified, deleted: false, has_thumb: false, members: [], file: true,
+  added: s.added, modified: s.modified, taken: s.taken, taken_off: s.taken_off, deleted: false, has_thumb: false, members: [], file: true,
 }));
 const sumMap = (map, lo, hi) => { let s = 0; for (const [k, n] of map) if ((!lo || k >= lo) && (!hi || k <= hi)) s += n; return s; };
 const positive = (map) => [...map.values()].sort((a, b) => a - b);
@@ -174,8 +190,8 @@ try {
   check(await t.until(`S.lib && S.lib.items.length === ${TOTAL}`, 20000), `the library has ${TOTAL} items`, await t.js(`S.lib && S.lib.items.length`));
   // Give each item the fixture's added/modified stamps (the filter and the histogram read them from memory).
   await t.js(`(() => {
-    const S_ = ${J(ITEM_SPECS.map((s) => ({ name: s.name, added: s.added, modified: s.modified })))};
-    for (const x of S_) { const it = S.lib.items.find((i) => i.name === x.name); it.added = x.added; it.modified = x.modified; }
+    const S_ = ${J(ITEM_SPECS.map((s) => ({ name: s.name, added: s.added, modified: s.modified, taken: s.taken, taken_off: s.taken_off })))};
+    for (const x of S_) { const it = S.lib.items.find((i) => i.name === x.name); it.added = x.added; it.modified = x.modified; it.taken = x.taken; it.taken_off = x.taken_off; }
     refresh();
   })()`);
   check(await t.until(`LM.total === ${TOTAL}`, 5000), `all ${TOTAL} items listed`, await total(t));
@@ -185,7 +201,7 @@ try {
   await wait(300);
   check(await t.js(`(() => { const s = document.querySelector("#fp-body").children; return s.length === 3 && s[0].id === "fp-main" && s[1].id === "fp-date" && s[2].id === "fp-color"; })()`), "the date section is between the file types (fp-main) and the colour section (fp-color)");
   check(await t.js(`document.querySelector("#fp-date .fp-cap").textContent === "날짜"`), "its caption is 날짜");
-  check(await t.js(`(() => { const m = [...document.querySelectorAll("#fp-date .dp-mode [data-by]")]; return m.length === 2 && m.map((b) => b.textContent).join("|") === "추가한 날짜|수정한 날짜" && m[0].getAttribute("aria-checked") === "true" && m[1].getAttribute("aria-checked") === "false" && document.querySelector("#fp-date .dp-mode").getAttribute("aria-label") === "기준 날짜"; })()`), "two mode chips (added on), a radiogroup named 기준 날짜");
+  check(await t.js(`(() => { const m = [...document.querySelectorAll("#fp-date .dp-mode [data-by]")]; return m.length === 3 && m.map((b) => b.textContent).join("|") === "찍은 날짜|추가한 날짜|수정한 날짜" && m[0].getAttribute("aria-checked") === "false" && m[1].getAttribute("aria-checked") === "true" && m[2].getAttribute("aria-checked") === "false" && document.querySelector("#fp-date .dp-mode").getAttribute("aria-label") === "기준 날짜"; })()`), "three mode chips (taken, added, modified; added on), a radiogroup named 기준 날짜");
   check(await t.js(`(() => { const i = [...document.querySelectorAll("#fp-date .dp-in")]; return i.length === 2 && i.every((x) => x.placeholder === "YYYY-MM-DD" && x.value === "") && i.map((x) => x.getAttribute("aria-label")).join("|") === "시작 날짜|끝 날짜"; })()`), "two empty fields with YYYY-MM-DD and their labels");
   check(await t.js(`(() => {
     const b = document.querySelector("#fp-date .dp-x");
@@ -236,6 +252,23 @@ try {
   await clickJs(t, "#fp-date [data-nav='1']"); await wait(80);
   await clickJs(t, "#fp-date [data-nav='1']"); await wait(120);
   check(await viewShown(t) === targetLabel, "back on the fixture month", await viewShown(t));
+
+  // --- taken mode: UTC days (items straddling a UTC midnight), the omitted count in the summary, dateBy
+  await clickJs(t, '#fp-date [data-by="taken"]');
+  check(await t.until(`!!document.querySelector('#fp-date [data-day="${D(11)}"] .dp-dot') && !document.querySelector('#fp-date [data-day="${D(1)}"] .dp-dot')`, 4000), "the taken chip switches the calendar to UTC days (23:30Z lands on day 11, 00:30Z and 12:00Z on day 12)", await t.js(`(() => { const c = (k) => document.querySelector('#fp-date [data-day="' + k + '"]'); return [!!c("${D(11)}")?.querySelector(".dp-dot"), !!c("${D(1)}")?.querySelector(".dp-dot")]; })()`));
+  check(await t.js(`document.querySelector("#fp-date [data-by=taken]").getAttribute("aria-checked") === "true" && document.querySelector("#fp-date [data-by=added]").getAttribute("aria-checked") === "false" && localStorage.getItem("dateBy") === "taken"`), "the taken chip is on and remembered in dateBy");
+  const radiiTakenPh = await radiiIn(t);
+  check(near(radiiTakenPh[D(11)], radius(1, 2, 21), 0.06) && near(radiiTakenPh[D(12)], 21) && radiiTakenPh[D(10)] === undefined, "taken circles: day 11 has one item, day 12 two (base 2, rmax 21); other days none", [radiiTakenPh[D(11)], radiiTakenPh[D(12)], radius(1, 2, 21)]);
+  check(await t.js(`document.querySelector("#fp-date .dp-none")?.textContent === ${J(takenNoneLabel(TAKEN_NONE))}`), "the taken summary says how many items without a date taken are left out", await t.js(`document.querySelector("#fp-date .dp-none")?.textContent`));
+  check(await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent === ${J(takenNoneLabel(TAKEN_NONE))}`), "while no date filter is on, the notice is the whole summary (no hint text)", await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent`));
+  await tapCell(t, D(12));
+  check(await t.until(`S.filters.date && S.filters.date.by === "taken" && S.filters.date.from === "${D(12)}" && S.filters.date.to === "${D(12)}"`, 3000), "a tap in taken mode filters that UTC day", await dt(t));
+  check(await total(t) === 2 && await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent.includes(${J(fmtDay(D(12)) + " · " + itemCount(2))}) && document.querySelector("#fp-date .dp-none")?.textContent === ${J(takenNoneLabel(TAKEN_NONE))}`), "…2 items (00:30Z and 12:00Z on day 12) and the omitted notice stays in the summary", [await total(t), await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent`)]);
+  await clickJs(t, "#fp-date .dp-x");
+  check(await t.until(`S.filters.date === null && LM.total === ${TOTAL}`, 4000), "× clears the taken date filter", await dt(t));
+  await clickJs(t, '#fp-date [data-by="added"]');
+  check(await t.until(`localStorage.getItem("dateBy") === "added" && !!document.querySelector('#fp-date [data-day="${D(1)}"] .dp-dot')`, 4000) && await t.js(`!document.querySelector("#fp-date .dp-none")`), "back to added mode: its circles return and the omitted notice is gone");
+  check(await t.js(`document.querySelector("#fp-date [data-by=added]").getAttribute("aria-checked") === "true" && document.querySelector("#fp-date [data-by=taken]").getAttribute("aria-checked") === "false"`), "the added chip is on again");
 
   // --- circles (phone: rmax 21, base p95 = 2 in added mode)
   await waitDots(t);
@@ -428,15 +461,17 @@ window.__TAURI__ = {
             window.__queries.push(JSON.parse(JSON.stringify(q)));
             let sel = items.filter((x) => !f.color || colorMatches(f.color, x.palette));
             if (f.date) {
-              const d = f.date, ts = (x) => (d.by === "modified" ? x.modified : x.added) || 0;
+              const d = f.date, ts = (x) => (d.by === "taken" ? x.taken : d.by === "modified" ? x.modified : x.added) || 0;
               sel = sel.filter((x) => { const v = ts(x); return v !== 0 && (d.from == null || v >= d.from) && (d.to == null || v < d.to); });
             }
             return { rev: 1, total: sel.length, offset: env.offset || 0, items: sel.slice(env.offset || 0, (env.offset || 0) + env.limit) };
           }
           case "date_hist": {
-            const mode = env.by === "modified" ? "modified" : "added";
+            const mode = env.by === "taken" ? "taken" : env.by === "modified" ? "modified" : "added";
             window.__dhist.push(JSON.parse(JSON.stringify({ query: env.query, by: env.by, bounds: env.bounds })));
-            const stamps = items.map((x) => (mode === "modified" ? x.modified : x.added) || 0).filter((x) => x !== 0).sort((a, b) => a - b);
+            const all = items.map((x) => (mode === "modified" ? x.modified : mode === "taken" ? x.taken : x.added) || 0);
+            const none = all.filter((x) => x === 0).length;
+            const stamps = all.filter((x) => x !== 0).sort((a, b) => a - b);
             const min = stamps.length ? stamps[0] : null, max = stamps.length ? stamps[stamps.length - 1] : null;
             let counts = null;
             if (env.bounds) {
@@ -447,7 +482,7 @@ window.__TAURI__ = {
                 for (const ts of stamps) { if (ts < b[0]) continue; if (ts >= last) break; while (ts >= b[k + 1]) k++; counts[k]++; }
               }
             }
-            return { rev: 1, min, max, counts };
+            return { rev: 1, min, max, none, counts };
           }
           default: return null;
         }
@@ -463,6 +498,34 @@ window.__TAURI__ = {
   await d.s("Page.addScriptToEvaluateOnNewDocument", { source: TRANSPORT });
   await d.go("/");
   check(await d.until(`S.list.length === ${TOTAL} && !!document.querySelector("#d-filter")`, 30000), `the desktop layout lists ${TOTAL} items`, await d.js(`[S.list.length, LM.total, window.__queries.length]`));
+
+  // --- sort options and the info panel's date taken row
+  const sortTail = await d.js(`sortOptions().slice(-1)`);
+  check(J(sortTail) === J([["taken", "찍은 날짜"]]), "the sort fields end with the date taken (its direction is the menu's own)", sortTail);
+  const rowsOf = (id) => d.js(`(() => { const box = document.createElement("div"); box.innerHTML = infoHtml(DS.get(${J(id)}), true); return [...box.querySelectorAll(".row")].map((r) => [r.children[0].textContent, r.children[1].textContent]); })()`);
+  {
+    const rowOf = async (s) => (await rowsOf(s.id)).find((r) => r[0] === "찍은 날짜");
+    const aRow = await rowOf(TAKEN_A), bRow = await rowOf(TAKEN_B), cRow = await rowOf(TAKEN_C);
+    const expA = fmtTakenUtc(TAKEN_A.taken) + offSuffix(TAKEN_A.taken_off, await d.js(`takenLocalOffset(${TAKEN_A.taken})`));
+    const expB = fmtTakenUtc(TAKEN_B.taken) + offSuffix(TAKEN_B.taken_off, await d.js(`takenLocalOffset(${TAKEN_B.taken})`));
+    const expC = fmtTakenUtc(TAKEN_C.taken);
+    check(aRow && bRow && cRow && aRow[1] === expA && bRow[1] === expB && cRow[1] === expC, "the date taken row shows the wall clock (UTC getters) and appends (UTC±HH:MM) only when taken_off differs from this device's offset", [aRow, bRow, cRow, expA, expB, expC]);
+    const aRows = await rowsOf(TAKEN_A.id);
+    check(aRows.findIndex((r) => r[0] === "찍은 날짜") >= 0 && aRows.findIndex((r) => r[0] === "찍은 날짜") === aRows.findIndex((r) => r[0] === "추가한 날짜") - 1, "the date taken row sits just above date added", aRows.map((r) => r[0]));
+    const noRows = await rowsOf(NO_TAKEN.id);
+    check(!noRows.some((r) => r[0] === "찍은 날짜") && noRows.some((r) => r[0] === "추가한 날짜"), "an item without a date taken has no date taken row", noRows.map((r) => r[0]));
+    if (SHOTS) {
+      await d.js(`S.sel = new Set([${J(TAKEN_B.id)}]); updateSel();`);
+      await wait(400);
+      const r = await d.s("Page.captureScreenshot", { format: "png" });
+      const file = path.join(SHOTS, "date-desktop-taken-prop.png");
+      fs.writeFileSync(file, Buffer.from(r.result.data, "base64"));
+      console.log("  shot " + file);
+      await d.js(`S.sel = new Set(); updateSel();`);
+      await wait(150);
+    }
+  }
+
   await d.js(`document.querySelector("#d-filter").click()`);
   check(await d.until(`!!document.querySelector(".d-pop .fp-date .dp-d")`, 4000), "the popover has the date section");
   check(await d.js(`(() => { const s = document.querySelector(".d-pop #fp-body").children; return s.length === 3 && s[0].id === "fp-main" && s[1].id === "fp-date" && s[2].id === "fp-color"; })()`), "between the file types and the colour picker");
@@ -678,6 +741,34 @@ window.__TAURI__ = {
   check(await viewShown(d) === monthLabel(nextMonth.getFullYear(), nextMonth.getMonth()) && await d.js(`document.activeElement?.dataset?.day === "${keyOf(nextMonth.getFullYear(), nextMonth.getMonth(), 20)}"`), "PageDown goes to the same day in the next month", [await viewShown(d), await d.js(`document.activeElement?.dataset?.day`)]);
   await key(d, "PageUp", 33);
   check(await viewShown(d) === targetLabel && await d.js(`document.activeElement?.dataset?.day === "${D(20)}"`), "PageUp comes back to the same day", [await viewShown(d), await d.js(`document.activeElement?.dataset?.day`)]);
+
+  // --- taken mode on the desktop: UTC-day circles, the omitted count, a click sends taken bounds
+  await clickJs(d, ".d-pop #fp-date .dp-x");
+  check(await d.until(`S.filters.date === null && LM.total === ${TOTAL}`, 4000), "× clears the day filter before the taken-mode checks", await dt(d));
+  await wait(100);
+  await clickJs(d, '.d-pop #fp-date [data-by="taken"]');
+  check(await d.until(`!!document.querySelector('.d-pop #fp-date [data-day="${D(11)}"] .dp-dot') && !document.querySelector('.d-pop #fp-date [data-day="${D(1)}"] .dp-dot')`, 4000), "desktop taken mode draws the UTC-day circles (days 11 and 12, not day 1)", await d.js(`(() => { const c = (k) => document.querySelector(".d-pop #fp-date [data-day='" + k + "']"); return [!!c("${D(11)}")?.querySelector(".dp-dot"), !!c("${D(12)}")?.querySelector(".dp-dot"), !!c("${D(1)}")?.querySelector(".dp-dot")]; })()`));
+  const radiiTakenD = await radiiIn(d);
+  check(near(radiiTakenD[D(11)], radius(1, 2, 18), 0.06) && near(radiiTakenD[D(12)], 18), "desktop taken circles: day 11 one item, day 12 two (base 2, rmax 18)", [radiiTakenD[D(11)], radiiTakenD[D(12)], radius(1, 2, 18)]);
+  check(await d.js(`document.querySelector(".d-pop #fp-date .dp-none")?.textContent === ${J(takenNoneLabel(TAKEN_NONE))} && document.querySelector(".d-pop #fp-date [data-by=taken]").classList.contains("on") && localStorage.getItem("dateBy") === "taken"`), "the desktop taken summary shows the omitted count and dateBy remembers taken", await d.js(`document.querySelector(".d-pop #fp-date .dp-none")?.textContent`));
+  await clickCell(d, D(12));
+  check(await d.until(`S.filters.date && S.filters.date.by === "taken" && S.filters.date.from === "${D(12)}" && S.filters.date.to === "${D(12)}" && LM.total === 2`, 4000), "a desktop click in taken mode filters UTC day 12 (2 items)", [await dt(d), await total(d)]);
+  check(await d.js(`JSON.stringify(window.__queries.at(-1).filters.date) === JSON.stringify(dateBounds({ by: "taken", from: "${D(12)}", to: "${D(12)}" }))`), "the query carries taken bounds at UTC midnights", await d.js(`window.__queries.at(-1).filters.date`));
+  check(await d.js(`document.querySelector(".d-pop #fp-date [data-r=sum]").textContent.includes(${J(fmtDay(D(12)) + " · " + itemCount(2))}) && document.querySelector(".d-pop #fp-date .dp-none")?.textContent === ${J(takenNoneLabel(TAKEN_NONE))}`), "the desktop summary shows the taken day's count and keeps the omitted notice", await d.js(`document.querySelector(".d-pop #fp-date [data-r=sum]").textContent`));
+  if (SHOTS) {
+    await mouse(d, "mouseMoved", [10, 10], { buttons: 0 });
+    await wait(150);
+    await d.s("Emulation.setDeviceMetricsOverride", { width: 1200, height: 1250, deviceScaleFactor: 1, mobile: false });
+    await wait(250);
+    await d.js(`document.querySelector(".d-pop").scrollTop = 0; document.activeElement && document.activeElement.blur();`);
+    await wait(400);
+    const r = await d.s("Page.captureScreenshot", { format: "png" });
+    const file = path.join(SHOTS, "date-desktop-taken.png");
+    fs.writeFileSync(file, Buffer.from(r.result.data, "base64"));
+    console.log("  shot " + file);
+    await d.s("Emulation.setDeviceMetricsOverride", { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+    await wait(250);
+  }
 
   console.log(d.errors.length ? "page errors:\n  " + d.errors.slice(0, 5).join("\n  ") : "no page errors");
   if (d.errors.length) fails++;

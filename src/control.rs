@@ -199,8 +199,9 @@ pub enum Request {
         #[serde(default = "page")]
         limit: usize,
     },
-    /// The calendar's per-day counts (`listing::date_hist`): `{rev, min, max, counts}`.
+    /// The calendar's per-day counts (`listing::date_hist`): `{rev, min, max, none, counts}`.
     /// `query` is the list with the date filter left out (a date filter in it is ignored);
+    /// `by` is `added`, `modified` or `taken`;
     /// `bounds` are ascending ms edges: `counts` is null without them, else one per interval.
     DateHist {
         #[serde(default)]
@@ -1822,7 +1823,7 @@ impl Control {
                 q.filters.date = None;
                 let l = m.list(&q);
                 let h = date_hist(&m.lib, &l, by, bounds.as_deref());
-                Ok(json!({"rev": m.rev, "min": h.min, "max": h.max, "counts": h.counts}))
+                Ok(json!({"rev": m.rev, "min": h.min, "max": h.max, "none": h.none, "counts": h.counts}))
             }
             R::Item { id } => {
                 let s = self.need()?;

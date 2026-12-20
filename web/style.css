@@ -339,6 +339,8 @@ input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; flex: n
 .row .k, .row > span:first-child:not(.av):not(.lbl) { flex: none; }
 .row .v { margin-left: auto; color: var(--muted); display: flex; align-items: center; gap: 4px; min-width: 0; text-align: right; }
 .row .v span:not(.path) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The date taken: its wall clock, and below it its UTC offset when that differs from this device's. */
+.row .v.taken { flex-direction: column; align-items: flex-end; gap: 0; line-height: 1.25; }
 /* A long value (a folder path): the whole of it shows, over as many lines as it
    needs, left-aligned (a wrapped value has a ragged right edge, not a ragged
    left one). Words stay whole (어절); a value too long for one line still breaks
@@ -1837,6 +1839,7 @@ html.desk.side-off { --grid-left: 16px; }
 .fp-date .dp-sum { font-size: 12px; color: var(--muted); min-height: 18px; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
 .fp-date .dp-sum:empty { display: none; }
 .fp-date .dp-sum b { color: var(--ink); font-weight: 600; }
+.fp-date .dp-none:not(:first-child)::before { content: "·"; margin-right: 6px; }
 .fp-date .dp-err { color: var(--danger); }
 .fsheet .fp-date .dp-in { min-height: 40px; height: 40px; font-size: 16px; }
 .fsheet .fp-date .dp-nav b { font-size: 16px; }

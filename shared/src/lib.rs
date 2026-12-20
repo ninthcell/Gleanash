@@ -11,6 +11,9 @@ fn is_zero_u64(v: &u64) -> bool {
 fn is_zero_u32(v: &u32) -> bool {
     *v == 0
 }
+fn is_zero_i64(v: &i64) -> bool {
+    *v == 0
+}
 fn is_zero_u8(v: &u8) -> bool {
     *v == 0
 }
@@ -141,6 +144,13 @@ pub struct Item {
     /// Unix time in milliseconds.
     pub added: i64,
     pub modified: i64,
+    /// The date taken from the file's metadata: the wall clock where it was
+    /// taken, written as if it were UTC, in milliseconds (0 = not known).
+    #[serde(skip_serializing_if = "is_zero_i64")]
+    pub taken: i64,
+    /// UTC offset in minutes east of UTC where it was taken, when known.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_off: Option<i16>,
     /// In the trash.
     #[serde(skip_serializing_if = "is_false")]
     pub deleted: bool,
@@ -446,7 +456,18 @@ pub fn mime_for_ext(ext: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::mime_for_ext;
+    use super::{mime_for_ext, Item};
+
+    #[test]
+    fn item_carries_taken_fields() {
+        let it = Item { id: "x".into(), taken: 123, taken_off: Some(540), ..Default::default() };
+        let v = serde_json::to_value(&it).unwrap();
+        assert_eq!((v["taken"].as_i64(), v["taken_off"].as_i64()), (Some(123), Some(540)));
+        let back: Item = serde_json::from_value(v).unwrap();
+        assert_eq!((back.taken, back.taken_off), (123, Some(540)));
+        let plain = serde_json::to_value(Item { id: "y".into(), ..Default::default() }).unwrap();
+        assert!(plain.get("taken").is_none() && plain.get("taken_off").is_none());
+    }
 
     /// A video the browser cannot name (mkv, avi, wmv, ...) must still be a video, or it gets no preview at all.
     #[test]
