@@ -1,6 +1,6 @@
 //! [`fetch_with`] against a local stand-in for the web: an HTTP proxy that
 //! answers for every host, so the real addresses (and their redirects) are
-//! fetched without leaving this computer. The `#[ignore]` test asks the real
+//! fetched without leaving this computer. The `#[ignore]` tests ask the real
 //! sites.
 
 use super::*;
@@ -261,7 +261,87 @@ fn pages_are_read_only_as_far_as_they_are_looked_at() {
     // A picture is known by its bytes too, whatever the server calls it.
     let jpeg = big(JPEG);
     assert_eq!(read_body(&jpeg[..], "text/html").unwrap().len(), HTML_LIMIT + 1000);
+    // A PDF is read whole too, whatever the server calls it.
+    let pdf = big(b"%PDF-1.7");
+    for ct in ["application/pdf", "application/x-pdf", "application/octet-stream", ""] {
+        assert_eq!(read_body(&pdf[..], ct).unwrap().len(), HTML_LIMIT + 1000, "{ct}");
+    }
+    assert_eq!(read_body(&pdf[..], "text/html").unwrap().len(), HTML_LIMIT);
     assert_eq!(read_body(&b"<p>small"[..], "text/html").unwrap(), b"<p>small");
+}
+
+#[test]
+fn pdf_answers_are_files() {
+    const DOC: &str = "%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n";
+    let big = format!("%PDF-1.7\n{}", "a".repeat(HTML_LIMIT + 1000));
+    let big_len = big.len();
+    let (addr, _) = local_server(move |path| match path {
+        "/paper.pdf" => reply("200 OK", "Content-Type: application/pdf\r\n", DOC),
+        "/octet" => reply("200 OK", "Content-Type: application/octet-stream\r\n", DOC),
+        "/blank-type" => reply("200 OK", "", DOC),
+        "/big.pdf" => reply("200 OK", "Content-Type: application/pdf\r\n", &big),
+        "/fake.pdf" => reply("200 OK", "Content-Type: application/pdf\r\n", "<!doctype html><title>bot check</title>"),
+        "/star" => reply(
+            "200 OK",
+            "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"fallback.pdf\"; filename*=UTF-8''%EC%97%85%EB%AC%B4%20%EB%AC%B8%EC%84%9C.pdf\r\n",
+            DOC,
+        ),
+        "/plain" => reply("200 OK", "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=\"report final.pdf\"\r\n", DOC),
+        "/noext" => reply("200 OK", "Content-Type: application/x-pdf\r\nContent-Disposition: inline; filename=paper\r\n", DOC),
+        "/pdfs/1706.03762" => reply("200 OK", "Content-Type: application/pdf\r\n", DOC),
+        "/moved" => reply("302 Found", "Location: /redirected.pdf\r\n", ""),
+        "/redirected.pdf" => reply("200 OK", "Content-Type: application/pdf\r\nContent-Disposition: attachment; filename=redirected.pdf\r\n", "%PDF-1.4\nmoved\n"),
+        _ => reply("404 Not Found", "", ""),
+    });
+    let a = agent(Some(addr));
+    let got = |path: &str| fetch_with(&a, &format!("http://{addr}{path}"));
+    let doc = DOC.as_bytes().to_vec();
+    assert_eq!(got("/paper.pdf"), Ok(Page::Media(doc.clone(), "paper.pdf".into())));
+    assert_eq!(got("/octet"), Ok(Page::Media(doc.clone(), "octet.pdf".into())));
+    assert_eq!(got("/blank-type"), Ok(Page::Media(doc.clone(), "blank-type.pdf".into())));
+    match got("/big.pdf").unwrap() {
+        Page::Media(bytes, name) => {
+            assert_eq!((bytes.len(), name.as_str()), (big_len, "big.pdf"));
+            assert!(bytes.starts_with(b"%PDF-1.7"));
+        }
+        other => panic!("not a file: {other:?}"),
+    }
+    // A bot-check page named as a PDF is not one.
+    assert_eq!(got("/fake.pdf"), Err(not_found()));
+    assert_eq!(got("/star"), Ok(Page::Media(doc.clone(), "업무 문서.pdf".into())));
+    assert_eq!(got("/plain"), Ok(Page::Media(doc.clone(), "report final.pdf".into())));
+    assert_eq!(got("/noext"), Ok(Page::Media(doc.clone(), "paper.pdf".into())));
+    assert_eq!(got("/pdfs/1706.03762"), Ok(Page::Media(doc, "1706.03762.pdf".into())));
+    assert_eq!(got("/moved"), Ok(Page::Media(b"%PDF-1.4\nmoved\n".to_vec(), "redirected.pdf".into())));
+}
+
+#[test]
+fn pdf_needs_the_marker_near_the_start() {
+    assert!(is_pdf("application/pdf", b"%PDF-1.7\n"));
+    assert!(is_pdf("application/pdf; x=y", b"junk\n%PDF-1.4"));
+    assert!(is_pdf("application/octet-stream", b"%PDF-1.4"));
+    assert!(is_pdf("", b"%PDF-1.4"));
+    assert!(!is_pdf("application/pdf", b"<!doctype html>"));
+    assert!(!is_pdf("text/html", b"%PDF-1.4"));
+    let mut late = vec![b'x'; PDF_HEAD];
+    late.extend_from_slice(b"%PDF-1.4");
+    assert!(!is_pdf("application/pdf", &late));
+}
+
+/// The real sites: `cargo test -p gleanash --lib fetch::tests::real_sites -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn real_pdf() {
+    let page = fetch_page("https://arxiv.org/pdf/1706.03762").expect("fetched");
+    match page {
+        Page::Media(bytes, name) => {
+            assert!(bytes.starts_with(b"%PDF-"), "not a PDF: {name}");
+            assert!(name.ends_with(".pdf"), "{name}");
+            assert!(bytes.len() > 100_000, "{name}: {} bytes", bytes.len());
+            println!("{name}\n  PDF {} bytes", bytes.len());
+        }
+        other => panic!("not a file: {}", other.title()),
+    }
 }
 
 /// The real sites: `cargo test -p gleanash --lib fetch::tests::real_sites -- --ignored --nocapture`.

@@ -133,6 +133,7 @@ fn agent(also: Option<SocketAddr>) -> ureq::Agent {
 struct Got {
     body: Vec<u8>,
     content_type: String,
+    content_disposition: String,
     /// Where the redirects ended (`url` itself when there were none).
     final_url: String,
 }
@@ -154,20 +155,21 @@ fn get(agent: &ureq::Agent, url: &str) -> Result<Got, Failed> {
         },
     })?;
     let content_type = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    let content_disposition = resp.headers().get("content-disposition").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let end = resp.get_uri();
     let moved = url.parse::<ureq::http::Uri>().map_or(true, |u| u != *end);
     let final_url = Some(end.to_string()).filter(|e| moved && web_url(e)).unwrap_or_else(|| url.to_string());
     let mut body = resp.into_body();
     let out = read_body(body.with_config().limit(LIMIT).reader(), &content_type).map_err(|e| Failed { answered: false, message: e.to_string() })?;
-    Ok(Got { body: out, content_type, final_url })
+    Ok(Got { body: out, content_type, content_disposition, final_url })
 }
 
-/// An answer's bytes: a picture, video or sound file whole (up to [`LIMIT`], past it the reader fails), anything
+/// An answer's bytes: a picture, video, sound or PDF file whole (up to [`LIMIT`], past it the reader fails), anything
 /// else (a page) only as far as it is looked at ([`HTML_LIMIT`]): a big page costs no more memory than that.
 fn read_body(mut r: impl Read, content_type: &str) -> std::io::Result<Vec<u8>> {
     let mut out = Vec::new();
     (&mut r).take(HTML_LIMIT as u64).read_to_end(&mut out)?;
-    if out.len() == HTML_LIMIT && is_media(content_type, &out) {
+    if out.len() == HTML_LIMIT && (is_media(content_type, &out) || is_pdf(content_type, &out)) {
         r.read_to_end(&mut out)?;
     }
     Ok(out)
@@ -352,6 +354,128 @@ fn is_media(content_type: &str, h: &[u8]) -> bool {
     content_type.starts_with("video/") || content_type.starts_with("audio/") || is_picture(content_type, h)
 }
 
+/// How far into the body a PDF header may appear.
+const PDF_HEAD: usize = 1024;
+
+/// Is the answer a PDF? The body must carry the `%PDF-` mark near its start, whatever
+/// the server calls it (a bot-check page may come with `Content-Type: application/pdf`).
+fn is_pdf(content_type: &str, h: &[u8]) -> bool {
+    let ct = content_type.split(';').next().unwrap_or("").trim();
+    let named = ct.is_empty()
+        || ct.eq_ignore_ascii_case("application/pdf")
+        || ct.eq_ignore_ascii_case("application/x-pdf")
+        || ct.eq_ignore_ascii_case("application/octet-stream");
+    let head = &h[..h.len().min(PDF_HEAD)];
+    named && head.windows(5).any(|w| w == b"%PDF-")
+}
+
+/// The parameters of a `Content-Disposition` header as (lower-case name, value).
+fn disposition_params(header: &str) -> Vec<(String, String)> {
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    let mut chars = header.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                cur.push(c);
+            }
+            '\\' if quoted => {
+                cur.push(c);
+                if let Some(n) = chars.next() {
+                    cur.push(n);
+                }
+            }
+            ';' if !quoted => parts.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    parts.push(cur);
+    let mut out = Vec::new();
+    for part in parts.into_iter().skip(1) {
+        let Some((k, v)) = part.split_once('=') else { continue };
+        let text = unquote(v.trim());
+        out.push((k.trim().to_ascii_lowercase(), text));
+    }
+    out
+}
+
+fn unquote(v: &str) -> String {
+    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
+        let mut out = String::new();
+        let mut esc = false;
+        for c in v[1..v.len() - 1].chars() {
+            if esc {
+                out.push(c);
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    } else {
+        v.to_string()
+    }
+}
+
+fn hex_digit(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// An RFC 5987 value (`UTF-8''%EA%B8%80.pdf`).
+fn decode_rfc5987(v: &str) -> Option<String> {
+    let mut parts = v.splitn(3, '\'');
+    let charset = parts.next()?;
+    parts.next()?;
+    let value = parts.next()?;
+    if !charset.eq_ignore_ascii_case("utf-8") {
+        return None;
+    }
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hi = hex_digit(*bytes.get(i + 1)?)?;
+            let lo = hex_digit(*bytes.get(i + 2)?)?;
+            out.push(hi << 4 | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// No path separators or control characters.
+fn clean_file_name(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control() && *c != '/' && *c != '\\').collect::<String>().trim().to_string()
+}
+
+/// The file name of a PDF: `Content-Disposition` (`filename*`, else `filename`), else the
+/// address's last piece; always with a `.pdf` extension.
+fn pdf_file_name(disposition: &str, url: &str) -> String {
+    let params = disposition_params(disposition);
+    let extended = params.iter().find(|(k, _)| k == "filename*").and_then(|(_, v)| decode_rfc5987(v));
+    let plain = params.into_iter().find(|(k, _)| k == "filename").map(|(_, v)| v);
+    let raw = extended.or(plain).unwrap_or_else(|| file_name(url));
+    let clean = clean_file_name(&raw);
+    if clean.to_ascii_lowercase().ends_with(".pdf") {
+        clean
+    } else {
+        format!("{clean}.pdf")
+    }
+}
+
 /// Where a `t.co` page sends a browser: it answers one with a page, not a redirect.
 fn refresh_target(metas: &[(String, String)]) -> Option<String> {
     let content = meta(metas, &["refresh"])?;
@@ -383,6 +507,10 @@ fn fetch_with(agent: &ureq::Agent, url: &str) -> Result<Page, String> {
     let mut got = get(agent, &url).map_err(|e| e.message)?;
     if is_media(&got.content_type, &got.body) {
         return Ok(Page::Media(got.body, file_name(&url)));
+    }
+    if is_pdf(&got.content_type, &got.body) {
+        let name = pdf_file_name(&got.content_disposition, &url);
+        return Ok(Page::Media(got.body, name));
     }
     if !got.content_type.contains("html") {
         return Err(not_found());

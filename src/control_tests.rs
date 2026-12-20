@@ -2718,6 +2718,40 @@ fn address_items_are_filled_as_links_or_pictures() {
     ok(&c, json!({"cmd": "close"}));
 }
 
+/// A PDF address becomes a PDF item, both when imported here and when an
+/// address-only item added on a phone is filled.
+#[test]
+fn pdf_addresses_become_pdf_items() {
+    let t = Tmp::new("pdfitem");
+    let filled_url = "https://arxiv.org/pdf/1706.03762";
+    let peer_url = "https://example.org/paper";
+    let import_url = "https://aclanthology.org/N19-1423.pdf";
+    let pdf1 = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n".to_vec();
+    let mut pdf2 = pdf1.clone();
+    pdf2.extend_from_slice(b"% second\n");
+    let web = vec![
+        (filled_url, Page::Media(pdf1.clone(), "1706.03762.pdf".into())),
+        (peer_url, Page::Media(pdf1.clone(), "paper.pdf".into())),
+        (import_url, Page::Media(pdf2.clone(), "N19-1423.pdf".into())),
+    ];
+    let (c, s, _) = link_library(&t, web);
+    // An address-only item (added on a phone) is filled with the PDF.
+    let a = s.add_address(filled_url, None).unwrap();
+    assert_eq!(s.fill_address_items(), 1);
+    let it = s.item_of(&a.id).unwrap();
+    assert!(!it.link && it.has_original() && it.ext == "pdf" && it.mime == "application/pdf", "{it:?}");
+    // A connected device asks for the same address of a record it made.
+    let peer = s.add_address(peer_url, None).unwrap();
+    s.fetch_for_peer(peer_url, &peer.id).unwrap();
+    let it = s.item_of(&peer.id).unwrap();
+    assert!(!it.link && it.has_original() && it.ext == "pdf" && it.mime == "application/pdf", "{it:?}");
+    // Importing a PDF address makes a PDF item directly.
+    ok(&c, json!({"cmd": "import_url", "url": import_url}));
+    let it = s.library().items.into_iter().find(|i| i.url == import_url).unwrap();
+    assert!(!it.link && it.has_original() && it.ext == "pdf" && it.mime == "application/pdf" && it.name == "N19-1423", "{it:?}");
+    ok(&c, json!({"cmd": "close"}));
+}
+
 /// §3.4: a link item whose address changed gets a new preview; its name only when nobody renamed it, and it stays a
 /// link item whatever the new address holds.
 #[test]
