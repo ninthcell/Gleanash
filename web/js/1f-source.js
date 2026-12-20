@@ -31,10 +31,10 @@
 //                                    counts per [bounds[i], bounds[i+1]) (null without bounds);
 //                                    a value or a promise
 //   dateHist(query, by)              the calendar's whole-period histogram (2/2 uses it):
-//                                    promise of {from: "YYYY-MM-DD", to: "YYYY-MM-DD", days: [n, ...]}
+//                                    promise of {from: "YYYY-MM-DD", to: "YYYY-MM-DD", days: [n, ...], none}
 //                                    days from..to inclusive (UTC days for `taken`, local for the rest),
-//                                    days[i] on day (from + i days); empty {from: "", to: "", days: []};
-//                                    cached by (query without date, rev, by)
+//                                    days[i] on day (from + i days), none = items stamped 0 (no date);
+//                                    empty {from: "", to: "", days: [], none}; cached by (query without date, rev, by)
 //   thumb(it, tag)                   preview URL (string, promise, or null); cancelThumbs(tags)
 //   streamOriginal(it)               promise of {url, done} for a held original played
 //                                    without decrypting it whole (a video), or null
@@ -275,7 +275,7 @@ const HWasmSource = (() => {
       }
       return { rev, min, max, none, counts };
     },
-    /** The calendar's whole-period histogram (see dateHistOf): {from, to, days}. */
+    /** The calendar's whole-period histogram (see dateHistOf): {from, to, days, none}. */
     dateHist: (q, by) => dateHistOf(src, q, by, rev),
     thumb: (it) => thumbURL(it),
     cancelThumbs() {},
@@ -507,15 +507,16 @@ function daysBetween(a, b) {
 }
 /**
  * The whole-period histogram for the date calendar (`DS.dateHist(query, by)`):
- *   Promise<{from: "YYYY-MM-DD", to: "YYYY-MM-DD", days: [number, …]}>
+ *   Promise<{from: "YYYY-MM-DD", to: "YYYY-MM-DD", days: [number, …], none: number}>
  * `by`: "added" | "modified" | "taken". `query` is the current query; its date filter is left out
  * (view, search and the other filters stay). `from`..`to` are local days for `added`/`modified`
  * and UTC days for `taken` (floating wall clock), inclusive:
  * the first day keeps the latest DATE_HIST_MAX_DAYS days ending at the latest item
  * (older items are not counted). `days[i]` is the count on the day `from` + i days
- * (`days.length === daysBetween(from, to) + 1`). No items: `{from: "", to: "", days: []}`.
+ * (`days.length === daysBetween(from, to) + 1`). `none` is how many items are stamped 0
+ * (no date under `by`). No dated items: `{from: "", to: "", days: [], none}`.
  *
- * Two calls: `date_hist(q, by)` for min/max, then `date_hist(q, by, bounds)` with the
+ * Two calls: `date_hist(q, by)` for min/max and none, then `date_hist(q, by, bounds)` with the
  * day boundaries (ms) for the counts. The answer is cached by (query without date, rev, by);
  * a cache hit at the source's current rev makes no call. Any library change drops the cache.
  */
@@ -527,10 +528,11 @@ async function dateHistOf(src, query, by, knownRev) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const head = await src.date_hist(q, mode);
     const rev = head ? head.rev : 0;
+    const none = head && head.none ? Number(head.none) || 0 : 0;
     const key = base + rev;
     if (dateHistCache.has(key)) return dateHistCache.get(key);
     if (!head || head.min == null || head.max == null) {
-      const empty = { from: "", to: "", days: [] };
+      const empty = { from: "", to: "", days: [], none };
       dateHistRemember(key, empty);
       return empty;
     }
@@ -545,9 +547,9 @@ async function dateHistOf(src, query, by, knownRev) {
     for (let i = 0; i <= n + 1; i++) bounds.push(dayStart({ y: p1.y, m: p1.m, d: p1.d + i }, mode)); // n+1 days, day after last included
     const full = await src.date_hist(q, mode, bounds);
     if (!full || full.rev !== rev) continue; // the library changed between the two calls: ask again
-    const out = { from: first, to: last, days: (full.counts || []).slice() };
+    const out = { from: first, to: last, days: (full.counts || []).slice(), none };
     dateHistRemember(key, out);
     return out;
   }
-  return { from: "", to: "", days: [] };
+  return { from: "", to: "", days: [], none: 0 };
 }

@@ -220,23 +220,23 @@ check("remembered filters: a broken date filter is dropped", run(`loadFilters().
 store.set("filters", JSON.stringify({ date: { by: "added", from: "2026-02-30", to: "" } }));
 check("remembered filters: a date that is not a day is dropped", run(`loadFilters().date`) === null);
 check("noFilters has date: null", run(`noFilters().date`) === null && run(`filterCount(noFilters())`) === 0);
-// The whole-period histogram (DS.dateHist): {from, to, days}; the phone and the desktop give the same.
+// The whole-period histogram (DS.dateHist): {from, to, days, none}; the phone and the desktop give the same.
 run(`var __dhOrig = HWasmSource.date_hist, __dhCalls = 0; HWasmSource.date_hist = function(q, by, bounds) { __dhCalls++; return __dhOrig.call(HWasmSource, q, by, bounds); };`);
 const wantDay = (day) => Math.round((Date.UTC(+day.slice(0, 4), +day.slice(5, 7) - 1, +day.slice(8, 10)) - Date.UTC(2026, 2, 8)) / 86400000);
 const ph = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "added")`);
 const phCalls = run("__dhCalls");
-check("phone dateHist: {from, to, days} from the earliest to the latest item day, zero stamps left out", ph.from === "2026-03-08" && ph.to === "2026-12-18" && ph.days.length === wantDay("2026-12-18") + 1 && ph.days[wantDay("2026-03-08")] === 2 && ph.days[wantDay("2026-03-09")] === 1 && ph.days[wantDay("2026-11-01")] === 1 && ph.days[wantDay("2026-12-17")] === 2 && ph.days[wantDay("2026-12-18")] === 1 && ph.days.reduce((a, b) => a + b, 0) === 7, ph);
+check("phone dateHist: {from, to, days, none} from the earliest to the latest item day, zero stamps left out (none 3)", ph.from === "2026-03-08" && ph.to === "2026-12-18" && ph.days.length === wantDay("2026-12-18") + 1 && ph.days[wantDay("2026-03-08")] === 2 && ph.days[wantDay("2026-03-09")] === 1 && ph.days[wantDay("2026-11-01")] === 1 && ph.days[wantDay("2026-12-17")] === 2 && ph.days[wantDay("2026-12-18")] === 1 && ph.days.reduce((a, b) => a + b, 0) === 7 && ph.none === 3, ph);
 const ph2 = await run(`HWasmSource.dateHist(${JSON.stringify(dq({ date: { by: "modified", from: "2026-12-01", to: "" } }))}, "added")`);
 check("phone dateHist: cached by (query without date, rev, by); the date filter is left out", phCalls === 2 && run("__dhCalls") === 2 && stable(ph2) === stable(ph), [phCalls, run("__dhCalls")]);
 const phMod = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "modified")`);
 check("phone dateHist: another mode is another key (modified: a..e, f, m, z — z's added 0 does not matter)", phMod.from === "2026-03-07" && phMod.to === "2026-12-17" && phMod.days.reduce((a, b) => a + b, 0) === 8 && run("__dhCalls") === 4, phMod.from + ".." + phMod.to);
 const phTaken = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "taken")`);
-check("phone dateHist: taken uses UTC days (Mar 8 .. Dec 17), 0 stamps left out, a/e/c on Mar 8, b on Mar 9, m Dec 16, n1/n2 Dec 17", phTaken.from === "2026-03-08" && phTaken.to === "2026-12-17" && phTaken.days.length === wantDay("2026-12-17") - wantDay("2026-03-08") + 1 && phTaken.days[wantDay("2026-03-08")] === 3 && phTaken.days[wantDay("2026-03-09")] === 1 && phTaken.days[wantDay("2026-12-16")] === 1 && phTaken.days[wantDay("2026-12-17")] === 2 && phTaken.days.reduce((a, b) => a + b, 0) === 7 && run("__dhCalls") === 6, phTaken);
+check("phone dateHist: taken uses UTC days (Mar 8 .. Dec 17), 0 stamps left out (none 3), a/e/c on Mar 8, b on Mar 9, m Dec 16, n1/n2 Dec 17", phTaken.from === "2026-03-08" && phTaken.to === "2026-12-17" && phTaken.days.length === wantDay("2026-12-17") - wantDay("2026-03-08") + 1 && phTaken.days[wantDay("2026-03-08")] === 3 && phTaken.days[wantDay("2026-03-09")] === 1 && phTaken.days[wantDay("2026-12-16")] === 1 && phTaken.days[wantDay("2026-12-17")] === 2 && phTaken.days.reduce((a, b) => a + b, 0) === 7 && phTaken.none === 3 && run("__dhCalls") === 6, phTaken);
 // No items: an empty histogram (opening or changing a library drops the cache).
 ctx.__emptyLib = { items: [], folders: [] };
 run(`var __savedLib = S.lib; S.lib = __emptyLib; clearDateHist();`);
 const phEmpty = await run(`HWasmSource.dateHist(${JSON.stringify(dq({}))}, "added")`);
-check("phone dateHist: no items gives an empty histogram", stable(phEmpty) === stable({ from: "", to: "", days: [] }), phEmpty);
+check("phone dateHist: no items gives an empty histogram (none 0)", stable(phEmpty) === stable({ from: "", to: "", days: [], none: 0 }), phEmpty);
 run(`S.lib = __savedLib; clearDateHist(); HWasmSource.date_hist = __dhOrig;`);
 // Desktop: first without bounds (min/max), then with the day bounds (counts); same answer as the phone.
 emit("gl:event", { v: 1, ev: "library", rev: 42, full: false, items: [], removed: [], replaced: [], folders: src.folders() });
@@ -267,7 +267,7 @@ emit("gl:event", { v: 1, ev: "library", rev: 42, full: false, items: [], removed
   const tq = dq({ date: { by: "added", from: "", to: "2026-03-08" } });
   const dh = await src.dateHist(tq, "added");
   check("desktop dateHist: first without bounds for min/max, then with the local day bounds; the date filter is left out", dhistCalls.length === 2 && !("bounds" in dhistCalls[0]) && Array.isArray(dhistCalls[1].bounds) && dhistCalls[1].bounds.length === dh.days.length + 1 && dhistCalls.every((e) => !e.query.filters.date) && dhistCalls[1].bounds[0] === Date.UTC(2026, 2, 8, 5) && dhistCalls[1].bounds[1] === Date.UTC(2026, 2, 9, 4), dhistCalls.map((e) => [Object.keys(e), e.bounds && e.bounds.length]));
-  check("desktop dateHist: the same {from, to, days} as the phone", stable(dh) === stable(ph), [dh.from, dh.to, dh.days.length, ph.days.length]);
+  check("desktop dateHist: the same {from, to, days, none} as the phone", stable(dh) === stable(ph), [dh.from, dh.to, dh.days.length, ph.days.length]);
   const again = await src.dateHist(tq, "added");
   check("desktop dateHist: cached by (query without date, rev, by), no call at the same rev", stable(again) === stable(dh) && dhistCalls.length === 2, dhistCalls.length);
   await src.dateHist(dq({}), "modified");

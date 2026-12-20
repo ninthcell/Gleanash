@@ -82,7 +82,7 @@ try {
   check(await t.js(`document.querySelector("#b-sort").getAttribute("aria-label") === t("보기")`), "the button is named view");
   check(await openView(), "the view button opens a sheet");
   const keys = await t.js(`[...document.querySelectorAll("[data-sort]")].map((b) => b.dataset.sort)`);
-  check(J(keys) === J(["added", "old", "name", "size", "star", "modified", "pixels"]), "all seven orders (the desktop's)", keys);
+  check(J(keys) === J(["added", "old", "name", "size", "star", "modified", "pixels", "taken", "taken_old"]), "all nine orders (the desktop's)", keys);
   check(await t.js(`document.querySelectorAll("[data-size]").length === 3 && !!document.querySelector("[data-names]") && !!document.querySelector("[data-badges]")`), "the sizes, names and marks (the desktop's)");
   check(await t.js(`document.querySelector('[data-sort="added"]').classList.contains("on")`), "the current one is marked");
   check(await pick('[data-sort="name"]'), "a pick applies and closes the sheet");

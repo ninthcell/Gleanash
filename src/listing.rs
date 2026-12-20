@@ -47,8 +47,7 @@ impl SortBy {
             SortBy::Star => tr("별점"),
             SortBy::Modified => tr("수정한 날짜"),
             SortBy::Pixels => tr("해상도"),
-            // The UI's own label is added with the taken-date screens.
-            SortBy::Taken => "찍은 날짜",
+            SortBy::Taken => tr("찍은 날짜"),
         }
     }
 }
