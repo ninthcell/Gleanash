@@ -316,6 +316,9 @@ pub struct Session {
     /// Palette shares of items without them, filled with `auto_backfill`
     /// (session_dedupe.rs).
     shares: session_dedupe::SharesState,
+    /// Date taken of items without one, filled with `auto_backfill`
+    /// (session_dedupe.rs).
+    taken: session_dedupe::TakenState,
     /// Downloads a web address (replaceable in tests).
     pub fetcher: Mutex<session_link::Fetcher>,
     stop: AtomicBool,
@@ -355,6 +358,7 @@ impl Session {
             backfill_tried: Mutex::new(HashSet::new()),
             backfill_absent: Mutex::new((HashSet::new(), None)),
             shares: Default::default(),
+            taken: Default::default(),
             fetcher: Mutex::new(Arc::new(crate::fetch::fetch_page)),
             stop: AtomicBool::new(false),
             safety: Default::default(),
@@ -747,6 +751,7 @@ impl Session {
         if self.auto_backfill.load(Ordering::Relaxed) {
             self.backfill_in_background(&ch);
             self.backfill_shares_in_background(&ch);
+            self.backfill_taken_in_background(&ch);
         }
     }
 
@@ -2162,7 +2167,7 @@ mod session_dedupe;
 
 #[path = "session_relay.rs"]
 pub mod session_relay;
-pub(crate) use session_dedupe::HashWriter;
+pub(crate) use session_dedupe::{HashWriter, TAKEN_BATCH};
 #[path = "session_files.rs"]
 pub mod session_files;
 
@@ -2176,28 +2181,42 @@ impl Drop for Session {
     }
 }
 
-/// The date taken from a file's own metadata, with its bytes in memory.
-fn taken_of_bytes(bytes: &[u8], now_ms: i64) -> Option<gleanash_core::taken::Taken> {
-    use gleanash_core::taken::{Explorer, Step, PREFIX};
-    let prefix_len = bytes.len().min(PREFIX);
-    let mut ex = Explorer::new(&bytes[..prefix_len], bytes.len() as u64, now_ms);
+/// Run the date-taken explorer to its end, answering its range reads with
+/// `read` and its offset question with the computer's local offset. `Err`:
+/// a read failed (the file could not be read); `Ok(None)`: the file has no
+/// usable date.
+fn run_taken(
+    mut ex: gleanash_core::taken::Explorer,
+    mut read: impl FnMut(u64, u32) -> Result<Vec<u8>, ()>,
+) -> Result<Option<gleanash_core::taken::Taken>, ()> {
+    use gleanash_core::taken::Step;
     loop {
         match ex.step() {
-            Step::Need { offset, len } => {
-                let start = offset as usize;
-                let end = start.saturating_add(len as usize).min(bytes.len());
-                ex.feed(bytes.get(start..end).unwrap_or(&[]));
-            }
+            Step::Need { offset, len } => ex.feed(read(offset, len)?),
             Step::NeedOffset { utc_ms } => ex.feed_offset(local_offset_minutes(utc_ms)),
-            Step::Done(t) => return t,
+            Step::Done(t) => return Ok(t),
         }
     }
+}
+
+/// The date taken from a file's own metadata, with its bytes in memory.
+fn taken_of_bytes(bytes: &[u8], now_ms: i64) -> Option<gleanash_core::taken::Taken> {
+    use gleanash_core::taken::{Explorer, PREFIX};
+    let prefix_len = bytes.len().min(PREFIX);
+    let ex = Explorer::new(&bytes[..prefix_len], bytes.len() as u64, now_ms);
+    run_taken(ex, |offset, len| {
+        let start = offset as usize;
+        let end = start.saturating_add(len as usize).min(bytes.len());
+        Ok(bytes.get(start..end).unwrap_or(&[]).to_vec())
+    })
+    .ok()
+    .flatten()
 }
 
 /// [`taken_of_bytes`] for a file on disk, reading only the ranges the
 /// explorer asks for.
 fn taken_of_path(path: &Path, now_ms: i64) -> Option<gleanash_core::taken::Taken> {
-    use gleanash_core::taken::{Explorer, Step, PREFIX};
+    use gleanash_core::taken::{Explorer, PREFIX};
     use std::io::{Read, Seek, SeekFrom};
     let mut f = std::fs::File::open(path).ok()?;
     let len = f.metadata().ok()?.len();
@@ -2206,28 +2225,39 @@ fn taken_of_path(path: &Path, now_ms: i64) -> Option<gleanash_core::taken::Taken
     if prefix_len > 0 {
         f.read_exact(&mut prefix).ok()?;
     }
-    let mut ex = Explorer::new(&prefix, len, now_ms);
-    loop {
-        match ex.step() {
-            Step::Need { offset, len } => {
-                let mut buf = vec![0u8; len as usize];
-                f.seek(SeekFrom::Start(offset)).ok()?;
-                let mut n = 0;
-                while n < buf.len() {
-                    match f.read(&mut buf[n..]) {
-                        Ok(0) => break,
-                        Ok(k) => n += k,
-                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                        Err(_) => return None,
-                    }
-                }
-                buf.truncate(n);
-                ex.feed(buf);
+    let ex = Explorer::new(&prefix, len, now_ms);
+    run_taken(ex, |offset, len| {
+        let mut buf = vec![0u8; len as usize];
+        f.seek(SeekFrom::Start(offset)).map_err(|_| ())?;
+        let mut n = 0;
+        while n < buf.len() {
+            match f.read(&mut buf[n..]) {
+                Ok(0) => break,
+                Ok(k) => n += k,
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => return Err(()),
             }
-            Step::NeedOffset { utc_ms } => ex.feed_offset(local_offset_minutes(utc_ms)),
-            Step::Done(t) => return t,
         }
-    }
+        buf.truncate(n);
+        Ok(buf)
+    })
+    .ok()
+    .flatten()
+}
+
+/// [`taken_of_bytes`] for a sealed original held in the store, reading only
+/// the ranges the explorer asks for through its opener (at most 64 KiB at a
+/// time, never the whole file). `Err`: a range could not be read.
+fn taken_of_sealed<R: gleanash_fileseal::ReadAt>(
+    opener: &gleanash_fileseal::Opener<R>,
+    now_ms: i64,
+) -> Result<Option<gleanash_core::taken::Taken>, ()> {
+    use gleanash_core::taken::{Explorer, PREFIX};
+    let len = opener.len();
+    let prefix_len = len.min(PREFIX as u64) as usize;
+    let prefix = if prefix_len > 0 { opener.read_range(0, prefix_len as u64).map_err(|_| ())? } else { Vec::new() };
+    let ex = Explorer::new(&prefix, len, now_ms);
+    run_taken(ex, |offset, len| opener.read_range(offset, len as u64).map_err(|_| ()))
 }
 
 /// The computer's UTC offset in minutes east at `utc_ms` (the date's DST

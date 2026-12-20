@@ -14,6 +14,9 @@
 //! 5,000 changed records to the window's `Update`, the store lock held by
 //! those re-merges (a commit from another thread waits that long), and the
 //! window-thread cost of taking an `Update` into its model (`Library`).
+//! `BENCH_TAKEN_ITEMS` (default 50,000) sizes the date-taken back-fill bench
+//! (`taken_backfill_bench`): old items with real sealed originals and no date
+//! recorded, read in batches and written back.
 
 use crate::backend::Reply;
 use crate::crypto::{self, Key};
@@ -362,6 +365,109 @@ fn session_bench() {
     a.detach();
     b.detach();
     drop((a, b));
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn bench_exif_jpeg() -> Vec<u8> {
+    let date = b"2024:05:01 23:30:00\0";
+    let offset = b"+09:00\0";
+    let ifd0_off = 8u32;
+    let exif_off = ifd0_off + 2 + 12 + 4;
+    let exif_len = 2 + 2 * 12 + 4;
+    let mut data_off = exif_off + exif_len;
+    let mut tiff = Vec::new();
+    tiff.extend_from_slice(b"II*\0");
+    tiff.extend_from_slice(&ifd0_off.to_le_bytes());
+    tiff.extend_from_slice(&1u16.to_le_bytes());
+    tiff.extend_from_slice(&0x8769u16.to_le_bytes());
+    tiff.extend_from_slice(&4u16.to_le_bytes());
+    tiff.extend_from_slice(&1u32.to_le_bytes());
+    tiff.extend_from_slice(&exif_off.to_le_bytes());
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(&2u16.to_le_bytes());
+    let mut data = Vec::new();
+    for (tag, bytes) in [(0x9003u16, &date[..]), (0x9011u16, &offset[..])] {
+        tiff.extend_from_slice(&tag.to_le_bytes());
+        tiff.extend_from_slice(&2u16.to_le_bytes());
+        tiff.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        tiff.extend_from_slice(&data_off.to_le_bytes());
+        data.extend_from_slice(bytes);
+        data_off += bytes.len() as u32;
+    }
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(&data);
+    let mut app1 = Vec::new();
+    app1.extend_from_slice(b"Exif\0\0");
+    app1.extend_from_slice(&tiff);
+    let mut out = vec![0xff, 0xd8, 0xff, 0xe1];
+    out.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+    out.extend_from_slice(&app1);
+    out.extend_from_slice(&[0xff, 0xda, 0x00, 0x02, 0xff, 0xd9]);
+    out
+}
+
+#[test]
+#[ignore]
+fn taken_backfill_bench() {
+    use sha2::Digest;
+    let n = env_n("BENCH_TAKEN_ITEMS", 50_000);
+    let base = std::env::temp_dir().join(format!("gleanash-taken-bench-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let (dir, app) = (base.join("a"), base.join("app"));
+    let s = Session::create(&dir, &app, "Bench", "pw").unwrap();
+    let dk = s.data_key()[0];
+    let jpg = bench_exif_jpeg();
+    let mut c = Clock::new(s.store().device());
+    let now = gleanash_store::now_ms();
+    let t = Instant::now();
+    for chunk in (0..n).collect::<Vec<_>>().chunks(500) {
+        let mut ops = Vec::with_capacity(chunk.len());
+        for &k in chunk {
+            let id = item_id(k);
+            let fk: Key = crypto::random();
+            s.seal_original_from(&id, &fk, &mut &jpg[..]).unwrap();
+            let ch = crypto::b64e(&sha2::Sha256::digest(k.to_le_bytes()));
+            let file = FileInfo {
+                ext: "jpg".into(),
+                mime: "image/jpeg".into(),
+                size: jpg.len() as u64,
+                added: now as i64 - k as i64,
+                fk: crypto::b64e(&fk),
+                ch,
+                ..Default::default()
+            };
+            let d = ItemDoc::new(&format!("picture {k}"), file, &mut c, now);
+            ops.push(Op::Put { v: crypto::seal_record(&dk, kind::ITEM, &id, &serde_json::to_vec(&d).unwrap()), id, kind: kind::ITEM.into(), k: None });
+        }
+        s.store().commit(&ops).unwrap();
+    }
+    s.store().flush_now().unwrap();
+    s.refresh();
+    println!("taken back-fill bench: {n} items with sealed originals, no date recorded; setup (seal + commit) {:.1} s", t.elapsed().as_secs_f64());
+    let mut batches = 0usize;
+    let mut written = 0usize;
+    let mut paused = Duration::ZERO;
+    let t = Instant::now();
+    loop {
+        let b = Instant::now();
+        let Some(n) = s.backfill_taken(crate::session::TAKEN_BATCH) else { break };
+        batches += 1;
+        written += n;
+        let took = b.elapsed();
+        paused += (took * 2).max(Duration::from_millis(200));
+    }
+    let elapsed = t.elapsed();
+    println!(
+        "taken back-fill: {written} records written in {batches} batches of {}: {:.2} s ({:.1} ms/item, {:.1} records/s); with the background pause (twice each batch, at least 200 ms) about {:.1} s",
+        crate::session::TAKEN_BATCH,
+        elapsed.as_secs_f64(),
+        elapsed.as_secs_f64() * 1000.0 / written.max(1) as f64,
+        written as f64 / elapsed.as_secs_f64().max(0.001),
+        (elapsed + paused).as_secs_f64()
+    );
+    s.detach();
+    drop(s);
     std::thread::sleep(Duration::from_millis(300));
     let _ = std::fs::remove_dir_all(&base);
 }

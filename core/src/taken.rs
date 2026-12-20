@@ -62,6 +62,11 @@ use serde::{Deserialize, Serialize};
 /// The first bytes of a file the caller gives up front (and the most a single
 /// [`Step::Need`] asks for).
 pub const PREFIX: usize = 64 << 10;
+/// Version of the reading rules here. A caller that keeps a per-device list
+/// of files already read (the desktop archive's checked list) stores this with
+/// it and clears the list when it changes: bump it when a source is added or a
+/// rule changes, so every file is read again.
+pub const RULES_VERSION: u32 = 1;
 /// Most reads, including the prefix.
 pub const MAX_READS: u32 = 16;
 /// Most bytes read in all, including the prefix.
