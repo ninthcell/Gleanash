@@ -58,7 +58,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 flate2 = "1"
 # DPAPI and the shared Windows file helpers.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_DataExchange", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 # The shell's thumbnail of a video (src/shellthumb.rs): COM (IShellItemImageFactory) and the bitmap it returns;
 # the Recent shortcuts (src/recentlinks.rs): IShellLinkW and IPersistFile; open_path (src/backend.rs): ShellExecuteExW;
 # WIC for pictures the image crate does not read (src/wic.rs): IWICImagingFactory, format converter, metadata query.
