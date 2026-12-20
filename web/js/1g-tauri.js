@@ -67,7 +67,7 @@ function makeTauriSource(tr) {
   function norm(x) {
     const it = {
       id: x.id, name: x.name || "", ext: x.ext || "", mime: x.mime || "", size: x.size || 0, width: x.width || 0, height: x.height || 0,
-      tags: x.tags || [], folders: x.folders || [], annotation: x.annotation || "", url: x.url || "", star: x.star || 0, palette: x.palette || [], palette_w: x.palette_w || [],
+      tags: x.tags || [], folders: x.folders || [], annotation: x.annotation || "", cite: x.cite || null, url: x.url || "", star: x.star || 0, palette: x.palette || [], palette_w: x.palette_w || [],
       added: x.added || 0, modified: x.modified || 0, deleted: !!x.deleted, has_thumb: !!x.has_thumb, members: x.members || [],
       file: !!x.file, clip: x.clip || null, board: x.board || null, link: !!x.link, ch: x.ch || "", pending: !!x.pending, vault: x.vault || null, local_only: !!x.local_only, siblings: x.siblings || 0,
     };

@@ -95,17 +95,20 @@ pub fn merge_entry(members: &[(&str, &ItemDoc)]) -> Option<ItemDoc> {
         }
         s[b].1
     };
-    let mut out = ItemDoc { name: win("name").name.clone(), star: win("star").star, annotation: win("annotation").annotation.clone(), url: win("url").url.clone(), file: rep.file.clone(), ..Default::default() };
+    let mut out = ItemDoc { name: win("name").name.clone(), star: win("star").star, annotation: win("annotation").annotation.clone(), cite: rep.cite.clone(), url: win("url").url.clone(), file: rep.file.clone(), ..Default::default() };
     for (_, d) in &s {
         join_stamps(&mut out.h, &d.h);
         join_sets(&mut out.tags, &d.tags);
         join_sets(&mut out.folders, &d.folders);
         crate::board::join(&mut out.elements, &d.elements);
     }
-    match rep.h.get("file") {
-        Some(f) => out.h.insert("file".into(), f.clone()),
-        None => out.h.remove("file"),
-    };
+    // The representative's file and paper metadata (with their own stamps).
+    for k in ["file", "cite"] {
+        match rep.h.get(k) {
+            Some(s) => out.h.insert(k.into(), s.clone()),
+            None => out.h.remove(k),
+        };
+    }
     let docs: Vec<&ItemDoc> = s.iter().map(|(_, d)| *d).collect();
     out.rest = join_rest(&docs, |k| if k == "file" { rep } else { win(k) });
     if in_trash(&docs) {

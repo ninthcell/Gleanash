@@ -125,6 +125,7 @@ JSON **without `fk`**, plus `file` (it has an original of its own: not an addres
 not downloaded), `vault` (the locked folder it is in), `local_only` (no archive
 device has it yet), `siblings` (concurrent versions shown merged, if any).
 `palette_w` is the share of each `palette` colour in percent (absent when not recorded).
+`cite` is a paper item's metadata (`gleanash_core::cite::Cite`: `type?, title?, author?: [{family?, given?, literal?}], more?, issued?, container?, volume?, issue?, page?, publisher?, doi?, arxiv?, pmcid?, abstract?, pdf?, src?`; empty fields are absent, and it is absent on items without one).
 Folders are `{id, name, parent, color, created, locked, open}`.
 
 ### Surface and lifecycle

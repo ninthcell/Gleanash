@@ -297,6 +297,7 @@ impl Demo {
                 tags,
                 folders,
                 annotation: String::new(),
+                cite: None,
                 url: if i % 4 == 0 { "https://example.com/gallery".into() } else { String::new() },
                 star: [0, 0, 5, 0, 4, 0, 3][i % 7],
                 palette: pal,

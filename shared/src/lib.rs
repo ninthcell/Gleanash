@@ -45,6 +45,57 @@ pub struct Board {
     pub rev: String,
 }
 
+/// One author of a paper (`gleanash_core::cite::Name`): a person (`family`
+/// and `given`) or an organization (`literal`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CiteName {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub family: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub given: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub literal: String,
+}
+
+/// Paper metadata of an item (`gleanash_core::cite::Cite`).
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct Cite {
+    #[serde(rename = "type", skip_serializing_if = "String::is_empty")]
+    pub r#type: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub author: Vec<CiteName>,
+    #[serde(skip_serializing_if = "is_zero_u32")]
+    pub more: u32,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub issued: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub container: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub volume: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub issue: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub page: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub publisher: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub doi: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub arxiv: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pmcid: String,
+    #[serde(rename = "abstract", skip_serializing_if = "String::is_empty")]
+    pub r#abstract: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pdf: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub src: String,
+}
+
 /// One asset in the library (usually an image).
 /// Empty fields are left out of the JSON to keep big libraries small.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -72,6 +123,9 @@ pub struct Item {
     /// Free-text note.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub annotation: String,
+    /// Paper metadata, when the item is a paper.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cite: Option<Cite>,
     /// Source address (web page or image URL).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
