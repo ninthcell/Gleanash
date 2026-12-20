@@ -249,6 +249,23 @@ try {
   check(await funtil(sid, `(() => { const c = [...document.querySelectorAll("#pages .pg canvas")].find((x) => x.closest(".pg").dataset.page === "5"); return !!c && c.width >= ${Math.round(layout.vw * 1.8)}; })()`, 15000), "zooming in re-renders the visible page at a higher resolution (canvas pixels)");
   const zoomUi = await t.js(`({ pct: document.querySelector("#v-pdf-pct").textContent, out: document.querySelector("#v-pdf-out").disabled })`);
   check(zoomUi.pct === "200%" && zoomUi.out === false, "the zoom control shows 200%", zoomUi);
+  await t.js(`document.querySelector("#v-pdf-out").click(); true`);
+  check(await t.until(`(async () => Math.abs((await S.viewerPdf.get()).zoom - 1.6) < 0.001)()`, 8000), "the zoom out button steps below 200%");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 0.5 })`);
+  check(await t.until(`(async () => Math.abs((await S.viewerPdf.get()).zoom - 0.5) < 0.001)()`, 8000), "goto accepts a zoom below 100%");
+  check(await funtil(sid, `(() => { const c = [...document.querySelectorAll("#pages .pg canvas")].find((x) => x.closest(".pg").dataset.page === "1"); return !!c && c.width <= ${Math.round(layout.vw * 0.55)}; })()`, 15000), "a zoomed-out page renders smaller (canvas pixels)");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 0.12 })`);
+  check(await t.until(`(async () => Math.abs((await S.viewerPdf.get()).zoom - 0.12) < 0.001)()`, 8000), "goto reaches just above 10%");
+  await t.js(`document.querySelector("#v-pdf-out").click(); true`);
+  check(await t.until(`(async () => Math.abs((await S.viewerPdf.get()).zoom - 0.1) < 0.001 && document.querySelector("#v-pdf-out").disabled)()`, 8000), "the zoom out button stops at 10% and disables");
+  check(await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 0.05 }).then(() => "ok", (e) => e.name)`) === "RangeError", "a zoom below 10% is refused");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 0.5 })`);
+  await fev(sid, `(() => {
+    const s = document.getElementById("scroll"), r = s.getBoundingClientRect();
+    s.dispatchEvent(new MouseEvent("dblclick", { button: 0, clientX: r.left + 200, clientY: r.top + 420, bubbles: true, cancelable: true }));
+    return true;
+  })()`);
+  check(await t.until(`(async () => Math.abs((await S.viewerPdf.get()).zoom - 1) < 0.001)()`, 8000), "a double click on a zoomed-out PDF resets to fit width");
   await t.js(`document.querySelector("#v-pdf-pct").click(); true`);
   check(await t.until(`(async () => { const p = await S.viewerPdf.get(); return Math.abs(p.zoom - 1) < 0.001; })()`, 8000), "the zoom button resets to fit width");
   await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);

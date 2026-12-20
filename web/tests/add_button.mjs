@@ -71,6 +71,7 @@ try {
   await t.js(`document.querySelector("#b-more").click()`);
   check(await t.until(`!!document.querySelector("#more-sheet")`, 4000), "the more sheet opens");
   check(!(await present(t, "#d-paste")), "it has no paste entry (it is in the add sheet)");
+  check(!(await present(t, "#d-folderimp")) && !(await t.js(`[...document.querySelectorAll("#more-sheet .lbl")].some((l) => l.textContent.includes(t("폴더 가져오기…")))`)), "nor the folder import (it is in the add sheet)");
   await closeAllSheets(t);
 
   // ---------------------------------------------------------------- the sheet
@@ -79,7 +80,17 @@ try {
   const labels = await t.js(`[...document.querySelectorAll("#a-files, #a-paste, #a-url")].map((b) => b.textContent.trim())`);
   check(J(labels) === J(["사진·동영상 선택…", "붙여넣기", "웹 주소에서 가져오기…"]), "three entries: files, paste, web address", labels);
   check((await rect(t, "#a-files")).h >= 44, "each is a full touch target");
+  const folder = await t.js(`(() => { const b = document.querySelector("#a-folder"), last = [...document.querySelectorAll(".sheet .nav")].pop(); return b && { label: b.textContent.trim(), last: last === b, own: b.closest(".list") !== document.querySelector("#a-files").closest(".list") }; })()`);
+  check(folder && folder.label === "폴더 가져오기…" && folder.last && folder.own, "the folder import last, in a group of its own (as the desktop's imports below a line)", folder);
   await closeAllSheets(t);
+
+  // The folder entry opens the folder picker inside the tap itself.
+  await t.js(`window.__dirPicked = 0; document.querySelector("#dir-picker").click = () => { window.__dirPicked++; };`);
+  check(await openAdd(t), "it opens for the folder");
+  await t.js(`document.querySelector("#a-folder").click()`);
+  check((await t.js(`window.__dirPicked`)) === 1, "folder import: the folder picker opens");
+  check(await t.until(`!document.querySelector("#a-folder")`, 4000), "and the sheet closes");
+  await wait(600);
 
   // The file entry opens the picker inside the tap itself.
   await t.js(`window.__picked = 0; document.querySelector("#picker").click = () => { window.__picked++; };`);

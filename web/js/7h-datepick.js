@@ -1,6 +1,7 @@
 // The date filter's calendar section of the filter panel (7-desktop.js `filterPanelHtml`; the desktop popover and the
-// phone's filter sheet share it): the [date taken | date added | date modified] mode chips, the two date fields,
-// month navigation, the 7×6 calendar and the summary line.
+// phone's filter sheet share it): the [date taken | date added | date modified] mode chips, the two date fields, the
+// year and month navigation rows, the 7×6 calendar and the summary line (only for a chosen range, a preview or an
+// error, and in the date-taken mode how many items have no date taken; no hint text).
 //
 // State: S.filters.date = {by: "added"|"modified"|"taken", from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""} | null
 // (local calendar days for added/modified, UTC days for taken; "" an open end; listing::DateFilter and the phone's
@@ -16,7 +17,8 @@
 // The circles: r = 9 + (rmax - 9) * sqrt(min(n / base, 1)); rmax is 18 px on the desktop (42 px rows) and 21 px on the
 // phone (48 px rows); 0 items has no circle. base is the 95th percentile of the days with items in the current mode
 // (the maximum when fewer than 20 days have items), from DS.dateHist(currentQuery(), by) — the date filter left out,
-// cached by the data source. Month navigation, hovering and the summary read only that result.
+// cached by the data source. Month navigation is free (empty months and years too), hovering and the summary read only
+// that result.
 //
 // `#fp-date` is built once per panel and `renderFilterPop` never redraws it (only `syncDateSection` updates it), so a
 // hover or a value being typed is not lost when the list changes under the panel. Keyboard on the grid: arrows move
@@ -36,13 +38,14 @@ const DP = {
 const dpPad2 = (n) => String(n).padStart(2, "0");
 const dpLoc = () => (LANG === "zh" ? "zh-CN" : LANG);
 let dpFmtLoc = "", dpFmtCache = null;
-/** Intl formatters of the current language (month label, day label, full day, weekday). */
+/** Intl formatters of the current language (year label, month label, day label, full day, weekday). */
 function dpIntl() {
   const loc = dpLoc();
   if (dpFmtLoc === loc && dpFmtCache) return dpFmtCache;
   dpFmtLoc = loc;
   dpFmtCache = {
-    month: new Intl.DateTimeFormat(loc, { year: "numeric", month: "long" }),
+    year: new Intl.DateTimeFormat(loc, { year: "numeric" }),
+    month: new Intl.DateTimeFormat(loc, { month: "long" }),
     day: new Intl.DateTimeFormat(loc, { month: "long", day: "numeric" }),
     full: new Intl.DateTimeFormat(loc, { year: "numeric", month: "long", day: "numeric", weekday: "long" }),
     wd: new Intl.DateTimeFormat(loc, { weekday: "short" }),
@@ -54,8 +57,8 @@ const dpMonthOf = (key) => { const p = parseDay(key); return { y: p.y, m: p.m - 
 const dpDateAt = (key) => { const p = parseDay(key); return new Date(p.y, p.m - 1, p.d); };
 const dpAddDays = (key, n, by = DP.by) => { const p = parseDay(key); return dayKey(dayStart({ y: p.y, m: p.m, d: p.d + n }, by), by); };
 function dpAddMonths(y, m, n) {
-  const d = new Date(y, m + n, 1);
-  return [d.getFullYear(), d.getMonth()];
+  const t = y * 12 + m + n;
+  return [Math.floor(t / 12), ((t % 12) + 12) % 12];
 }
 /** The first day of the week in the language: 0 Sunday … 6 Saturday (Intl.Locale weekInfo, else ko/en/ja Sunday, zh Monday). */
 function dpWeekStart() {
@@ -127,7 +130,12 @@ function buildDateSection(sec, p) {
       <input class="dp-in" data-in="to" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" aria-label="${esc(t("끝 날짜"))}" placeholder="YYYY-MM-DD">
       <button class="copybtn st dp-x" type="button" aria-label="${esc(t("날짜 지우기"))}" title="${esc(t("날짜 지우기"))}">${ico("close")}</button>
     </div>
-    <div class="dp-nav">
+    <div class="dp-nav dp-ynav">
+      <button class="copybtn st" type="button" data-ynav="-1" aria-label="${esc(t("이전 해"))}" title="${esc(t("이전 해"))}">${ico("arrowLeft")}</button>
+      <b data-r="year"></b>
+      <button class="copybtn st" type="button" data-ynav="1" aria-label="${esc(t("다음 해"))}" title="${esc(t("다음 해"))}">${ico("arrowRight")}</button>
+    </div>
+    <div class="dp-nav dp-mnav">
       <button class="copybtn st" type="button" data-nav="-1" aria-label="${esc(t("이전 달"))}" title="${esc(t("이전 달"))}">${ico("arrowLeft")}</button>
       <b data-r="month"></b>
       <button class="copybtn st" type="button" data-nav="1" aria-label="${esc(t("다음 달"))}" title="${esc(t("다음 달"))}">${ico("arrowRight")}</button>
@@ -137,9 +145,10 @@ function buildDateSection(sec, p) {
   const q = (s) => sec.querySelector(s);
   const st = {
     phone: !!(p && p.closest(".fsheet")), y: m0.y, m: m0.m,
-    grid: q(".dp-grid"), month: q('[data-r="month"]'), sum: q('[data-r="sum"]'),
+    grid: q(".dp-grid"), year: q('[data-r="year"]'), month: q('[data-r="month"]'), sum: q('[data-r="sum"]'),
     inputs: { from: q('[data-in="from"]'), to: q('[data-in="to"]') },
-    x: q(".dp-x"), prev: q('[data-nav="-1"]'), next: q('[data-nav="1"]'), modes: [...sec.querySelectorAll("[data-by]")],
+    x: q(".dp-x"), prev: q('[data-nav="-1"]'), next: q('[data-nav="1"]'),
+    prevY: q('[data-ynav="-1"]'), nextY: q('[data-ynav="1"]'), modes: [...sec.querySelectorAll("[data-by]")],
     seen: JSON.stringify(d), h: null, hgen: 0, timer: 0, blurTimer: 0,
     anchor: null, hover: null, err: null, focusKey: null, focusWanted: null, dirty: {}, pointerDown: null,
   };
@@ -149,6 +158,8 @@ function buildDateSection(sec, p) {
   for (const b of st.modes) b.addEventListener("click", () => { dpCancelBlur(st); setDateMode(sec, b.dataset.by); });
   st.prev.addEventListener("click", () => moveDateMonth(sec, -1));
   st.next.addEventListener("click", () => moveDateMonth(sec, 1));
+  st.prevY.addEventListener("click", () => moveDateYear(sec, -1));
+  st.nextY.addEventListener("click", () => moveDateYear(sec, 1));
   st.x.addEventListener("click", () => { dpCancelBlur(st); commitDate(sec, null, null); });
 
   for (const which of ["from", "to"]) {
@@ -243,7 +254,7 @@ function buildDateSection(sec, p) {
   scheduleDateHist(sec);
 }
 
-/** Update the mode chips, month navigation, clear button and summary line (no grid rebuild). */
+/** Update the mode chips, year and month navigation, clear button and summary line (no grid rebuild). */
 function paintDateChrome(sec) {
   const st = sec._dp, f = dpIntl(), d = S.filters.date || null;
   for (const b of st.modes) {
@@ -251,32 +262,33 @@ function paintDateChrome(sec) {
     b.classList.toggle("on", on);
     b.setAttribute("aria-checked", on ? "true" : "false");
   }
+  st.year.textContent = f.year.format(new Date(st.y, st.m, 1));
   st.month.textContent = f.month.format(new Date(st.y, st.m, 1));
-  const now = new Date(), tm = now.getFullYear() * 12 + now.getMonth(), cur = st.y * 12 + st.m;
-  st.next.disabled = cur >= tm;
-  let earliest = null;
-  if (st.h && st.h.from) { const p = parseDay(st.h.from); earliest = p.y * 12 + (p.m - 1); }
-  st.prev.disabled = earliest === null || cur <= earliest;
+  const cur = st.y * 12 + st.m;
+  st.prevY.disabled = st.y <= 1;
+  st.nextY.disabled = st.y >= 9999;
+  st.prev.disabled = cur <= 12;
+  st.next.disabled = cur >= 9999 * 12 + 11;
   const hasTyped = !!(st.inputs.from.value.trim() || st.inputs.to.value.trim());
   st.x.disabled = !d && !hasTyped && !st.err;
   paintDateSummary(sec);
 }
 
-/** The line under the calendar: the range and its count, the hint while picking, or the bad-value error. */
+/** The line under the calendar: the range and its count, the preview while hovering, or the bad-value error. */
 function paintDateSummary(sec) {
   const st = sec._dp, f = dpIntl(), d = S.filters.date || null;
   if (st.err) {
     st.sum.innerHTML = `<span class="dp-err">${esc(t("날짜를 알아볼 수 없습니다 · 예: {0}", "2026-12-03"))}</span>`;
     return;
   }
-  const count = (n) => esc(t("{0}개 항목", Number(n).toLocaleString()));
-  const hint = `<span class="dp-hint">${esc(t("다른 날짜를 누르면 범위가 됩니다"))}</span>`;
+  // In the date-taken mode: how many items have no date taken (left out of the calendar and the filter).
   const none = DP.by === "taken" && st.h && st.h.none > 0
     ? `<span class="dp-none">${esc(t("찍은 날짜가 없는 항목 {0}개는 빠집니다", Number(st.h.none).toLocaleString()))}</span>` : "";
   if (!d) {
-    st.sum.innerHTML = `<span class="dp-hint0">${esc(t("날짜를 누르거나 입력하세요 · 원: 그날의 항목 수"))}</span>${none}`;
+    st.sum.innerHTML = none;
     return;
   }
+  const count = (n) => esc(t("{0}개 항목", Number(n).toLocaleString()));
   const preview = !!(DESK() && st.anchor && st.hover && st.hover !== st.anchor);
   let from = d.from, to = d.to;
   if (preview) { from = st.anchor < st.hover ? st.anchor : st.hover; to = st.anchor < st.hover ? st.hover : st.anchor; }
@@ -288,7 +300,7 @@ function paintDateSummary(sec) {
   else if (from && to) text = `<b>${day(from)} – ${day(to)}</b>`;
   else if (from) text = `<b>${day(from)} –</b>`;
   else text = `<b>– ${day(to)}</b>`;
-  st.sum.innerHTML = `${text} · ${count(n)}${st.anchor ? hint : ""}${none}`;
+  st.sum.innerHTML = `${text} · ${count(n)}${none}`;
 }
 
 /** Draw the 42 day cells (6 weeks): circles, range band, rings, today, the tooltip and the keyboard focus. */
@@ -470,11 +482,16 @@ function setDateMode(sec, by) {
   paintDateSection(sec);
 }
 
-function moveDateMonth(sec, delta) {
+function dpSetMonth(sec, delta) {
   const st = sec._dp;
   dpCancelBlur(st);
-  const [y, m] = dpAddMonths(st.y, st.m, delta);
+  let [y, m] = dpAddMonths(st.y, st.m, delta);
+  if (y < 1) { y = 1; m = 0; } else if (y > 9999) { y = 9999; m = 11; }
   st.y = y; st.m = m;
   st.hover = null; st.focusKey = null; st.focusWanted = null;
   paintDateSection(sec);
 }
+
+function moveDateMonth(sec, delta) { dpSetMonth(sec, delta); }
+
+function moveDateYear(sec, delta) { dpSetMonth(sec, delta * 12); }

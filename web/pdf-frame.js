@@ -393,12 +393,13 @@
   const VIEW_PAD_TOP = 88;
   const VIEW_PAD_BOTTOM = 88;
   const VIEW_GAP = 8;
+  const VIEW_ZOOM_MIN = 0.1;
   const VIEW_ZOOM_MAX = 8;
   const VIEW_PRELOAD = 2;
   const VIEW_FREE = 4;
   const VIEW_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowLeft", "ArrowRight", "Escape"]);
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-  const clampZoom = (z) => clamp(z, 1, VIEW_ZOOM_MAX);
+  const clampZoom = (z) => clamp(z, VIEW_ZOOM_MIN, VIEW_ZOOM_MAX);
   const round4 = (x) => Math.round(x * 1e4) / 1e4;
 
   function dropTextLayer(p) {
@@ -758,7 +759,7 @@
   function viewerToggleZoom(v, clientX, clientY) {
     const rect = v.scroll.getBoundingClientRect();
     const x = clientX - rect.left, y = clientY - rect.top;
-    setViewerZoom(v, v.zoom > 1.01 ? 1 : 2.5, x, y);
+    setViewerZoom(v, Math.abs(v.zoom - 1) > 0.01 ? 1 : 2.5, x, y);
   }
 
   // ---------------------------------------------------------------- finding text
@@ -1097,7 +1098,7 @@
     const offset = m.offset === undefined ? 0 : m.offset;
     const zoom = m.zoom === undefined ? viewer.zoom : m.zoom;
     if (!(typeof offset === "number" && Number.isFinite(offset) && offset >= 0 && offset <= 1)) throw new FrameError("shape");
-    if (!(typeof zoom === "number" && Number.isFinite(zoom) && zoom >= 1 && zoom <= VIEW_ZOOM_MAX)) throw new FrameError("shape");
+    if (!(typeof zoom === "number" && Number.isFinite(zoom) && zoom >= VIEW_ZOOM_MIN && zoom <= VIEW_ZOOM_MAX)) throw new FrameError("shape");
     viewer.zoom = zoom;
     layoutViewer(viewer);
     const idx = m.page - 1;
@@ -1109,7 +1110,7 @@
 
   function handleViewerZoom(m) {
     if (!viewer) throw new FrameError("open");
-    if (!(typeof m.scale === "number" && Number.isFinite(m.scale) && m.scale >= 1 && m.scale <= VIEW_ZOOM_MAX)) throw new FrameError("shape");
+    if (!(typeof m.scale === "number" && Number.isFinite(m.scale) && m.scale >= VIEW_ZOOM_MIN && m.scale <= VIEW_ZOOM_MAX)) throw new FrameError("shape");
     setViewerZoom(viewer, m.scale);
   }
 

@@ -1,6 +1,7 @@
 // The phone's toolbar has the desktop's order: search, filter, view, then "more". The filter opens the
 // desktop popover's panel as a sheet (applied at once, a count on the button); the view button opens a sheet
-// of what the desktop's menu offers: the orders, the thumbnail size, names and the rating/state marks.
+// of what the desktop's menu offers: the order's field and, apart, its direction (kept when the field changes),
+// the thumbnail size, names and the rating/state marks.
 // "More" has no view entry of its own.
 //
 //   node web/tests/phone_filter_sort.mjs [browser.exe] [--port 8853] [--dist <built web dir>]
@@ -82,13 +83,33 @@ try {
   check(await t.js(`document.querySelector("#b-sort").getAttribute("aria-label") === t("보기")`), "the button is named view");
   check(await openView(), "the view button opens a sheet");
   const keys = await t.js(`[...document.querySelectorAll("[data-sort]")].map((b) => b.dataset.sort)`);
-  check(J(keys) === J(["added", "old", "name", "size", "star", "modified", "pixels", "taken", "taken_old"]), "all nine orders (the desktop's)", keys);
+  check(J(keys) === J(["added", "name", "size", "star", "modified", "pixels", "taken"]), "all seven fields (the desktop's)", keys);
+  const dirs = await t.js(`[...document.querySelectorAll("[data-dir]")].map((b) => b.dataset.dir + (b.classList.contains("on") ? "*" : ""))`);
+  check(J(dirs) === J(["asc", "desc*"]), "the direction apart, newest first at the start", dirs);
   check(await t.js(`document.querySelectorAll("[data-size]").length === 3 && !!document.querySelector("[data-names]") && !!document.querySelector("[data-badges]")`), "the sizes, names and marks (the desktop's)");
   check(await t.js(`document.querySelector('[data-sort="added"]').classList.contains("on")`), "the current one is marked");
   check(await pick('[data-sort="name"]'), "a pick applies and closes the sheet");
   check(await t.js(`S.sort === "name"`), "sorted by name");
-  check(J(await names(t)) === J(["Alpha", "Beta", "Gamma"]), "the list follows", await names(t));
+  check(J(await names(t)) === J(["Gamma", "Beta", "Alpha"]), "the list follows, in the direction kept (descending)", await names(t));
   check(await t.js(`localStorage.getItem("sort") === "name"`), "remembered");
+  await openView();
+  check(await pick('[data-dir="asc"]'), "a direction applies and closes the sheet");
+  check(await t.js(`S.sort === "name" && S.desc === false`), "the field stays, ascending");
+  check(J(await names(t)) === J(["Alpha", "Beta", "Gamma"]), "the list follows", await names(t));
+  check(await t.js(`localStorage.getItem("sortDir") === "asc"`), "the direction is remembered");
+  await openView();
+  check(await t.js(`document.querySelector('[data-sort="name"]').classList.contains("on") && document.querySelector('[data-dir="asc"]').classList.contains("on")`), "both marked");
+  await pick('[data-sort="added"]');
+  const addedAsc = await t.js(`S.list.map((i) => i.added)`);
+  check(await t.js(`S.sort === "added" && S.desc === false`) && addedAsc.every((a, i) => i === 0 || a >= addedAsc[i - 1]), "another field keeps the direction: oldest first", addedAsc);
+  await openView();
+  await pick('[data-dir="desc"]');
+  const addedDesc = await t.js(`S.list.map((i) => i.added)`);
+  check(addedDesc.every((a, i) => i === 0 || a <= addedDesc[i - 1]), "descending: newest first", addedDesc);
+  await openView();
+  await pick('[data-sort="name"]');
+  await openView();
+  await pick('[data-dir="asc"]');
 
   const cardWidth = () => t.js(`Math.round(document.querySelector(".card").getBoundingClientRect().width)`);
   const medium = await cardWidth();

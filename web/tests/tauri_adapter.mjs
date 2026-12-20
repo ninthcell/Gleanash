@@ -83,7 +83,11 @@ check("query: all, newest first", stable(W({ view: "all", search: "", sort: "add
 check("query: a folder by its id", stable(W({ view: "folder:F1", search: "", sort: "added" })) === stable({ search: "", filters: {}, sort: "Added", desc: true, view: "folder", arg: "F1" }));
 check("query: a tag, by name", stable(W({ view: "tag:sea", search: "x", sort: "name" })) === stable({ search: "x", filters: {}, sort: "Name", desc: false, view: "tag", arg: "sea" }));
 check("query: oldest first, random with a seed", W({ view: "all", sort: "old" }).desc === false && W({ view: "random", seed: 0.5 }).arg === 2147483647);
-check("query: taken newest/oldest map to sort Taken desc true/false", W({ view: "all", sort: "taken" }).sort === "Taken" && W({ view: "all", sort: "taken" }).desc === true && W({ view: "all", sort: "taken_old" }).sort === "Taken" && W({ view: "all", sort: "taken_old" }).desc === false);
+check("query: date taken is the field Taken, newest first by default, both directions", W({ view: "all", sort: "taken" }).sort === "Taken" && W({ view: "all", sort: "taken" }).desc === true && W({ view: "all", sort: "taken", desc: false }).desc === false);
+check("query: the direction apart from the field", ["added", "name", "size", "star", "modified", "pixels", "taken"].every((k) => W({ view: "all", sort: k, desc: false }).desc === false && W({ view: "all", sort: k, desc: true }).desc === true)
+  && W({ view: "all", sort: "name", desc: true }).sort === "Name" && W({ view: "all", sort: "size", desc: false }).sort === "Size");
+check("query: an unknown field is the date added", W({ view: "all", sort: "nope" }).sort === "Added" && W({ view: "all", sort: "nope" }).desc === true);
+check("remembered order: the field's own direction until one is chosen", run(`[sortField("old"), sortDesc("old", null), sortDesc("name", null), sortDesc("size", null), sortDesc("name", "desc"), sortDesc("added", "asc")]`).join() === "added,false,false,true,true,false");
 
 // ---------------------------------------------------------------- the list model (shared with the phone) over pages
 run(`S.view = "all"; S.sort = "added"; S.search = "";`);
@@ -198,7 +202,7 @@ const badWire = DV.cases.filter((c) => stable(W(dq({ date: c.date })).filters.da
 check("query: the date filter goes to the dispatcher as listing::DateFilter {by, from, to} ms (null = open)", badWire.length === 0, badWire);
 check("query: an empty date filter adds nothing", stable(W(dq({ date: { by: "added", from: "", to: "" } }))) === stable({ search: "", filters: {}, sort: "Added", desc: true, view: "all" }));
 const badSort = DV.sorts.filter((c) => {
-  const q = { ...dq({}), sort: c.sort };
+  const q = { ...dq({}), sort: c.sort, desc: c.desc };
   const ids = run("HWasmSource").list(q, 0, 100).items.map((i) => i.id);
   const w = W(q);
   return stable(ids) !== stable(c.ids) || w.sort !== c.wire.sort || w.desc !== c.wire.desc;

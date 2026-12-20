@@ -1422,10 +1422,11 @@ function moveFolderAsk(id) {
 function openSortMenu(anchor) {
   if (DK.menu && DK.menu.anchor === anchor) return closeMenu();
   const r = anchor.getBoundingClientRect();
-  const sorts = sortOptions(); // 3-sheets.js
   const mark = (on) => (on ? "check" : "");
   showMenu(r.right, r.bottom + 6, [
-    ...sorts.map(([k, l]) => [l, mark(S.sort === k), () => { S.sort = k; localStorage.setItem("sort", k); refresh(); }]),
+    ...sortOptions().map(([k, l]) => [l, mark(S.sort === k), () => { setSort(k, S.desc); refresh(); }]), // 3-sheets.js
+    "-",
+    ...sortDirOptions().map(([d, l]) => [l, mark(S.desc === d), () => { setSort(S.sort, d); refresh(); }]),
     "-",
     { title: t("썸네일 크기"), chips: [t("작게"), t("보통"), t("크게")], current: S.size, onChip: (i) => { S.size = i; localStorage.setItem("size", i); layoutGrid(); } },
     "-",
@@ -1569,7 +1570,7 @@ function renderFilterPop(p = DK.pop) {
 function keepFocus(p) {
   const a = document.activeElement;
   if (!a || !p.contains(a) || a.tagName === "INPUT") return () => {};
-  const attr = ["data-min", "data-kind", "data-shape", "data-ext", "data-ftag", "data-ffolder", "data-day", "data-by", "data-nav"].find((x) => a.hasAttribute(x));
+  const attr = ["data-min", "data-kind", "data-shape", "data-ext", "data-ftag", "data-ffolder", "data-day", "data-by", "data-nav", "data-ynav"].find((x) => a.hasAttribute(x));
   const id = a.id, val = attr ? a.getAttribute(attr) : null;
   return () => {
     const b = attr ? [...p.querySelectorAll(`[${attr}]`)].find((x) => x.getAttribute(attr) === val) : id ? p.querySelector("#" + id) : null;

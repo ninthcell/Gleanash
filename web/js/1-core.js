@@ -487,12 +487,22 @@ function colorMatches(color, palette, weights) {
   }
   return total > 0 && inside * 100 >= COLOR_COVERAGE_MIN * total;
 }
+// The order of the list: a field and a direction, chosen apart (the view button's menu).
+const SORT_FIELDS = ["added", "name", "size", "star", "modified", "pixels", "taken"];
+/** The field of a remembered or asked order ("old", the former "oldest added", is the date added). */
+const sortField = (k) => (SORT_FIELDS.includes(k) ? k : "added");
+/**
+ * The direction of an order: `dir` ("asc" | "desc") when there is one, else the field's own default
+ * (A to Z for the name, largest or newest first for the rest; "old" is the date added ascending).
+ */
+const sortDesc = (k, dir) => (dir === "asc" ? false : dir === "desc" ? true : k !== "name" && k !== "old");
 const S = {
   lib: null,
   view: localStorage.getItem("view") || "all",
   search: "",
   searchOpen: false,
-  sort: localStorage.getItem("sort") || "added",
+  sort: sortField(localStorage.getItem("sort")),
+  desc: sortDesc(localStorage.getItem("sort"), localStorage.getItem("sortDir")),
   size: +(localStorage.getItem("size") || 1), // 0 small, 1 normal, 2 large
   names: localStorage.getItem("names") === "1", // the mockup shows thumbnails without names
   badges: localStorage.getItem("badges") === "1", // view option: rating and state marks on the cards (off: the quiet grid)
@@ -648,7 +658,7 @@ function viewName(v = S.view) {
   return t("전체");
 }
 /** The grid's query (the data source's form). */
-const currentQuery = () => ({ view: S.view, search: S.search.trim(), sort: S.sort, seed: S.seed, filters: S.filters });
+const currentQuery = () => ({ view: S.view, search: S.search.trim(), sort: S.sort, desc: S.desc, seed: S.seed, filters: S.filters });
 
 // ------------------------------------------------------------------ the list: pages from the data source, kept up to date by its events
 // One model for both platforms (the phone pages from memory, the desktop over
