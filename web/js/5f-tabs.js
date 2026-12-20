@@ -738,7 +738,6 @@ function openMoreSheet() {
       <button class="nav st" id="v-select">${ico("select")}<span class="lbl">${t("여러 개 선택")}</span></button>
       ${fid ? `<button class="nav st" id="v-folder">${ico("folder")}<span class="lbl">${esc(t("폴더: {0}", folderOf(fid).name))}</span></button>` : ""}
       <button class="nav st" id="v-reload">${ico("refresh")}<span class="lbl">${t("새로고침")}</span></button>
-      ${DESK() ? "" : `<button class="nav st" id="d-folderimp">${ico("folder")}<span class="lbl">${t("폴더 가져오기…")}</span></button>`}
       ${safetyMoreHtml()}
     </div>
     <div class="caption"><span>${t("설정")}</span></div>
@@ -755,7 +754,7 @@ function openMoreSheet() {
     <div class="list" style="margin-top:10px"><button class="nav danger st" id="d-logout">${ico("logout")}<span class="lbl">${L.demo ? t("데모 끝내기") : publicPc() ? t("끝내기") : t("로그아웃")}</span></button></div>
     <p id="d-build" class="build-id" style="padding:14px 4px 0;line-height:1.6">${esc(appName())} ${esc(window.GLEANASH_VERSION || "")}<br>${buildInfoHtml()}<br>${legalLinksHtml()}</p>${feedbackHtml()}`, null, { label: t("더 보기"), onTop: () => redraw() });
   sh.id = "more-sheet";
-  // The menu entries (select, reload, import) close this sheet and act. The settings
+  // The menu entries (select, reload) close this sheet and act. The settings
   // entries are a hub's: each opens over this sheet, and when it closes this one is the top again and draws what it shows.
   function redraw() {
     if (!sh.isConnected) return;
@@ -783,7 +782,6 @@ function openMoreSheet() {
   bindInstallRows(sh);
   on("#d-rename", () => renameLibraryAsk(redraw));
   on("#d-pass", over(openChangePassword));
-  on("#d-folderimp", () => { if (publicAddRefused()) return; closeTop(); setTimeout(() => $("#dir-picker").click(), 50); });
   publicPcPaint();
   on("#d-logout", () => logout());
   bindLegalLinks(sh);

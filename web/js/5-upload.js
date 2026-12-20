@@ -463,8 +463,9 @@ async function phoneImportUrlAsk() {
 
 /**
  * The phone's add button (bottom right): the same entries as the desktop's add menu in its narrow
- * layout (7-desktop.js openAddMenu): pick photos and videos, paste, import from a web address, a new mood board.
- * The file picker opens inside the tap itself (browsers allow it only there); the others open once this
+ * layout (7-desktop.js openAddMenu): pick photos and videos, paste, import from a web address, a new mood board,
+ * and below a line the folder import (where the desktop has its imports).
+ * The file and folder pickers open inside the tap itself (browsers allow it only there); the others open once this
  * sheet has closed (paste and the address question need the screen free of layers, as the "more" sheet's entries do).
  */
 function openAddSheet() {
@@ -475,11 +476,14 @@ function openAddSheet() {
       <button class="nav st" id="a-paste">${ico("paste")}<span class="lbl">${t("붙여넣기")}</span></button>
       <button class="nav st" id="a-url">${ico("link")}<span class="lbl">${t("웹 주소에서 가져오기…")}</span></button>
       <button class="nav st" id="a-board">${ico("board")}<span class="lbl">${t("새 보드")}</span></button>
-    </div>`, null, { label: t("추가") });
+    </div>
+    ${DESK() ? "" : `<div class="list" style="margin-top:10px"><button class="nav st" id="a-folder">${ico("folder")}<span class="lbl">${t("폴더 가져오기…")}</span></button></div>`}`, null, { label: t("추가") });
   $("#a-files", sh).onclick = () => { $("#picker").click(); closeTop(); };
   $("#a-paste", sh).onclick = () => { closeTop(); setTimeout(() => pasteButton(), 300); };
   $("#a-url", sh).onclick = () => { closeTop(); setTimeout(() => phoneImportUrlAsk().catch((e) => toast(e.message, "err")), 300); };
   $("#a-board", sh).onclick = () => { closeTop(); whenSettled(() => boardCreate()); }; // 8d-board-add.js
+  const fo = $("#a-folder", sh);
+  if (fo) fo.onclick = () => { $("#dir-picker").click(); closeTop(); };
 }
 
 /**

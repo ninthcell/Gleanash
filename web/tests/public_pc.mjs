@@ -222,8 +222,8 @@ try {
   console.log("B: what the session does not offer");
   await b.js(`openMoreSheet()`);
   await b.until(`!!document.querySelector("#more-sheet")`);
-  const menu = await b.js(`({ pass: !!document.querySelector("#d-pass"), move: !!document.querySelector("#d-move-phone"), end: document.querySelector("#d-logout").innerText.trim(), imp: document.querySelector("#d-folderimp").getAttribute("aria-disabled") })`);
-  check(!menu.pass && !menu.move && menu.end === "끝내기" && menu.imp === "true", "more sheet: no password change, no moving to a new phone, 끝내기, folder import off", menu);
+  const menu = await b.js(`({ pass: !!document.querySelector("#d-pass"), move: !!document.querySelector("#d-move-phone"), end: document.querySelector("#d-logout").innerText.trim() })`);
+  check(!menu.pass && !menu.move && menu.end === "끝내기", "more sheet: no password change, no moving to a new phone, 끝내기", menu);
   await b.js(`openDevices()`);
   await b.until(`!!document.querySelector("#devices #dev-tab-list .dev-row")`);
   const devs = await b.js(`({ add: !!document.querySelector("#dev-add"), disc: document.querySelectorAll("[data-disc]").length, could: DS.devices().filter((d) => d.canDisconnect).length, rows: document.querySelectorAll("#dev-tab-list .dev-row").length, temps: tempNoticeHtml(2) })`);

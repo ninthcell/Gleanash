@@ -196,7 +196,7 @@ function publicPcPaint() {
   }
   // `aria-disabled`, not `disabled`: a press says why.
   const off = publicAddOff();
-  for (const b of document.querySelectorAll("#fab, #empty-up, #d-folderimp")) {
+  for (const b of document.querySelectorAll("#fab, #empty-up")) {
     if (off) b.setAttribute("aria-disabled", "true");
     else b.removeAttribute("aria-disabled");
   }

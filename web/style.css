@@ -649,7 +649,7 @@ html.pub-locked body, html.pub-locked body * { visibility: hidden !important; }
 #pub-lock-ask { text-align: left; }
 .pub-unsent { align-self: flex-start; }
 .pub-unsent.warn, #pub-lock-unsent.warn { color: var(--warn); }
-.fab[aria-disabled="true"], #empty-up[aria-disabled="true"], #d-folderimp[aria-disabled="true"] { opacity: .45; }
+.fab[aria-disabled="true"], #empty-up[aria-disabled="true"] { opacity: .45; }
 #pub-hidden-note { margin: 0 16px 8px; align-items: center; }
 #pub-hidden-note button { flex: none; width: 28px; height: 28px; margin: -4px -6px -4px 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: 50%; background: none; }
 #pub-ended ol { margin: 6px 0 0; padding-left: 18px; }
