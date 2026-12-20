@@ -621,10 +621,18 @@ fn test_allow() -> Option<SocketAddr> {
     on.then(|| std::env::var("GLEANASH_TEST_FETCH_ALLOW").ok()?.parse().ok()).flatten()
 }
 
+/// What is at `url`; `open_copy` is the "find an open copy" setting (when off,
+/// a paper's DOI is never sent to OpenAlex).
+pub(crate) fn fetch_page_with(url: &str, open_copy: bool) -> Result<Page, String> {
+    let agent = agent(test_allow());
+    crate::paper::with_round(|limiter| {
+        fetch_with_in(&agent, url, limiter, &Endpoints { open_copy, ..Default::default() })
+    })
+}
+
 /// What is at `url`.
 pub fn fetch_page(url: &str) -> Result<Page, String> {
-    let agent = agent(test_allow());
-    crate::paper::with_round(|limiter| fetch_with_in(&agent, url, limiter, &Endpoints::default()))
+    fetch_page_with(url, true)
 }
 
 impl Page {

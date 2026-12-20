@@ -114,6 +114,8 @@ pub struct SettingsPatch {
     pub pair_build_relay: Option<bool>,
     /// "Check for new versions automatically" (docs/DESKTOP_UPDATE.md §4-1).
     pub update_auto: Option<bool>,
+    /// "Find open copies": ask OpenAlex for an open copy of a paper PDF (sends the DOI).
+    pub open_copy: Option<bool>,
     /// Folder for dragged-out files kept for apps (`null`: off). Absent: unchanged; a string: set it.
     #[serde(default, deserialize_with = "some_option")]
     pub drag_keep_dir: Option<Option<String>>,
@@ -2273,6 +2275,12 @@ impl Control {
         }
         self.plain.removed.store(false, Ordering::SeqCst);
         *self.model.write().unwrap_or_else(|e| e.into_inner()) = Model::default();
+        // Paper lookups read the "find open copies" setting when they run.
+        let me = self.me.clone();
+        *lock(&s.fetcher) = Arc::new(move |url: &str| {
+            let open_copy = me.upgrade().is_none_or(|c| lock(&c.cfg).open_copy);
+            crate::fetch::fetch_page_with(url, open_copy)
+        });
         let me = self.me.clone();
         backend::attach_session(
             &s,
@@ -3244,7 +3252,7 @@ impl Control {
                "relay_move": mv, "relay_down_min": down.as_ref().map(|d| d.minutes), "relay_down_host": down.map(|d| d.host),
                "relay_cap": cap.map(|(code, at)| json!({"code": code, "at": at})),
                "relay_link": link, "build_relay": self.build_relay, "pair_build_relay": c.pair_build_relay,
-               "update_auto": c.update_auto, "drag_keep_dir": c.drag_keep_dir,
+               "update_auto": c.update_auto, "open_copy": c.open_copy, "drag_keep_dir": c.drag_keep_dir,
                "drag_keep_default": drag_keep_default(), "drag_keep_supported": drag_keep_supported()})
     }
 
@@ -3271,6 +3279,9 @@ impl Control {
         }
         if let Some(on) = p.pair_build_relay {
             c.pair_build_relay = on;
+        }
+        if let Some(on) = p.open_copy {
+            c.open_copy = on;
         }
         if let Some(dir) = &p.drag_keep_dir {
             c.drag_keep_dir = match dir {

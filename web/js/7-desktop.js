@@ -2045,6 +2045,7 @@ async function openDeskSettings() {
     <div class="list">
       ${sw("s-autostart", set.autostart, deskOnMac() ? t("로그인할 때 시작") : t("Windows 시작 시 실행"))}
       ${sw("s-keep", set.keep_running, t("백그라운드에서 계속 실행"), deskOnMac() ? t("창을 닫아도 메뉴 막대에서 동기화를 계속합니다") : t("창을 닫아도 트레이에서 동기화를 계속합니다"))}
+      ${sw("s-opencopy", set.open_copy !== false, t("열린 사본 찾기"), t("출판사에서 PDF를 받지 못하면 논문의 DOI를 OpenAlex에 보냅니다. OpenAlex에서 열린 사본(arXiv·기관 보관처)을 찾고, 있으면 그 PDF를 받습니다. 끄면 보내지 않습니다."))}
       ${set.dpapi ? sw("s-remember", set.remember_key, rememberLabel()) : ""}
       ${set.drag_keep_supported ? sw("s-dragkeep-on", !!set.drag_keep_dir, t("끌어낸 파일 보관"), t("다른 프로그램(After Effects 등)에 끌어 놓은 파일을 이 폴더에 남겨 지우지 않습니다. 남긴 파일은 암호화되지 않은 사본입니다")) + `<div class="row" id="s-dragkeep-cur"><span class="lbl">${t("보관 폴더")}<br><small id="s-dragkeep-path"></small></span><button class="btn sm st" id="s-dragkeep-pick">${t("폴더 바꾸기")}</button></div>` : ""}
       <button class="nav danger st" id="s-erase">${ico("trash")}<span class="lbl">${deskOnMac() ? t("이 Mac에서 Gleanash 지우기…") : t("이 PC에서 Gleanash 지우기…")}</span></button>
@@ -2131,6 +2132,7 @@ async function openDeskSettings() {
   const flag = (id, key) => { const x = $(id, sh); if (x) x.onchange = () => DS.setSettings({ [key]: x.checked }).catch((e) => { x.checked = !x.checked; toast(e.message, "err"); }); };
   flag("#s-autostart", "autostart");
   flag("#s-keep", "keep_running");
+  flag("#s-opencopy", "open_copy");
   flag("#s-remember", "remember_key");
   flag("#s-direct", "direct");
   flag("#s-pairbuild", "pair_build_relay");

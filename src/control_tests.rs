@@ -2433,6 +2433,29 @@ fn the_timer_thread_removes_unused_copies_and_stops_when_nothing_waits() {
     assert!(fx.pc.list().is_empty());
 }
 
+// ---- the "find open copies" setting (OpenAlex)
+
+#[test]
+fn open_copy_defaults_on_and_is_saved() {
+    let t = Tmp::new("open-copy");
+    let c = ctl(&t);
+    assert_eq!(ok(&c, json!({"cmd": "settings"}))["open_copy"], true);
+    let r = ok(&c, json!({"cmd": "set_settings", "open_copy": false}));
+    assert_eq!(r["open_copy"], false);
+    let saved: Value = serde_json::from_slice(&std::fs::read(t.0.join("app").join("config.json")).unwrap()).unwrap();
+    assert_eq!(saved["open_copy"], false);
+    assert_eq!(ok(&c, json!({"cmd": "settings"}))["open_copy"], false);
+    // Saved: a new dispatcher on the same profile reads it back.
+    let c2 = ctl(&t);
+    assert_eq!(ok(&c2, json!({"cmd": "settings"}))["open_copy"], false);
+    // An old config without the field keeps the default (on).
+    let old = t.0.join("app-old");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("config.json"), br#"{"lang":"ko"}"#).unwrap();
+    let c3 = Control::owned(Options { app: old, sync: false, dpapi: false, relay: None });
+    assert_eq!(ok(&c3, json!({"cmd": "settings"}))["open_copy"], true);
+}
+
 // ---- kept dragged-out files: the keep folder setting (GL-441)
 
 #[test]

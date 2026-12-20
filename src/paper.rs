@@ -28,18 +28,24 @@ const MAX_HOST_FAILURES: u32 = 5;
 /// The size limit of a DOI content negotiation (CSL-JSON) response.
 const CSL_LIMIT: u64 = 1024 * 1024;
 const CSL_ACCEPT: &str = "application/vnd.citationstyles.csl+json";
+/// The size limit of an OpenAlex response.
+const OPENALEX_LIMIT: u64 = 1024 * 1024;
 
 /// Where the resolver sends requests. Production uses the defaults; tests
-/// point the DOI resolver at their local stand-in.
+/// point the DOI resolver and OpenAlex at their local stand-in.
 #[derive(Clone, Copy)]
 pub(crate) struct Endpoints {
     /// The base address of DOI content negotiation (`https://doi.org/`).
     pub doi: &'static str,
+    /// The base address of OpenAlex (`https://api.openalex.org/`).
+    pub openalex: &'static str,
+    /// The "find an open copy" setting: when off, OpenAlex is never asked.
+    pub open_copy: bool,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Self { doi: "https://doi.org/" }
+        Self { doi: "https://doi.org/", openalex: "https://api.openalex.org/", open_copy: true }
     }
 }
 
@@ -628,25 +634,35 @@ pub(crate) fn resolve(
     }
     if pdf_result.is_none() && Instant::now() < deadline {
         let mut candidates: Vec<String> = Vec::new();
-        let mut push = |u: String| {
-            if !candidates.contains(&u) {
-                candidates.push(u);
-            }
-        };
         if let Some(m) = &page_meta {
             for u in &m.pdf_urls {
-                push(u.clone());
+                push_candidate(&mut candidates, u.clone());
             }
         }
         for u in &link.pdf {
-            push(u.clone());
+            push_candidate(&mut candidates, u.clone());
         }
         let mut attempts = 0;
-        for candidate in candidates {
-            if attempts >= MAX_CANDIDATES || Instant::now() >= deadline {
-                break;
+        let mut next = 0;
+        let mut asked_openalex = false;
+        while attempts < MAX_CANDIDATES && Instant::now() < deadline {
+            if next >= candidates.len() {
+                // The open copy is tried last, after the page and address
+                // rules; a failure there is quietly skipped.
+                if asked_openalex || !endpoints.open_copy {
+                    break;
+                }
+                asked_openalex = true;
+                let Some(doi) = tidy_doi(&cite.doi) else { break };
+                for u in fetch_openalex(agent, &doi, limiter, deadline, endpoints) {
+                    push_candidate(&mut candidates, u);
+                }
+                if next >= candidates.len() {
+                    break;
+                }
             }
-            let candidate = tidy_url(&candidate);
+            let candidate = tidy_url(&candidates[next]);
+            next += 1;
             if !candidate_ok(&candidate) {
                 continue;
             }
@@ -786,6 +802,57 @@ fn fetch_csl(
     };
     limiter.note(&url, cite.is_some());
     cite
+}
+
+fn push_candidate(candidates: &mut Vec<String>, url: String) {
+    if !candidates.contains(&url) {
+        candidates.push(url);
+    }
+}
+
+/// OpenAlex's open-copy PDF addresses for `doi`, in order: the best open
+/// location's `pdf_url`, then each location's `pdf_url`. Only the DOI is sent.
+/// Any failure (an HTTP error, a body over the size limit, a changed format)
+/// gives nothing; the caller skips it.
+fn fetch_openalex(
+    agent: &ureq::Agent,
+    doi: &str,
+    limiter: &mut Limiter,
+    deadline: Instant,
+    endpoints: &Endpoints,
+) -> Vec<String> {
+    if Instant::now() >= deadline {
+        return Vec::new();
+    }
+    let url = format!("{}works/doi:{doi}?select=best_oa_location,locations", endpoints.openalex);
+    let r = fetch::get_in(agent, &url, None, None, Some(OPENALEX_LIMIT), limiter);
+    let (urls, ok) = match r {
+        Ok(g) => match serde_json::from_slice::<serde_json::Value>(&g.body) {
+            Ok(v) => (openalex_pdf_urls(&v), true),
+            Err(_) => (Vec::new(), false),
+        },
+        Err(_) => (Vec::new(), false),
+    };
+    limiter.note(&url, ok);
+    urls
+}
+
+fn openalex_pdf_urls(v: &serde_json::Value) -> Vec<String> {
+    let mut out = Vec::new();
+    push_pdf_url(&mut out, v.get("best_oa_location").and_then(|l| l.get("pdf_url")));
+    if let Some(locations) = v.get("locations").and_then(|l| l.as_array()) {
+        for location in locations {
+            push_pdf_url(&mut out, location.get("pdf_url"));
+        }
+    }
+    out
+}
+
+fn push_pdf_url(out: &mut Vec<String>, raw: Option<&serde_json::Value>) {
+    let Some(u) = raw.and_then(|x| x.as_str()).map(str::trim).filter(|u| !u.is_empty()) else { return };
+    if !out.iter().any(|x| x == u) {
+        out.push(u.to_string());
+    }
 }
 
 fn fill_missing(dst: &mut Cite, src: &Cite) {
@@ -1448,6 +1515,23 @@ mod tests {
             l.note("https://flaky.example/", false);
         }
         assert!(l.before("https://flaky.example/"));
+    }
+
+    #[test]
+    fn openalex_pdf_urls_keep_the_best_then_the_locations() {
+        let v: serde_json::Value = serde_json::from_str(r#"{
+            "best_oa_location": {"pdf_url": "https://a.example/p.pdf"},
+            "locations": [
+                {"pdf_url": "https://a.example/p.pdf"},
+                {"pdf_url": null},
+                {"landing_page_url": "https://b.example/"},
+                {"pdf_url": "  "},
+                {"pdf_url": "https://c.example/p.pdf"}
+            ]
+        }"#).unwrap();
+        assert_eq!(openalex_pdf_urls(&v), ["https://a.example/p.pdf", "https://c.example/p.pdf"]);
+        assert!(openalex_pdf_urls(&serde_json::json!({"results": []})).is_empty());
+        assert!(openalex_pdf_urls(&serde_json::json!([1, 2])).is_empty());
     }
 
     #[test]
