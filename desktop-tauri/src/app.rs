@@ -1199,10 +1199,9 @@ pub fn status_line(status: &Value, sync: Option<&Value>, opening: bool) -> Strin
             if incoming > 0 {
                 parts.push(gleanash::trf!("받는 중 {0}개", incoming));
             }
-            let only = p["local_only"].as_u64().unwrap_or(0);
-            if only > 0 {
-                parts.push(gleanash::trf!("이 기기에만 있음 {0}개", only));
-            } else if p["sole_archive"].as_bool().unwrap_or(false) {
+            // No "only on this device" count: on an archive it would also count records it rewrote itself (the
+            // back-fills) that another archive has not seen yet. That warning is the web app's (best-effort storage).
+            if p["sole_archive"].as_bool().unwrap_or(false) {
                 parts.push(tr("원본은 이 컴퓨터에만 보관됨").into());
             }
             parts.join(" · ")

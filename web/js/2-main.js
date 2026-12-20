@@ -755,8 +755,11 @@ function cardLink(it) {
 function cardExtras(it) {
   return `${cardBadge(it)}<div class="name">${esc(it.name)}</div><div class="check"></div>${cardLink(it)}${cardMarks(it)}`;
 }
-/** Only on this device: the desktop shell says so on the item; the web app has the set from its sync state (updateLocalOnly). */
-const cardOnlyHere = (it) => !!it.local_only || recordsOf(it).some((id) => L.onlyHere.has(id));
+/**
+ * Only on this device: originals added here that no archive has confirmed yet, from the web app's sync state
+ * (updateLocalOnly). A warning about the browser's best-effort storage, so the desktop (an archive) never shows it.
+ */
+const cardOnlyHere = (it) => !DESK() && recordsOf(it).some((id) => L.onlyHere.has(id));
 /**
  * The card marks: round state marks top left, and the rating as small stars bottom right. "Only on this device" is
  * always drawn (the original is at risk until an archive has it, whatever the view option says); the rest

@@ -550,7 +550,6 @@
 "이 Mac 사용자에서는 자동으로 열기": {"en": "Open automatically for this Mac user", "ja": "この Mac ユーザでは自動的に開く", "zh": "此 Mac 用户自动打开"},
 "이 Mac 사용자에서 다음에 자동으로 열지 않기(다음에 열 때 비밀번호를 묻습니다)": {"en": "Don't open automatically for this Mac user next time (the password is asked the next time you open it)", "ja": "この Mac ユーザでは次回から自動的に開かない（次に開くときにパスワードを入力します）", "zh": "下次不为此 Mac 用户自动打开（下次打开时需要输入密码）"},
 "이 기기 이름": {"en": "Name of this device", "ja": "このデバイスの名前", "zh": "本设备名称"},
-"이 기기에만 있음 {0}개": {"en": "{0} only on this device", "ja": "このデバイスだけにある {0} 件", "zh": "{0} 个仅在本设备上"},
 "이 기기에만 있음": {"en": "Only on this device", "ja": "このデバイスだけにあります", "zh": "仅在本设备上"},
 "이 컴퓨터": {"en": "This computer", "ja": "このコンピューター", "zh": "本电脑"},
 "이 컴퓨터에 있는 스크랩북 폴더를 비밀번호로 엽니다": {"en": "Opens a scrapbook folder on this computer with its password", "ja": "このコンピューターにあるスクラップブックフォルダをパスワードで開きます", "zh": "用密码打开本电脑上的剪贴簿文件夹"},

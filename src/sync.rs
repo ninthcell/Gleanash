@@ -16,10 +16,13 @@
 //!
 //! "Only on this device" (local-only) rule: the engine counts an item as
 //! local-only until an `archive` peer acknowledged its record and original.
-//! Per-item badges are shown when that can change, i.e. this device is a
-//! `cache`, or the library has another `archive` device. When this computer
-//! is the only archive, every item would carry the badge; instead one line
-//! says so (`PeerStatus::sole_archive`).
+//! The count is kept when that can change, i.e. this device is a `cache`, or
+//! the library has another `archive` device; it feeds the erase warning. When
+//! this computer is the only archive, everything would count; instead
+//! `PeerStatus::sole_archive` says so. The desktop shows no per-item sign:
+//! that one warns about the browser's best-effort storage (the web app's),
+//! and on an archive the set also holds records it rewrote itself (the
+//! back-fills) that another archive has not seen yet.
 
 use crate::backend::Reply;
 use crate::i18n::tr;
@@ -209,7 +212,7 @@ pub struct PeerStatus {
     pub relay: String,
     pub role: Role,
     pub peers: Vec<Peer>,
-    /// Items to badge "only on this device" (the rule in the module docs).
+    /// Items only on this device (the rule in the module docs); counted, never shown per item.
     pub local_only: BTreeSet<String>,
     /// This computer is the library's only archive: everything is only here.
     pub sole_archive: bool,
