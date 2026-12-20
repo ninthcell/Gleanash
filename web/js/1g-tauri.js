@@ -236,7 +236,7 @@ function makeTauriSource(tr) {
       const qq = q && q.filters ? { ...q, filters: { ...q.filters, date: null } } : q;
       return call("date_hist", { query: wireQuery(qq), by, ...(bounds ? { bounds } : {}) });
     },
-    /** The calendar's whole-period histogram (see dateHistOf): {from, to, days}. */
+    /** The calendar's whole-period histogram (see dateHistOf): {from, to, days, none}. */
     dateHist: (q, by) => dateHistOf(src, q, by, st.rev),
     thumb: (it, tag) => {
       if (!it.has_thumb) return null;

@@ -122,7 +122,7 @@ function askText({ title, body = "", value = "", placeholder = "", password = fa
 }
 
 /** The sort orders of the toolbar's view button (the phone's sheet and the desktop's menu). */
-const sortOptions = () => [["added", t("추가한 날짜 (최신)")], ["old", t("추가한 날짜 (오래된)")], ["name", t("이름")], ["size", t("파일 크기")], ["star", t("별점")], ["modified", t("수정한 날짜")], ["pixels", t("해상도")]];
+const sortOptions = () => [["added", t("추가한 날짜 (최신)")], ["old", t("추가한 날짜 (오래된)")], ["name", t("이름")], ["size", t("파일 크기")], ["star", t("별점")], ["modified", t("수정한 날짜")], ["pixels", t("해상도")], ["taken", t("찍은 날짜 (최신)")], ["taken_old", t("찍은 날짜 (오래된)")]];
 
 /**
  * The view button (phone toolbar): what the desktop's menu offers (7-desktop.js openSortMenu), as one sheet: the orders,
@@ -334,6 +334,18 @@ function infoOrigRefresh() {
   }
 }
 
+/** The date taken as its wall clock (UTC getters) and, when its known offset differs from this device's, "(UTC+09:00)". */
+function fmtTaken(it) {
+  const ms = it.taken, d = new Date(ms), p = (x) => String(x).padStart(2, "0");
+  let s = `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+  const off = it.taken_off;
+  if (off != null && off !== takenLocalOffset(ms)) {
+    const a = Math.abs(off);
+    s += ` (UTC${off < 0 ? "-" : "+"}${p(Math.floor(a / 60))}:${p(a % 60)})`;
+  }
+  return s;
+}
+
 /**
  * The item's information: one component, shown as the phone's info sheet
  * (openInfo) and as the desktop's inspector (7-desktop.js). Title and file
@@ -370,6 +382,7 @@ function infoHtml(it, desk = false) {
       ${it.width ? `<div class="row"><span>${t("크기")}</span><span class="v">${it.width} × ${it.height}</span></div>` : ""}
       ${it.clip ? `<div class="row"><span>${t("길이")}</span><span class="v">${fmtClock((it.clip.b - it.clip.a) / 1000)}</span></div>` : `<div class="row"><span>${t("파일 크기")}</span><span class="v">${fmtSize(it.size)}</span></div>`}
       <div class="row"><span>${t("형식")}</span><span class="v">${esc((it.ext || "-").toUpperCase())}</span></div>
+      ${it.taken ? `<div class="row"><span>${t("찍은 날짜")}</span><span class="v">${esc(fmtTaken(it))}</span></div>` : ""}
       <div class="row"><span>${t("추가한 날짜")}</span><span class="v">${fmtDate(it.added)}</span></div>
       <div class="row"><span>${t("수정한 날짜")}</span><span class="v">${fmtDate(it.modified)}</span></div>
     </div>`;

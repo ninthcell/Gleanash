@@ -1817,6 +1817,7 @@ html.desk.side-off { --grid-left: 16px; }
 .fp-date .dp-sum { font-size: 12px; color: var(--muted); min-height: 18px; display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
 .fp-date .dp-sum b { color: var(--ink); font-weight: 600; }
 .fp-date .dp-hint::before { content: "·"; margin-right: 6px; }
+.fp-date .dp-none::before { content: "·"; margin-right: 6px; }
 .fp-date .dp-err { color: var(--danger); }
 .fsheet .fp-date .dp-in { min-height: 40px; height: 40px; font-size: 16px; }
 .fsheet .fp-date .dp-nav b { font-size: 16px; }
