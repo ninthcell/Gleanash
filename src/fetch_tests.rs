@@ -386,12 +386,16 @@ fn pdf_needs_the_marker_near_the_start() {
 
 const CSL_ACCEPT: &str = "application/vnd.citationstyles.csl+json";
 
+fn paper_endpoints() -> crate::paper::Endpoints {
+    crate::paper::Endpoints { doi: "http://doi.org/", openalex: "http://api.openalex.org/", open_copy: true }
+}
+
 fn paper_fetch_lim(agent: &ureq::Agent, url: &str, limiter: &mut crate::paper::Limiter) -> Result<Page, String> {
-    fetch_with_in(agent, url, limiter, &crate::paper::Endpoints { doi: "http://doi.org/" }, None)
+    fetch_with_in(agent, url, limiter, &paper_endpoints(), None)
 }
 
 fn paper_fetch_gated(agent: &ureq::Agent, url: &str, gate: &crate::paper::PdfGate<'_>) -> Result<Page, String> {
-    fetch_with_in(agent, url, &mut crate::paper::Limiter::none(), &crate::paper::Endpoints { doi: "http://doi.org/" }, Some(gate))
+    fetch_with_in(agent, url, &mut crate::paper::Limiter::none(), &paper_endpoints(), Some(gate))
 }
 
 fn paper_fetch(agent: &ureq::Agent, url: &str) -> Result<Page, String> {
@@ -816,6 +820,242 @@ fn a_blog_page_keeps_the_old_picture_rule() {
     assert!(seen.iter().all(|s| !s.address.contains("doi.org")), "no DOI lookup for a blog: {seen:?}");
 }
 
+fn non_connect(seen: &[Seen]) -> Vec<String> {
+    seen.iter().filter(|s| !s.address.starts_with("CONNECT ")).map(|s| s.address.clone()).collect()
+}
+
+const CSL_DEEP_LEARNING: &str = r#"{
+    "type": "journal-article",
+    "title": "Deep Learning",
+    "author": [{"family": "LeCun", "given": "Yann"}],
+    "issued": {"date-parts": [[2015, 5, 28]]},
+    "container-title": "Nature",
+    "DOI": "10.1145/3292500.3330701"
+}"#;
+
+#[test]
+fn openalex_open_copy_candidates_follow_the_responses_order() {
+    let csl = CSL_DEEP_LEARNING;
+    let oa = r#"{
+        "best_oa_location": {"pdf_url": "http://best.example/paper.pdf"},
+        "locations": [
+            {"pdf_url": "http://bad.example/paper.pdf"},
+            {"pdf_url": null},
+            {"landing_page_url": "http://nolink.example/"},
+            {"pdf_url": "http://good.example/paper.pdf"},
+            {"pdf_url": "http://later.example/paper.pdf"}
+        ]
+    }"#;
+    let doc = b"%PDF-1.4 open copy".to_vec();
+    let doc2 = doc.clone();
+    let (a, seen) = web_rec(move |address, headers| {
+        let accept = headers.iter().find(|(k, _)| k == "accept").map(|(_, v)| v.as_str()).unwrap_or("");
+        match address {
+            "dl.acm.org/doi/10.1145/3292500.3330701" => (403, "text/html", String::new(), b"forbidden".to_vec()),
+            "doi.org/10.1145/3292500.3330701" if accept == CSL_ACCEPT => {
+                (200, "application/vnd.citationstyles.csl+json", String::new(), csl.as_bytes().to_vec())
+            }
+            "api.openalex.org/works/doi:10.1145/3292500.3330701?select=best_oa_location,locations" => {
+                (200, "application/json", String::new(), oa.as_bytes().to_vec())
+            }
+            "best.example/paper.pdf" => (403, "text/html", String::new(), b"no".to_vec()),
+            "bad.example/paper.pdf" => (429, "text/html", String::new(), b"slow".to_vec()),
+            "good.example/paper.pdf" => (200, "application/pdf", String::new(), doc2.clone()),
+            _ => (404, "text/html", String::new(), vec![]),
+        }
+    });
+    let page = paper_fetch(&a, "http://dl.acm.org/doi/10.1145/3292500.3330701").expect("fetched");
+    match page {
+        Page::Paper { pdf: Some((bytes, name)), cite, .. } => {
+            assert_eq!(bytes, doc);
+            assert_eq!(name, "paper.pdf");
+            assert_eq!(cite.title, "Deep Learning");
+            assert_eq!(cite.doi, "10.1145/3292500.3330701");
+            assert_eq!(cite.pdf, "http://good.example/paper.pdf");
+        }
+        other => panic!("not a paper with a PDF: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    let bare = non_connect(&seen);
+    let pdfs: Vec<&str> = bare.iter().map(String::as_str).filter(|a| a.ends_with("/paper.pdf")).collect();
+    assert_eq!(pdfs, ["best.example/paper.pdf", "bad.example/paper.pdf", "good.example/paper.pdf"], "{seen:?}");
+    let asked: Vec<&str> = bare.iter().map(String::as_str).filter(|a| a.contains("api.openalex.org")).collect();
+    assert_eq!(asked, ["api.openalex.org/works/doi:10.1145/3292500.3330701?select=best_oa_location,locations"]);
+    for s in seen.iter().filter(|s| s.address.contains("api.openalex.org")) {
+        assert!(!s.address.contains("mailto") && !s.address.contains('@'), "{:?}", s.address);
+        for (k, v) in &s.headers {
+            let low = v.to_ascii_lowercase();
+            assert!(!low.contains("mailto") && !low.contains('@'), "OpenAlex must not carry an e-mail: {k}: {v}");
+        }
+    }
+}
+
+#[test]
+fn openalex_candidates_share_the_six_candidate_limit() {
+    let oa = r#"{
+        "best_oa_location": {"pdf_url": "http://o1.example/p.pdf"},
+        "locations": [
+            {"pdf_url": "http://o2.example/p.pdf"},
+            {"pdf_url": "http://o3.example/p.pdf"},
+            {"pdf_url": "http://o4.example/p.pdf"}
+        ]
+    }"#;
+    let (a, seen) = web_rec(move |address, _| {
+        let head = concat!(
+            r#"<meta name="citation_title" content="Many candidates">"#,
+            r#"<meta name="citation_doi" content="10.5555/many">"#,
+            r#"<link rel="alternate" type="application/pdf" href="http://p1.example/p.pdf">"#,
+            r#"<link rel="alternate" type="application/pdf" href="http://p2.example/p.pdf">"#,
+            r#"<link rel="alternate" type="application/pdf" href="http://p3.example/p.pdf">"#,
+            r#"<link rel="alternate" type="application/pdf" href="http://p4.example/p.pdf">"#
+        );
+        match address {
+            "example.org/paper" => html(head),
+            "api.openalex.org/works/doi:10.5555/many?select=best_oa_location,locations" => {
+                (200, "application/json", String::new(), oa.as_bytes().to_vec())
+            }
+            _ => (403, "text/html", String::new(), b"no".to_vec()),
+        }
+    });
+    let page = paper_fetch(&a, "http://example.org/paper").expect("fetched");
+    match page {
+        Page::Paper { pdf: None, cite, .. } => assert_eq!(cite.title, "Many candidates"),
+        other => panic!("not a paper: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    let bare = non_connect(&seen);
+    let tried: Vec<&str> = bare.iter().map(String::as_str).filter(|a| a.contains(".example/p.pdf")).collect();
+    assert_eq!(
+        tried,
+        [
+            "p1.example/p.pdf",
+            "p2.example/p.pdf",
+            "p3.example/p.pdf",
+            "p4.example/p.pdf",
+            "o1.example/p.pdf",
+            "o2.example/p.pdf"
+        ],
+        "six PDF candidates in all: {seen:?}"
+    );
+    assert!(!bare.iter().any(|a| a.starts_with("o3.example") || a.starts_with("o4.example")), "{seen:?}");
+}
+
+#[test]
+fn openalex_skips_addresses_already_tried() {
+    let oa = r#"{
+        "best_oa_location": {"pdf_url": "http://dup.example/pdf/a.pdf?mirror=1"},
+        "locations": [
+            {"pdf_url": "http://dup.example/pdf/a.pdf"},
+            {"pdf_url": "http://good.example/ok.pdf"}
+        ]
+    }"#;
+    let doc = b"%PDF-1.6 again".to_vec();
+    let doc2 = doc.clone();
+    let (a, seen) = web_rec(move |address, _| match address {
+        "example.org/paper" => html(concat!(
+            r#"<meta name="citation_title" content="Dup">"#,
+            r#"<meta name="citation_doi" content="10.5555/dup">"#,
+            r#"<meta name="citation_pdf_url" content="http://dup.example/pdf/a.pdf">"#
+        )),
+        "api.openalex.org/works/doi:10.5555/dup?select=best_oa_location,locations" => {
+            (200, "application/json", String::new(), oa.as_bytes().to_vec())
+        }
+        "dup.example/pdf/a.pdf" => (403, "text/html", String::new(), b"no".to_vec()),
+        "good.example/ok.pdf" => (200, "application/pdf", String::new(), doc2.clone()),
+        _ => (404, "text/html", String::new(), vec![]),
+    });
+    let page = paper_fetch(&a, "http://example.org/paper").expect("fetched");
+    match page {
+        Page::Paper { pdf: Some((bytes, _)), cite, .. } => {
+            assert_eq!(bytes, doc);
+            assert_eq!(cite.pdf, "http://good.example/ok.pdf");
+        }
+        other => panic!("not a paper with a PDF: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    let bare = non_connect(&seen);
+    assert_eq!(bare.iter().filter(|a| a.contains("dup.example")).count(), 1, "{seen:?}");
+    assert!(!bare.iter().any(|a| a.contains("mirror")), "a tried address is not requested again: {seen:?}");
+    assert!(bare.iter().any(|a| a == "good.example/ok.pdf"), "{seen:?}");
+}
+
+#[test]
+fn openalex_failures_are_skipped_quietly() {
+    let csl = r#"{"type":"journal-article","title":"Blocked","DOI":"10.1038/nature14539"}"#;
+    let mut big = b"{\"best_oa_location\":{\"pdf_url\":\"http://big.example/p.pdf\"},\"pad\":\"".to_vec();
+    big.resize(1024 * 1024 + 64, b'a');
+    let cases: Vec<(u16, &'static str, Vec<u8>)> = vec![
+        (401, "application/json", br#"{"error":"key required"}"#.to_vec()),
+        (429, "application/json", br#"{"error":"rate limit"}"#.to_vec()),
+        (200, "text/html", b"<html>not json</html>".to_vec()),
+        (200, "application/json", br#"{"results":[]}"#.to_vec()),
+        (200, "application/json", big),
+    ];
+    for (status, content_type, body) in cases {
+        let csl = csl.to_string();
+        let (a, seen) = web_rec(move |address, headers| {
+            let accept = headers.iter().find(|(k, _)| k == "accept").map(|(_, v)| v.as_str()).unwrap_or("");
+            match address {
+                "doi.org/10.1038/nature14539" if accept == CSL_ACCEPT => {
+                    (200, "application/vnd.citationstyles.csl+json", String::new(), csl.as_bytes().to_vec())
+                }
+                "doi.org/10.1038/nature14539" => html("<title>Just a moment...</title>"),
+                "api.openalex.org/works/doi:10.1038/nature14539?select=best_oa_location,locations" => {
+                    (status, content_type, String::new(), body.clone())
+                }
+                _ => (404, "text/html", String::new(), vec![]),
+            }
+        });
+        let page = paper_fetch(&a, "http://doi.org/10.1038/nature14539").expect("fetched");
+        match page {
+            Page::Paper { pdf: None, cite, .. } => {
+                assert_eq!(cite.title, "Blocked", "{status} {content_type}");
+                assert_eq!(cite.doi, "10.1038/nature14539");
+            }
+            other => panic!("not a paper without a PDF ({status}): {other:?}"),
+        }
+        let seen = seen.lock().unwrap();
+        assert!(!seen.iter().any(|s| s.address.contains("big.example")), "{status}: {seen:?}");
+    }
+}
+
+#[test]
+fn open_copy_off_sends_no_openalex_request() {
+    let csl = r#"{"type":"journal-article","title":"Blocked","DOI":"10.1038/nature14539"}"#;
+    let (a, seen) = web_rec(move |address, headers| {
+        let accept = headers.iter().find(|(k, _)| k == "accept").map(|(_, v)| v.as_str()).unwrap_or("");
+        match address {
+            "doi.org/10.1038/nature14539" if accept == CSL_ACCEPT => {
+                (200, "application/vnd.citationstyles.csl+json", String::new(), csl.as_bytes().to_vec())
+            }
+            "doi.org/10.1038/nature14539" => html("<title>Just a moment...</title>"),
+            "api.openalex.org/works/doi:10.1038/nature14539?select=best_oa_location,locations" => (
+                200,
+                "application/json",
+                String::new(),
+                br#"{"best_oa_location":{"pdf_url":"http://good.example/p.pdf"}}"#.to_vec(),
+            ),
+            "good.example/p.pdf" => (200, "application/pdf", String::new(), b"%PDF-1.4 no".to_vec()),
+            _ => (404, "text/html", String::new(), vec![]),
+        }
+    });
+    let mut limiter = crate::paper::Limiter::none();
+    let endpoints = crate::paper::Endpoints { open_copy: false, ..paper_endpoints() };
+    let page = fetch_with_in(&a, "http://doi.org/10.1038/nature14539", &mut limiter, &endpoints, None).expect("fetched");
+    match page {
+        Page::Paper { pdf: None, cite, .. } => {
+            assert_eq!(cite.title, "Blocked");
+            assert_eq!(cite.doi, "10.1038/nature14539");
+        }
+        other => panic!("not a paper: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    assert!(
+        !seen.iter().any(|s| s.address.contains("openalex") || s.address.contains("good.example")),
+        "the setting is off: no OpenAlex request: {seen:?}"
+    );
+}
+
 /// The real sites: `cargo test -p gleanash --lib fetch::tests::real_sites -- --ignored --nocapture`.
 #[test]
 #[ignore]
@@ -914,4 +1154,24 @@ fn real_papers() {
         }
     }
     assert!(failed.is_empty(), "{failed:?}");
+}
+
+/// A publisher-blocked DOI with an open copy on arXiv:
+/// `cargo test -p gleanash --lib fetch::tests::real_open_copy -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn real_open_copy() {
+    let page = fetch_page("https://doi.org/10.1109/tpami.2016.2577031").expect("fetched");
+    match page {
+        Page::Paper { pdf: Some((bytes, name)), cite, .. } => {
+            assert!(bytes.starts_with(b"%PDF-"), "not a PDF: {name}");
+            assert!(name.ends_with(".pdf"), "{name}");
+            assert!(bytes.len() > 100_000, "{name}: {} bytes", bytes.len());
+            assert!(cite.title.contains("Faster R-CNN"), "{:?}", cite.title);
+            assert_eq!(cite.doi, "10.1109/tpami.2016.2577031");
+            assert!(cite.pdf.contains("arxiv.org/pdf/1506.01497"), "{}", cite.pdf);
+            println!("{name}\n  PDF {} bytes\n  {}\n  {}", bytes.len(), cite.title, cite.pdf);
+        }
+        other => panic!("not a paper with an open copy: {:?}", other.title()),
+    }
 }

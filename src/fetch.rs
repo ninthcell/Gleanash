@@ -622,16 +622,19 @@ fn test_allow() -> Option<SocketAddr> {
     on.then(|| std::env::var("GLEANASH_TEST_FETCH_ALLOW").ok()?.parse().ok()).flatten()
 }
 
-/// What is at `url`.
-pub fn fetch_page(url: &str) -> Result<Page, String> {
-    fetch_page_gated(url, None)
+/// What is at `url`; `open_copy` is the "find an open copy" setting (when off,
+/// a paper's DOI is never sent to OpenAlex), and `gate` can stop a paper's PDF
+/// download once its metadata is known.
+pub(crate) fn fetch_page_with(url: &str, open_copy: bool, gate: Option<&PdfGate<'_>>) -> Result<Page, String> {
+    let agent = agent(test_allow());
+    crate::paper::with_round(|limiter| {
+        fetch_with_in(&agent, url, limiter, &Endpoints { open_copy, ..Default::default() }, gate)
+    })
 }
 
-/// [`fetch_page`], with a gate that can stop a paper's PDF download once its
-/// metadata is known.
-pub(crate) fn fetch_page_gated(url: &str, gate: Option<&PdfGate<'_>>) -> Result<Page, String> {
-    let agent = agent(test_allow());
-    crate::paper::with_round(|limiter| fetch_with_in(&agent, url, limiter, &Endpoints::default(), gate))
+/// What is at `url`.
+pub fn fetch_page(url: &str) -> Result<Page, String> {
+    fetch_page_with(url, true, None)
 }
 
 impl Page {

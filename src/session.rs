@@ -356,7 +356,7 @@ impl Session {
             backfill_tried: Mutex::new(HashSet::new()),
             backfill_absent: Mutex::new((HashSet::new(), None)),
             shares: Default::default(),
-            fetcher: Mutex::new(Arc::new(|url, gate| crate::fetch::fetch_page_gated(url, gate))),
+            fetcher: Mutex::new(Arc::new(|url, gate| crate::fetch::fetch_page_with(url, true, gate))),
             stop: AtomicBool::new(false),
             safety: Default::default(),
         });
