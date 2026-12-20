@@ -3284,3 +3284,290 @@ fn backup_generations_command() {
     assert_eq!(ok(&c, json!({"cmd": "sync_status"}))["relay_resting"], json!(false));
     ok(&c, json!({"cmd": "close"}));
 }
+
+// ------------------------------------------------------------ date taken
+
+const TAKEN_EXIF_MS: i64 = 1_714_606_200_000;
+const TAKEN_APPLE_MS: i64 = 1_710_498_030_250;
+
+fn taken_box(ty: &[u8; 4], payload: &[u8]) -> Vec<u8> {
+    let mut v = Vec::with_capacity(8 + payload.len());
+    v.extend_from_slice(&((8 + payload.len()) as u32).to_be_bytes());
+    v.extend_from_slice(ty);
+    v.extend_from_slice(payload);
+    v
+}
+
+/// A little-endian TIFF/EXIF blob with Exif IFD `DateTimeOriginal` and optional `OffsetTimeOriginal`.
+fn exif_tiff_le(date: &str, offset: Option<&str>) -> Vec<u8> {
+    assert_eq!(date.len(), 19);
+    let mut entries: Vec<(u16, Vec<u8>)> = vec![(0x9003, [date.as_bytes(), &[0]].concat())];
+    if let Some(o) = offset {
+        assert_eq!(o.len(), 6);
+        entries.push((0x9011, [o.as_bytes(), &[0]].concat()));
+    }
+    let ifd0_off = 8u32;
+    let exif_off = ifd0_off + 2 + 12 + 4;
+    let exif_len = 2 + (entries.len() as u32) * 12 + 4;
+    let mut data_off = exif_off + exif_len;
+    let mut tiff = Vec::new();
+    tiff.extend_from_slice(b"II*\0");
+    tiff.extend_from_slice(&ifd0_off.to_le_bytes());
+    // IFD0: one ExifIFDPointer (0x8769).
+    tiff.extend_from_slice(&1u16.to_le_bytes());
+    tiff.extend_from_slice(&0x8769u16.to_le_bytes());
+    tiff.extend_from_slice(&4u16.to_le_bytes());
+    tiff.extend_from_slice(&1u32.to_le_bytes());
+    tiff.extend_from_slice(&exif_off.to_le_bytes());
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    // The Exif IFD.
+    tiff.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    let mut data = Vec::new();
+    for (tag, bytes) in &entries {
+        tiff.extend_from_slice(&tag.to_le_bytes());
+        tiff.extend_from_slice(&2u16.to_le_bytes());
+        tiff.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        tiff.extend_from_slice(&data_off.to_le_bytes());
+        data.extend_from_slice(bytes);
+        data_off += bytes.len() as u32;
+    }
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(&data);
+    tiff
+}
+
+fn exif_jpeg(date: &str, offset: Option<&str>) -> Vec<u8> {
+    let tiff = exif_tiff_le(date, offset);
+    let mut app1 = Vec::new();
+    app1.extend_from_slice(b"Exif\0\0");
+    app1.extend_from_slice(&tiff);
+    let mut out = vec![0xff, 0xd8, 0xff, 0xe1];
+    out.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+    out.extend_from_slice(&app1);
+    out.extend_from_slice(&[0xff, 0xda, 0x00, 0x02, 0xff, 0xd9]);
+    out
+}
+
+fn exif_heif(date: &str, offset: Option<&str>) -> Vec<u8> {
+    let tiff = exif_tiff_le(date, offset);
+    let ftyp = taken_box(b"ftyp", b"mif1\0\0\0\0mif1");
+    let mut exif_payload = Vec::new();
+    exif_payload.extend_from_slice(&6u32.to_be_bytes());
+    exif_payload.extend_from_slice(b"Exif\0\0");
+    exif_payload.extend_from_slice(&tiff);
+    let make_meta = |mdat_payload_off: u32| -> Vec<u8> {
+        let mut infe_payload = Vec::new();
+        infe_payload.extend_from_slice(&[2, 0, 0, 0]);
+        infe_payload.extend_from_slice(&1u16.to_be_bytes());
+        infe_payload.extend_from_slice(&0u16.to_be_bytes());
+        infe_payload.extend_from_slice(b"Exif");
+        let infe = taken_box(b"infe", &infe_payload);
+        let mut iinf_payload = Vec::new();
+        iinf_payload.extend_from_slice(&[0, 0, 0, 0]);
+        iinf_payload.extend_from_slice(&1u16.to_be_bytes());
+        iinf_payload.extend_from_slice(&infe);
+        let iinf = taken_box(b"iinf", &iinf_payload);
+        let mut iloc_payload = Vec::new();
+        iloc_payload.extend_from_slice(&[0, 0, 0, 0]);
+        iloc_payload.push(0x44);
+        iloc_payload.push(0x00);
+        iloc_payload.extend_from_slice(&1u16.to_be_bytes());
+        iloc_payload.extend_from_slice(&1u16.to_be_bytes());
+        iloc_payload.extend_from_slice(&0u16.to_be_bytes());
+        iloc_payload.extend_from_slice(&1u16.to_be_bytes());
+        iloc_payload.extend_from_slice(&mdat_payload_off.to_be_bytes());
+        iloc_payload.extend_from_slice(&(exif_payload.len() as u32).to_be_bytes());
+        let iloc = taken_box(b"iloc", &iloc_payload);
+        let mut meta_payload = Vec::new();
+        meta_payload.extend_from_slice(&[0, 0, 0, 0]);
+        meta_payload.extend_from_slice(&iinf);
+        meta_payload.extend_from_slice(&iloc);
+        taken_box(b"meta", &meta_payload)
+    };
+    let meta_len = make_meta(0).len();
+    let meta = make_meta((ftyp.len() + meta_len + 8) as u32);
+    let mdat = taken_box(b"mdat", &exif_payload);
+    let mut out = Vec::new();
+    out.extend_from_slice(&ftyp);
+    out.extend_from_slice(&meta);
+    out.extend_from_slice(&mdat);
+    out
+}
+
+fn mp4_with_creationdate(s: &str) -> Vec<u8> {
+    let ftyp = taken_box(b"ftyp", b"isom\0\0\0\0isommp41");
+    let mut hdlr_payload = Vec::new();
+    hdlr_payload.extend_from_slice(&[0u8; 8]);
+    hdlr_payload.extend_from_slice(b"mdta");
+    hdlr_payload.push(0);
+    let hdlr = taken_box(b"hdlr", &hdlr_payload);
+    let name = b"com.apple.quicktime.creationdate";
+    let mut keys_payload = Vec::new();
+    keys_payload.extend_from_slice(&[0, 0, 0, 0]);
+    keys_payload.extend_from_slice(&1u32.to_be_bytes());
+    keys_payload.extend_from_slice(&((8 + name.len()) as u32).to_be_bytes());
+    keys_payload.extend_from_slice(b"mdta");
+    keys_payload.extend_from_slice(name);
+    let keys = taken_box(b"keys", &keys_payload);
+    let mut data_payload = Vec::new();
+    data_payload.extend_from_slice(&[0, 0, 0, 1, 0, 0, 0, 0]);
+    data_payload.extend_from_slice(s.as_bytes());
+    let data = taken_box(b"data", &data_payload);
+    let item = taken_box(&1u32.to_be_bytes(), &data);
+    let ilst = taken_box(b"ilst", &item);
+    let mut meta_payload = Vec::new();
+    meta_payload.extend_from_slice(&[0, 0, 0, 0]);
+    meta_payload.extend_from_slice(&hdlr);
+    meta_payload.extend_from_slice(&keys);
+    meta_payload.extend_from_slice(&ilst);
+    let meta = taken_box(b"meta", &meta_payload);
+    let moov = taken_box(b"moov", &meta);
+    let mut out = Vec::new();
+    out.extend_from_slice(&ftyp);
+    out.extend_from_slice(&moov);
+    out
+}
+
+fn mp4_with_mvhd(utc_ms: i64) -> Vec<u8> {
+    let secs = (utc_ms / 1000 + 2_082_844_800) as u32;
+    let mut p = Vec::new();
+    p.extend_from_slice(&[0, 0, 0, 0]);
+    p.extend_from_slice(&secs.to_be_bytes());
+    p.extend_from_slice(&secs.to_be_bytes());
+    let mvhd = taken_box(b"mvhd", &p);
+    let moov = taken_box(b"moov", &mvhd);
+    let ftyp = taken_box(b"ftyp", b"isom\0\0\0\0isom");
+    let mut out = Vec::new();
+    out.extend_from_slice(&ftyp);
+    out.extend_from_slice(&moov);
+    out
+}
+
+fn list_items(c: &Control) -> Vec<Value> {
+    ok(c, json!({"cmd": "list", "query": {"view": "all"}, "limit": 100}))["items"].as_array().unwrap().clone()
+}
+
+fn by_name<'a>(all: &'a [Value], name: &str) -> &'a Value {
+    all.iter().find(|i| i["name"] == name).unwrap_or_else(|| panic!("no item {name}: {all:?}"))
+}
+
+#[test]
+fn adding_files_fills_the_date_taken() {
+    let t = Tmp::new("taken-add");
+    let c = ctl(&t);
+    ok(&c, json!({"v": 1, "cmd": "create", "dir": t.0.join("lib"), "name": "Dates", "password": "password1"}));
+    let jpg = exif_jpeg("2024:05:01 23:30:00", Some("+09:00"));
+    let heic = exif_heif("2024:05:01 23:30:00", Some("+09:00"));
+    let mp4 = mp4_with_creationdate("2024-03-15T10:20:30.250+09:00");
+    let mvhd = mp4_with_mvhd(1_704_067_200_000);
+    let add = |name: &str, bytes: &[u8]| {
+        let p = t.0.join(name);
+        std::fs::write(&p, bytes).unwrap();
+        ok(&c, json!({"cmd": "add", "path": p})).as_str().unwrap().to_string()
+    };
+    let item = |id: &str| ok(&c, json!({"cmd": "item", "id": id}));
+
+    let id = add("photo.jpg", &jpg);
+    let v = item(&id);
+    assert_eq!((v["taken"].as_i64(), v["taken_off"].as_i64()), (Some(TAKEN_EXIF_MS), Some(540)), "{v}");
+    let id = add("photo.heic", &heic);
+    let v = item(&id);
+    assert_eq!((v["taken"].as_i64(), v["taken_off"].as_i64()), (Some(TAKEN_EXIF_MS), Some(540)), "{v}");
+    let id = add("movie.mp4", &mp4);
+    let v = item(&id);
+    assert_eq!((v["taken"].as_i64(), v["taken_off"].as_i64()), (Some(TAKEN_APPLE_MS), Some(540)), "{v}");
+    let id = add("clock.mp4", &mvhd);
+    let v = item(&id);
+    let off = v["taken_off"].as_i64().expect("mvhd offset");
+    let taken = v["taken"].as_i64().expect("mvhd taken");
+    assert!((-12 * 60..=14 * 60).contains(&off), "{v}");
+    assert_eq!(taken - off * 60_000, 1_704_067_200_000, "{v}");
+
+    // In memory too (a dropped or downloaded file): the explorer answers from the slice.
+    let s = c.session().unwrap();
+    let mvhd_mem = mp4_with_mvhd(1_709_000_000_000);
+    let it = s.add_file(&mvhd_mem, "mem-clock.mp4", None, "").unwrap();
+    let off = it.taken_off.expect("mvhd offset");
+    assert_eq!(it.taken - off as i64 * 60_000, 1_709_000_000_000, "{it:?}");
+
+    // No metadata date: neither field is written.
+    let id = add("plain.png", &png(7, 20, 10));
+    let v = item(&id);
+    assert!(v.get("taken").is_none() && v.get("taken_off").is_none(), "{v}");
+    ok(&c, json!({"cmd": "close"}));
+}
+
+#[test]
+fn folder_import_fills_the_date_taken() {
+    let t = Tmp::new("taken-folder");
+    let root = t.0.join("Pictures");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("exif.jpg"), exif_jpeg("2024:05:01 23:30:00", Some("+09:00"))).unwrap();
+    std::fs::write(root.join("heic.heic"), exif_heif("2024:05:01 23:30:00", Some("+09:00"))).unwrap();
+    std::fs::write(root.join("movie.mp4"), mp4_with_creationdate("2024-03-15T10:20:30.250+09:00")).unwrap();
+    std::fs::write(root.join("plain.png"), png(11, 16, 12)).unwrap();
+    let c = ctl(&t);
+    ok(&c, json!({"v": 1, "cmd": "create", "dir": t.0.join("lib"), "name": "D", "password": "password1"}));
+    let r = ok(&c, json!({"cmd": "folder_import", "path": root}));
+    assert_eq!((r["added"].as_u64(), r["failed"].as_u64(), r["stopped"].as_str()), (Some(4), Some(0), Some("")), "{r}");
+    let all = list_items(&c);
+    for name in ["exif", "heic"] {
+        let v = by_name(&all, name);
+        assert_eq!((v["taken"].as_i64(), v["taken_off"].as_i64()), (Some(TAKEN_EXIF_MS), Some(540)), "{name}: {v}");
+    }
+    let v = by_name(&all, "movie");
+    assert_eq!((v["taken"].as_i64(), v["taken_off"].as_i64()), (Some(TAKEN_APPLE_MS), Some(540)), "{v}");
+    let v = by_name(&all, "plain");
+    assert!(v.get("taken").is_none() && v.get("taken_off").is_none(), "{v}");
+    ok(&c, json!({"cmd": "close"}));
+}
+
+#[test]
+fn eagle_import_fills_the_date_taken() {
+    let t = Tmp::new("taken-eagle");
+    let root = t.0.join("Made.library");
+    std::fs::create_dir_all(root.join("images")).unwrap();
+    let meta = json!({"folders": [], "smartFolders": [], "quickAccess": [], "tagsGroups": [], "applicationVersion": "4.0.0"});
+    std::fs::write(root.join("metadata.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+    let item = |id: &str, name: &str, ext: &str, bytes: &[u8]| {
+        let d = root.join("images").join(format!("{id}.info"));
+        std::fs::create_dir_all(&d).unwrap();
+        let meta = json!({
+            "id": id, "name": name, "size": bytes.len(), "btime": 1_600_000_000_000i64, "mtime": 1_600_000_000_000i64,
+            "ext": ext, "tags": [], "folders": [], "isDeleted": false, "url": "", "annotation": "",
+            "modificationTime": 1_600_000_000_000i64, "lastModified": 1_600_000_000_000i64,
+        });
+        std::fs::write(d.join("metadata.json"), serde_json::to_vec(&meta).unwrap()).unwrap();
+        std::fs::write(d.join(format!("{name}.{ext}")), bytes).unwrap();
+    };
+    item("EAGLEEXIF001", "photo", "jpg", &exif_jpeg("2024:05:01 23:30:00", Some("+09:00")));
+    item("EAGLEMP40001", "movie", "mp4", &mp4_with_creationdate("2024-03-15T10:20:30.250+09:00"));
+    item("EAGLEPLAIN1", "plain", "png", &png(12, 16, 12));
+    let c = ctl(&t);
+    ok(&c, json!({"v": 1, "cmd": "create", "dir": t.0.join("lib"), "name": "E", "password": "password1"}));
+    let o = ok(&c, json!({"cmd": "eagle_import", "path": root}));
+    assert_eq!((o["added"].as_u64(), o["failed"].as_u64(), o["stopped"].as_str()), (Some(3), Some(0), Some("")), "{o}");
+    let all = list_items(&c);
+    let v = by_name(&all, "photo");
+    assert_eq!((v["taken"].as_i64(), v["taken_off"].as_i64()), (Some(TAKEN_EXIF_MS), Some(540)), "{v}");
+    let v = by_name(&all, "movie");
+    assert_eq!((v["taken"].as_i64(), v["taken_off"].as_i64()), (Some(TAKEN_APPLE_MS), Some(540)), "{v}");
+    let v = by_name(&all, "plain");
+    assert!(v.get("taken").is_none() && v.get("taken_off").is_none(), "{v}");
+    ok(&c, json!({"cmd": "close"}));
+}
+
+#[test]
+fn an_address_only_item_gets_the_date_taken_when_filled() {
+    let t = Tmp::new("taken-address");
+    let jpg = exif_jpeg("2024:05:01 23:30:00", Some("+09:00"));
+    let web = vec![("https://example.com/photo.jpg", Page::Media(jpg, "photo.jpg".into()))];
+    let (c, s, _) = link_library(&t, web);
+    let a = s.add_address("https://example.com/photo.jpg", None).unwrap();
+    assert!(a.taken == 0 && a.taken_off.is_none());
+    assert_eq!(s.fill_address_items(), 1);
+    let it = s.item_of(&a.id).unwrap();
+    assert!(!it.link && it.has_original(), "{it:?}");
+    assert_eq!((it.taken, it.taken_off), (TAKEN_EXIF_MS, Some(540)), "{it:?}");
+    ok(&c, json!({"cmd": "close"}));
+}

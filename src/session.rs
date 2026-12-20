@@ -1753,11 +1753,14 @@ impl Session {
             ext = "jpg".into();
         }
         let now = now_ms() as i64;
+        let taken = taken_of_bytes(bytes, now);
         let mut f = FileInfo {
             mime: image::guess_format(bytes).map(|g| g.to_mime_type().to_string()).unwrap_or_else(|_| mime_for_ext(&ext).to_string()),
             ext,
             size: bytes.len() as u64,
             added: now,
+            taken: taken.map_or(0, |t| t.taken),
+            taken_off: taken.and_then(|t| t.taken_off),
             fk: crypto::b64e(&fk),
             ch,
             ..Default::default()
@@ -2170,6 +2173,100 @@ impl Drop for Session {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
         self.stop_sync();
+    }
+}
+
+/// The date taken from a file's own metadata, with its bytes in memory.
+fn taken_of_bytes(bytes: &[u8], now_ms: i64) -> Option<gleanash_core::taken::Taken> {
+    use gleanash_core::taken::{Explorer, Step, PREFIX};
+    let prefix_len = bytes.len().min(PREFIX);
+    let mut ex = Explorer::new(&bytes[..prefix_len], bytes.len() as u64, now_ms);
+    loop {
+        match ex.step() {
+            Step::Need { offset, len } => {
+                let start = offset as usize;
+                let end = start.saturating_add(len as usize).min(bytes.len());
+                ex.feed(bytes.get(start..end).unwrap_or(&[]));
+            }
+            Step::NeedOffset { utc_ms } => ex.feed_offset(local_offset_minutes(utc_ms)),
+            Step::Done(t) => return t,
+        }
+    }
+}
+
+/// [`taken_of_bytes`] for a file on disk, reading only the ranges the
+/// explorer asks for.
+fn taken_of_path(path: &Path, now_ms: i64) -> Option<gleanash_core::taken::Taken> {
+    use gleanash_core::taken::{Explorer, Step, PREFIX};
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let prefix_len = len.min(PREFIX as u64) as usize;
+    let mut prefix = vec![0u8; prefix_len];
+    if prefix_len > 0 {
+        f.read_exact(&mut prefix).ok()?;
+    }
+    let mut ex = Explorer::new(&prefix, len, now_ms);
+    loop {
+        match ex.step() {
+            Step::Need { offset, len } => {
+                let mut buf = vec![0u8; len as usize];
+                f.seek(SeekFrom::Start(offset)).ok()?;
+                let mut n = 0;
+                while n < buf.len() {
+                    match f.read(&mut buf[n..]) {
+                        Ok(0) => break,
+                        Ok(k) => n += k,
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => return None,
+                    }
+                }
+                buf.truncate(n);
+                ex.feed(buf);
+            }
+            Step::NeedOffset { utc_ms } => ex.feed_offset(local_offset_minutes(utc_ms)),
+            Step::Done(t) => return t,
+        }
+    }
+}
+
+/// The computer's UTC offset in minutes east at `utc_ms` (the date's DST
+/// rules apply). Non-Windows builds have no offset yet (0).
+fn local_offset_minutes(utc_ms: i64) -> i16 {
+    let Some(dt) = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(utc_ms) else { return 0 };
+    #[cfg(windows)]
+    {
+        use chrono::{Datelike, Timelike};
+        use windows_sys::Win32::Foundation::SYSTEMTIME;
+        use windows_sys::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
+        let utc = SYSTEMTIME {
+            wYear: dt.year().clamp(1, 9999) as u16,
+            wMonth: dt.month() as u16,
+            wDayOfWeek: dt.weekday().num_days_from_sunday() as u16,
+            wDay: dt.day() as u16,
+            wHour: dt.hour() as u16,
+            wMinute: dt.minute() as u16,
+            wSecond: dt.second() as u16,
+            wMilliseconds: dt.timestamp_subsec_millis() as u16,
+        };
+        let mut local = SYSTEMTIME::default();
+        let ok = unsafe { SystemTimeToTzSpecificLocalTime(std::ptr::null(), &utc, &mut local) };
+        if ok == 0 {
+            return 0;
+        }
+        let secs = |t: &SYSTEMTIME| -> Option<i64> {
+            let d = chrono::NaiveDate::from_ymd_opt(i32::from(t.wYear), u32::from(t.wMonth), u32::from(t.wDay))?;
+            let dt = d.and_hms_milli_opt(u32::from(t.wHour), u32::from(t.wMinute), u32::from(t.wSecond), u32::from(t.wMilliseconds))?;
+            Some(dt.and_utc().timestamp())
+        };
+        let Some(local_s) = secs(&local) else { return 0 };
+        let Some(utc_s) = secs(&utc) else { return 0 };
+        ((local_s - utc_s) / 60).clamp(i16::MIN as i64, i16::MAX as i64) as i16
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dt;
+        0
     }
 }
 
