@@ -377,7 +377,7 @@ fn scenarios(base: &Path, ws: &str) {
     let pic = png(77, 64);
     for s in [&a.s, &b.s] {
         let p = pic.clone();
-        *s.fetcher.lock().unwrap() = Arc::new(move |_u: &str| Ok(crate::fetch::Page::Media(p.clone(), "cat.png".into())));
+        *s.fetcher.lock().unwrap() = Arc::new(move |_u: &str, _| Ok(crate::fetch::Page::Media(p.clone(), "cat.png".into())));
         assert_eq!(s.fill_address_items(), 1);
     }
     let (fa, fb) = (a.s.item_of(&u.id).unwrap().fk, b.s.item_of(&u.id).unwrap().fk);
@@ -406,7 +406,7 @@ fn scenarios(base: &Path, ws: &str) {
     // Either desktop may serve the request (A still had the cat's fetcher).
     for d in [&a, &c] {
         let p2 = png(78, 64);
-        *d.s.fetcher.lock().unwrap() = Arc::new(move |_u: &str| Ok(crate::fetch::Page::Media(p2.clone(), "dog.png".into())));
+        *d.s.fetcher.lock().unwrap() = Arc::new(move |_u: &str, _| Ok(crate::fetch::Page::Media(p2.clone(), "dog.png".into())));
     }
     b.s.ask_fetch("https://example.invalid/dog.png", &v.id).unwrap();
     wait("filled by a desktop for B", 30, || b.win.item(&v.id).is_some_and(|i| i.ext == "png" && i.width == 64));
@@ -419,7 +419,7 @@ fn scenarios(base: &Path, ws: &str) {
     let mut big = vec![];
     image::load_from_memory(&small).unwrap().resize_exact(120, 120, image::imageops::FilterType::Triangle).write_to(&mut std::io::Cursor::new(&mut big), image::ImageFormat::Png).unwrap();
     let p = big.clone();
-    *a.s.fetcher.lock().unwrap() = Arc::new(move |_u: &str| Ok(crate::fetch::Page::Media(p.clone(), "big.png".into())));
+    *a.s.fetcher.lock().unwrap() = Arc::new(move |_u: &str, _| Ok(crate::fetch::Page::Media(p.clone(), "big.png".into())));
     let from = "https://example.invalid/small.png";
     let (d, _) = a.s.add_dropped(&small, "small.png", None, from, vec![from.into()], false).unwrap();
     wait("C holds what was dropped", 60, || c.s.read_file(&d.id, "original").ok().as_ref() == Some(&small));

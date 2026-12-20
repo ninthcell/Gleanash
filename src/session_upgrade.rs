@@ -116,11 +116,11 @@ impl Upgrade {
     fn download(&self, fetch: &session_link::Fetcher, held: &[u8]) -> Option<Found> {
         match &self.held {
             Held::Original { rendered } => self.from.iter().find_map(|address| {
-                let (bytes, name) = fetch(address).ok()?.picture()?;
+                let (bytes, name) = fetch(address, None).ok()?.picture()?;
                 better(held, &bytes, *rendered).then(|| Found::File(bytes, name_of(&name, address).unwrap_or_default()))
             }),
             Held::Preview(_) => self.from.iter().find_map(|address| {
-                let page = fetch(address).ok()?;
+                let page = fetch(address, None).ok()?;
                 let title = page.title().to_string();
                 let picture = page.picture().map(|p| p.0).filter(|b| better(held, b, false));
                 (!title.is_empty() || picture.is_some()).then(|| Found::Page(title, picture))

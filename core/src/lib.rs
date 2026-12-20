@@ -8,6 +8,7 @@
 //!   merge of sibling versions, the folder tree and locked-folder rules (§3).
 //! - [`dedupe`]: entries with equal content shown as one (a view-level
 //!   merge across records) and its edit plans.
+//! - [`cite`]: paper metadata of an item (the `cite` field) and its limits.
 //! - [`clip`]: items that name a span of a video.
 //! - [`board`]: mood boards, items whose elements point at other items
 //! - [`link`]: link items, a web page with a preview and no original, and
@@ -22,6 +23,7 @@
 //! and seal / open payloads themselves. Builds for `wasm32-unknown-unknown`.
 
 pub mod board;
+pub mod cite;
 pub mod clip;
 pub mod dedupe;
 pub mod embedlink;

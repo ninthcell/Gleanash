@@ -8,7 +8,7 @@
 //! `(dot, plaintext)` pairs or an `open` callback.
 //!
 //! Rules (§3.3):
-//! - `name`, `star`, `annotation`, `url`, `deleted` (trash), folder `name`,
+//! - `name`, `star`, `annotation`, `cite`, `url`, `deleted` (trash), folder `name`,
 //!   `color`, `parent`, `lock`, meta fields: the larger stamp wins.
 //! - tags and folder membership: per element, present iff add ≥ remove.
 //! - elements of a mood board (`_board`, [`crate::board`]): per element id the
@@ -249,6 +249,10 @@ pub struct ItemDoc {
     pub star: u8,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub annotation: String,
+    /// Paper metadata ([`crate::cite`]): its own item field with a stamp in
+    /// `_h.cite`, merged like `annotation`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cite: Option<crate::cite::Cite>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub url: String,
     /// In the trash since (ms); 0 = not in the trash.
@@ -281,6 +285,8 @@ pub struct ItemView {
     pub name: String,
     pub star: u8,
     pub annotation: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cite: Option<crate::cite::Cite>,
     pub url: String,
     pub deleted: i64,
     pub file: FileInfo,
@@ -345,6 +351,14 @@ impl ItemDoc {
     pub fn set_annotation(&mut self, v: &str, c: &mut Clock, now_ms: u64) {
         self.annotation = v.into();
         self.set_stamp("annotation", c, now_ms);
+    }
+    /// Set (or clear) the paper metadata; `Some` is tidied first.
+    pub fn set_cite(&mut self, v: Option<crate::cite::Cite>, c: &mut Clock, now_ms: u64) {
+        self.cite = v.map(|mut x| {
+            x.tidy();
+            x
+        });
+        self.set_stamp("cite", c, now_ms);
     }
     pub fn set_url(&mut self, v: &str, c: &mut Clock, now_ms: u64) {
         self.url = v.into();
@@ -416,6 +430,7 @@ impl ItemDoc {
             name: self.name.clone(),
             star: self.star,
             annotation: self.annotation.clone(),
+            cite: self.cite.as_ref().map(crate::cite::Cite::shown),
             url: self.url.clone(),
             deleted: self.deleted,
             file: self.file.shown(),
@@ -442,6 +457,7 @@ pub fn merge_item(sibs: &[(Dot, ItemDoc)]) -> Option<ItemDoc> {
     out.name = s[winner(&s, "name")].1.name.clone();
     out.star = s[winner(&s, "star")].1.star;
     out.annotation = s[winner(&s, "annotation")].1.annotation.clone();
+    out.cite = s[winner(&s, "cite")].1.cite.clone();
     out.url = s[winner(&s, "url")].1.url.clone();
     out.deleted = s[winner(&s, "deleted")].1.deleted;
     out.file = s[winner(&s, "file")].1.file.clone();
@@ -1787,6 +1803,107 @@ mod tests {
         assert_eq!((&m.rest["mood"], &m.rest["depth"]), (&serde_json::json!("calm"), &serde_json::json!(16)));
         let (w, _) = crate::dedupe::plan_edit(&[("r1".into(), x.clone()), ("r2".into(), y.clone())], &mut Clock::new("C"), 20, |d, c, now| d.set_name("z", c, now));
         assert_eq!(w.iter().map(|(_, d)| (d.rest["mood"].clone(), d.rest["depth"].clone())).collect::<Vec<_>>(), [(serde_json::json!("calm"), serde_json::json!(16)), (serde_json::json!("calm"), serde_json::json!(32))]);
+    }
+
+    #[test]
+    fn cite_is_an_item_field_merged_by_its_own_stamp() {
+        let (mut ca, mut cb) = (Clock::new("A"), Clock::new("B"));
+        let x = base(&mut ca);
+        assert!(!serde_json::to_string(&x).unwrap().contains("\"cite\""));
+        let first = crate::cite::Cite {
+            r#type: "article-journal".into(),
+            title: "First paper".into(),
+            author: vec![crate::cite::Name { family: "Kim".into(), given: "Mina".into(), literal: String::new() }],
+            issued: "2024-05".into(),
+            ..Default::default()
+        };
+        let mut a = x.clone();
+        a.set_cite(Some(first.clone()), &mut ca, 200);
+        assert_eq!(a.cite.as_ref(), Some(&first));
+        assert!(a.h.contains_key("cite"), "its own stamp");
+        assert_ne!(a.h.get("cite"), a.h.get("file"), "not the file group's stamp");
+        let json = serde_json::to_string(&a).unwrap();
+        assert!(json.contains("\"cite\":{"));
+        assert!(json.contains("\"cite\":\""), "the stamp is in _h");
+        assert_eq!(serde_json::from_str::<ItemDoc>(&json).unwrap(), a);
+
+        let mut b = x.clone();
+        b.set_cite(Some(crate::cite::Cite { title: "Second paper".into(), ..Default::default() }), &mut cb, 300);
+        let m = merge_item(&[(d("A", 1), a.clone()), (d("B", 1), b.clone())]).unwrap();
+        assert_eq!(m.cite.as_ref().unwrap().title, "Second paper", "larger stamp wins the whole value");
+        assert_eq!(merge_item(&[(d("B", 1), b.clone()), (d("A", 1), a.clone())]).unwrap().cite, m.cite, "order-free");
+
+        // A later clear (None) wins too.
+        let mut c = x.clone();
+        c.set_cite(None, &mut ca, 400);
+        let m = merge_item(&[(d("A", 1), b), (d("B", 1), c)]).unwrap();
+        assert_eq!(m.cite, None);
+
+        // What the view hands on is filtered like `Cite::shown`.
+        let mut bad = a;
+        bad.cite = Some(crate::cite::Cite { title: "a\u{0001}\n b".into(), ..Default::default() });
+        let view = bad.view("x");
+        assert_eq!(view.cite.unwrap().title, "a b");
+        assert_eq!(bad.cite.unwrap().title, "a\u{0001}\n b", "the stored value is not changed");
+    }
+
+    #[test]
+    fn old_app_keeps_cite_in_rest_and_it_survives_a_rewrite_and_merge() {
+        let mut c = Clock::new("A");
+        let mut new = base(&mut c);
+        let cite = crate::cite::Cite {
+            r#type: "paper-conference".into(),
+            title: "Attention Is All You Need".into(),
+            author: vec![crate::cite::Name { literal: "OpenAI".into(), ..Default::default() }],
+            issued: "2017".into(),
+            ..Default::default()
+        };
+        new.set_cite(Some(cite.clone()), &mut c, 200);
+        let cite_stamp = new.h.get("cite").cloned().unwrap();
+
+        // An app that does not know `cite` keeps it in `rest` (and `_h.cite`
+        // stays in its stamps), renames the item and writes the record back.
+        let mut old = new.clone();
+        let kept = serde_json::to_value(old.cite.take()).unwrap();
+        old.rest.insert("cite".into(), kept);
+        old.set_name("renamed by old", &mut c, 300);
+        let json = serde_json::to_string(&old).unwrap();
+        assert!(json.contains("\"cite\":{"), "{json}");
+        assert!(json.contains(&format!("\"cite\":\"{cite_stamp}\"")), "{json}");
+
+        // The new app reads its rewrite: the field is recognized again, not rest.
+        let back: ItemDoc = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.cite.as_ref(), Some(&cite));
+        assert_eq!(back.h.get("cite"), Some(&cite_stamp));
+        assert!(back.rest.is_empty(), "no longer an unknown field: {:?}", back.rest);
+        assert_eq!(back.name, "renamed by old");
+
+        // Merging with another device's edit keeps it, and a newer cite wins.
+        let mut co = Clock::new("B");
+        let mut other = new.clone();
+        other.set_name("renamed elsewhere", &mut co, 250);
+        let m = merge_item(&[(d("A", 1), back.clone()), (d("B", 1), other)]).unwrap();
+        assert_eq!(m.cite.as_ref(), Some(&cite));
+        assert_eq!(m.name, "renamed by old");
+
+        let mut newer = new.clone();
+        let mut cb = Clock::new("B");
+        newer.set_cite(Some(crate::cite::Cite { title: "newer paper".into(), ..Default::default() }), &mut cb, 400);
+        let m = merge_item(&[(d("A", 1), back), (d("B", 1), newer)]).unwrap();
+        assert_eq!(m.cite.unwrap().title, "newer paper");
+    }
+
+    #[test]
+    fn merged_entry_takes_the_representatives_cite() {
+        let mut c = Clock::new("A");
+        let mut r1 = base(&mut c);
+        r1.set_cite(Some(crate::cite::Cite { title: "representative".into(), ..Default::default() }), &mut c, 200);
+        let mut r2 = base(&mut c);
+        let mut cb = Clock::new("B");
+        r2.set_cite(Some(crate::cite::Cite { title: "newer member".into(), ..Default::default() }), &mut cb, 400);
+        let m = crate::dedupe::merge_entry(&[("r2", &r2), ("r1", &r1)]).unwrap();
+        assert_eq!(m.cite.as_ref().unwrap().title, "representative");
+        assert_eq!(m.h.get("cite"), r1.h.get("cite"));
     }
 
     fn seal(key: Option<&str>, plain: &impl Serialize) -> String {

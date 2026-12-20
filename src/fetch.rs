@@ -8,10 +8,12 @@
 
 use crate::embedlink::{embed_link, web_url};
 use crate::i18n::tr;
+use crate::paper::{Endpoints, Limiter, PdfGate};
+use gleanash_core::cite::Cite;
 use gleanash_core::link::tidy_url;
 use std::io::Read;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use ureq::config::Config;
 use ureq::http::Uri;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
@@ -111,6 +113,9 @@ pub enum Page {
     Image(Vec<u8>, String, String),
     /// A page with no picture: its title.
     NoImage(String),
+    /// A paper link: its PDF (bytes, file name) when one was found, its
+    /// metadata and the page the information came from.
+    Paper { pdf: Option<(Vec<u8>, String)>, cite: Cite, page_url: String },
 }
 
 pub fn not_found() -> String {
@@ -130,21 +135,22 @@ fn agent(also: Option<SocketAddr>) -> ureq::Agent {
     ureq::Agent::with_parts(config, DefaultConnector::default(), PublicOnly { also, ..Default::default() })
 }
 
-struct Got {
-    body: Vec<u8>,
-    content_type: String,
+pub(crate) struct Got {
+    pub body: Vec<u8>,
+    pub content_type: String,
+    pub content_disposition: String,
     /// Where the redirects ended (`url` itself when there were none).
-    final_url: String,
+    pub final_url: String,
 }
 
 /// A failed download: `answered` when the server did answer (an HTTP error status).
-struct Failed {
-    answered: bool,
-    message: String,
+pub(crate) struct Failed {
+    pub answered: bool,
+    pub message: String,
 }
 
-fn get(agent: &ureq::Agent, url: &str) -> Result<Got, Failed> {
-    let resp = agent.get(url).call().map_err(|e| Failed {
+fn failed(e: ureq::Error) -> Failed {
+    Failed {
         answered: matches!(e, ureq::Error::StatusCode(_)),
         message: match e {
             ureq::Error::Other(o) if o.is::<Blocked>() => blocked_message().to_string(),
@@ -152,22 +158,54 @@ fn get(agent: &ureq::Agent, url: &str) -> Result<Got, Failed> {
             ureq::Error::Timeout(_) => tr("응답이 없습니다 (시간 초과)").to_string(),
             o => o.to_string(),
         },
-    })?;
+    }
+}
+
+/// One GET through the public-only agent, with an optional Referer and Accept,
+/// spaced per host by `limiter`. `max` caps the body at that many bytes (the
+/// ordinary page and file limits apply when it is None).
+pub(crate) fn get_in(
+    agent: &ureq::Agent,
+    url: &str,
+    referer: Option<&str>,
+    accept: Option<&str>,
+    max: Option<u64>,
+    limiter: &mut Limiter,
+) -> Result<Got, Failed> {
+    if !limiter.before(url) {
+        return Err(Failed { answered: false, message: "this site failed too many times".into() });
+    }
+    let mut req = agent.get(url);
+    if let Some(r) = referer {
+        req = req.header("Referer", r);
+    }
+    if let Some(a) = accept {
+        req = req.header("Accept", a);
+    }
+    let resp = req.call().map_err(failed)?;
     let content_type = resp.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
+    let content_disposition = resp.headers().get("content-disposition").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let end = resp.get_uri();
     let moved = url.parse::<ureq::http::Uri>().map_or(true, |u| u != *end);
     let final_url = Some(end.to_string()).filter(|e| moved && web_url(e)).unwrap_or_else(|| url.to_string());
     let mut body = resp.into_body();
-    let out = read_body(body.with_config().limit(LIMIT).reader(), &content_type).map_err(|e| Failed { answered: false, message: e.to_string() })?;
-    Ok(Got { body: out, content_type, final_url })
+    let out = match max {
+        Some(n) => {
+            let mut buf = Vec::new();
+            body.with_config().limit(n).reader().read_to_end(&mut buf).map_err(|e| Failed { answered: false, message: e.to_string() })?;
+            buf
+        }
+        None => read_body(body.with_config().limit(LIMIT).reader(), &content_type).map_err(|e| Failed { answered: false, message: e.to_string() })?,
+    };
+    Ok(Got { body: out, content_type, content_disposition, final_url })
 }
 
-/// An answer's bytes: a picture, video or sound file whole (up to [`LIMIT`], past it the reader fails), anything
+/// An answer's bytes: a picture, video, sound or PDF file whole (up to [`LIMIT`], past it the reader fails), anything
 /// else (a page) only as far as it is looked at ([`HTML_LIMIT`]): a big page costs no more memory than that.
 fn read_body(mut r: impl Read, content_type: &str) -> std::io::Result<Vec<u8>> {
     let mut out = Vec::new();
     (&mut r).take(HTML_LIMIT as u64).read_to_end(&mut out)?;
-    if out.len() == HTML_LIMIT && is_media(content_type, &out) {
+    if out.len() == HTML_LIMIT && (is_media(content_type, &out) || is_pdf(content_type, &out)) {
         r.read_to_end(&mut out)?;
     }
     Ok(out)
@@ -175,7 +213,7 @@ fn read_body(mut r: impl Read, content_type: &str) -> std::io::Result<Vec<u8>> {
 
 /// The `<meta>` tags of a page as (key, content): the key is the tag's
 /// `property`, `name`, `itemprop` or `http-equiv`, in lower case.
-fn metas(html: &str) -> Vec<(String, String)> {
+pub(crate) fn metas(html: &str) -> Vec<(String, String)> {
     let lower = html.to_ascii_lowercase();
     let b = html.as_bytes();
     let space = |c: u8| c.is_ascii_whitespace() || c == b'/';
@@ -245,12 +283,12 @@ fn metas(html: &str) -> Vec<(String, String)> {
 }
 
 /// The content of the first of `keys` that has one.
-fn meta<'a>(metas: &'a [(String, String)], keys: &[&str]) -> Option<&'a str> {
+pub(crate) fn meta<'a>(metas: &'a [(String, String)], keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|k| metas.iter().find(|(key, v)| key == k && !v.trim().is_empty()).map(|(_, v)| v.trim()))
 }
 
 /// HTML character references: the named ones titles and addresses use, and the numeric ones.
-fn unescape(s: &str) -> String {
+pub(crate) fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(at) = rest.find('&') {
@@ -319,7 +357,7 @@ fn page_title(html: &str, metas: &[(String, String)], x: bool) -> String {
     t.chars().take(TITLE_LIMIT).collect()
 }
 
-fn absolute(u: &str, base: &str) -> String {
+pub(crate) fn absolute(u: &str, base: &str) -> String {
     if u.starts_with("http://") || u.starts_with("https://") {
         return u.to_string();
     }
@@ -352,6 +390,128 @@ fn is_media(content_type: &str, h: &[u8]) -> bool {
     content_type.starts_with("video/") || content_type.starts_with("audio/") || is_picture(content_type, h)
 }
 
+/// How far into the body a PDF header may appear.
+const PDF_HEAD: usize = 1024;
+
+/// Is the answer a PDF? The body must carry the `%PDF-` mark near its start, whatever
+/// the server calls it (a bot-check page may come with `Content-Type: application/pdf`).
+pub(crate) fn is_pdf(content_type: &str, h: &[u8]) -> bool {
+    let ct = content_type.split(';').next().unwrap_or("").trim();
+    let named = ct.is_empty()
+        || ct.eq_ignore_ascii_case("application/pdf")
+        || ct.eq_ignore_ascii_case("application/x-pdf")
+        || ct.eq_ignore_ascii_case("application/octet-stream");
+    let head = &h[..h.len().min(PDF_HEAD)];
+    named && head.windows(5).any(|w| w == b"%PDF-")
+}
+
+/// The parameters of a `Content-Disposition` header as (lower-case name, value).
+fn disposition_params(header: &str) -> Vec<(String, String)> {
+    let mut parts = Vec::new();
+    let mut cur = String::new();
+    let mut quoted = false;
+    let mut chars = header.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                cur.push(c);
+            }
+            '\\' if quoted => {
+                cur.push(c);
+                if let Some(n) = chars.next() {
+                    cur.push(n);
+                }
+            }
+            ';' if !quoted => parts.push(std::mem::take(&mut cur)),
+            _ => cur.push(c),
+        }
+    }
+    parts.push(cur);
+    let mut out = Vec::new();
+    for part in parts.into_iter().skip(1) {
+        let Some((k, v)) = part.split_once('=') else { continue };
+        let text = unquote(v.trim());
+        out.push((k.trim().to_ascii_lowercase(), text));
+    }
+    out
+}
+
+fn unquote(v: &str) -> String {
+    if v.len() >= 2 && v.starts_with('"') && v.ends_with('"') {
+        let mut out = String::new();
+        let mut esc = false;
+        for c in v[1..v.len() - 1].chars() {
+            if esc {
+                out.push(c);
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    } else {
+        v.to_string()
+    }
+}
+
+fn hex_digit(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
+
+/// An RFC 5987 value (`UTF-8''%EA%B8%80.pdf`).
+fn decode_rfc5987(v: &str) -> Option<String> {
+    let mut parts = v.splitn(3, '\'');
+    let charset = parts.next()?;
+    parts.next()?;
+    let value = parts.next()?;
+    if !charset.eq_ignore_ascii_case("utf-8") {
+        return None;
+    }
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hi = hex_digit(*bytes.get(i + 1)?)?;
+            let lo = hex_digit(*bytes.get(i + 2)?)?;
+            out.push(hi << 4 | lo);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// No path separators or control characters.
+fn clean_file_name(name: &str) -> String {
+    name.chars().filter(|c| !c.is_control() && *c != '/' && *c != '\\').collect::<String>().trim().to_string()
+}
+
+/// The file name of a PDF: `Content-Disposition` (`filename*`, else `filename`), else the
+/// address's last piece; always with a `.pdf` extension.
+pub(crate) fn pdf_file_name(disposition: &str, url: &str) -> String {
+    let params = disposition_params(disposition);
+    let extended = params.iter().find(|(k, _)| k == "filename*").and_then(|(_, v)| decode_rfc5987(v));
+    let plain = params.into_iter().find(|(k, _)| k == "filename").map(|(_, v)| v);
+    let raw = extended.or(plain).unwrap_or_else(|| file_name(url));
+    let clean = clean_file_name(&raw);
+    if clean.to_ascii_lowercase().ends_with(".pdf") {
+        clean
+    } else {
+        format!("{clean}.pdf")
+    }
+}
+
 /// Where a `t.co` page sends a browser: it answers one with a page, not a redirect.
 fn refresh_target(metas: &[(String, String)]) -> Option<String> {
     let content = meta(metas, &["refresh"])?;
@@ -375,14 +535,42 @@ pub fn video_page(url: &str, image: Option<&str>) -> bool {
     is_video(embed_link(url).map(|l| l.site), image)
 }
 
+#[cfg(test)]
 fn fetch_with(agent: &ureq::Agent, url: &str) -> Result<Page, String> {
-    let url = tidy_url(url);
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
+    fetch_with_in(agent, url, &mut Limiter::none(), &Endpoints::default(), None)
+}
+
+pub(crate) fn fetch_with_in(
+    agent: &ureq::Agent,
+    raw_url: &str,
+    limiter: &mut Limiter,
+    endpoints: &Endpoints,
+    gate: Option<&PdfGate<'_>>,
+) -> Result<Page, String> {
+    let url = tidy_url(raw_url);
+    let link = crate::paper::paper_link(&url);
+    let web = url.starts_with("http://") || url.starts_with("https://");
+    if link.is_none() && !web {
         return Err(tr("웹 주소가 아닙니다").into());
     }
-    let mut got = get(agent, &url).map_err(|e| e.message)?;
+    // A `doi:` address has no scheme of its own: its information page is the address to fetch.
+    let target = match &link {
+        Some(l) if !web => l.page.clone(),
+        _ => url.clone(),
+    };
+    let deadline = Instant::now() + crate::paper::TOTAL_LIMIT;
+    let first = get_in(agent, &target, None, None, None, limiter);
+    limiter.note(&target, first.is_ok());
+    let mut got = match crate::paper::resolve(agent, &url, link, &target, first, limiter, endpoints, deadline, gate)? {
+        crate::paper::Outcome::Page(page) => return Ok(page),
+        crate::paper::Outcome::Other(got) => got,
+    };
     if is_media(&got.content_type, &got.body) {
         return Ok(Page::Media(got.body, file_name(&url)));
+    }
+    if is_pdf(&got.content_type, &got.body) {
+        let name = pdf_file_name(&got.content_disposition, &url);
+        return Ok(Page::Media(got.body, name));
     }
     if !got.content_type.contains("html") {
         return Err(not_found());
@@ -392,7 +580,9 @@ fn fetch_with(agent: &ureq::Agent, url: &str) -> Result<Page, String> {
     let mut tags = metas(&html);
     if got.final_url.split("://").nth(1).is_some_and(|r| r.starts_with("t.co/")) {
         if let Some(next) = refresh_target(&tags) {
-            got = get(agent, &next).map_err(|e| e.message)?;
+            let r = get_in(agent, &next, None, None, None, limiter);
+            limiter.note(&next, r.is_ok());
+            got = r.map_err(|e| e.message)?;
             html = text(&got);
             tags = metas(&html);
         }
@@ -406,11 +596,15 @@ fn fetch_with(agent: &ureq::Agent, url: &str) -> Result<Page, String> {
     // answer without a picture is a page without one.
     let thumb = match image {
         None => None,
-        Some(i) => match get(agent, &i) {
-            Ok(g) => is_picture(&g.content_type, &g.body).then(|| (g.body, file_name(&i))),
-            Err(e) if e.answered => None,
-            Err(e) => return Err(e.message),
-        },
+        Some(i) => {
+            let r = get_in(agent, &i, None, None, None, limiter);
+            limiter.note(&i, r.is_ok());
+            match r {
+                Ok(g) => is_picture(&g.content_type, &g.body).then(|| (g.body, file_name(&i))),
+                Err(e) if e.answered => None,
+                Err(e) => return Err(e.message),
+            }
+        }
     };
     Ok(match thumb {
         thumb if video => Page::Link { title, thumb, final_url: got.final_url },
@@ -428,9 +622,19 @@ fn test_allow() -> Option<SocketAddr> {
     on.then(|| std::env::var("GLEANASH_TEST_FETCH_ALLOW").ok()?.parse().ok()).flatten()
 }
 
+/// What is at `url`; `open_copy` is the "find an open copy" setting (when off,
+/// a paper's DOI is never sent to OpenAlex), and `gate` can stop a paper's PDF
+/// download once its metadata is known.
+pub(crate) fn fetch_page_with(url: &str, open_copy: bool, gate: Option<&PdfGate<'_>>) -> Result<Page, String> {
+    let agent = agent(test_allow());
+    crate::paper::with_round(|limiter| {
+        fetch_with_in(&agent, url, limiter, &Endpoints { open_copy, ..Default::default() }, gate)
+    })
+}
+
 /// What is at `url`.
 pub fn fetch_page(url: &str) -> Result<Page, String> {
-    fetch_with(&agent(test_allow()), url)
+    fetch_page_with(url, true, None)
 }
 
 impl Page {
@@ -439,7 +643,7 @@ impl Page {
         match self {
             Page::Media(b, name) | Page::Image(b, name, _) => Some((b, name)),
             Page::Link { thumb, .. } => thumb,
-            Page::NoImage(_) => None,
+            Page::NoImage(_) | Page::Paper { .. } => None,
         }
     }
 
@@ -447,7 +651,7 @@ impl Page {
     pub fn title(&self) -> &str {
         match self {
             Page::Link { title, .. } | Page::Image(_, _, title) | Page::NoImage(title) => title,
-            Page::Media(..) => "",
+            Page::Media(..) | Page::Paper { .. } => "",
         }
     }
 }

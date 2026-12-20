@@ -95,7 +95,7 @@ await new Promise((res) => run(`LM.load`)(res));
 const page = REC.pairs.find((p) => p.req.cmd === "list" && p.req.query.view === "all" && p.ans.ok && p.ans.result.total === 2).ans.result;
 check("LM: the list as the dispatcher ordered it", stable(run("S").list.map((i) => i.id)) === stable(page.items.map((i) => i.id)), run("S").list.map((i) => i.id));
 const it0 = run("S").list[0];
-check("items normalized: every shared field present, defaults filled", ["tags", "folders", "palette", "palette_w", "members"].every((k) => Array.isArray(it0[k])) && typeof it0.annotation === "string" && it0.file === true && typeof it0.star === "number" && typeof it0.taken === "number" && it0.taken_off === null);
+check("items normalized: every shared field present, defaults filled", ["tags", "folders", "palette", "palette_w", "members"].every((k) => Array.isArray(it0[k])) && typeof it0.annotation === "string" && it0.cite === null && it0.file === true && typeof it0.star === "number" && typeof it0.taken === "number" && it0.taken_off === null);
 check("no key material in what the screens get", !JSON.stringify(run("S").list).includes('"fk"'));
 check("get(id) is the last seen entry", src.get(it0.id) === it0);
 run(`S.view = "trash";`);
@@ -126,6 +126,13 @@ for (const p of recFilters) {
   check(`phone (WASM source): filters ${JSON.stringify(p.req.query.filters)} → the dispatcher's list`, stable(r.items.map((i) => i.id)) === stable(p.ans.result.items.map((i) => i.id)), r.items.map((i) => i.id));
 }
 check("phone: counts by file type for the popover", stable(run("HWasmSource").counts().exts) === stable([["png", 2]]), run("HWasmSource").counts().exts);
+// Search reads `cite`: title, author family or literal, container, doi, arxiv and abstract.
+{
+  const it = ctx.__lib.items.find((x) => !x.deleted);
+  it.cite = { type: "article-journal", title: "Attention Paper", author: [{ family: "Vaswani" }, { literal: "OpenAI" }], container: "NeurIPS", doi: "10.1234/abc", arxiv: "1706.03762", abstract: "sequence transduction" };
+  const hits = (q) => run(`HWasmSource.list(${JSON.stringify({ view: "all", search: q, filters: {}, sort: "added", desc: true })}, 0, 1000)`).items.map((x) => x.id);
+  check("phone: search reads cite fields", ["Attention", "Vaswani", "OpenAI", "NeurIPS", "10.1234/abc", "1706.03762", "transduction"].every((q) => hits(q).includes(it.id)) && hits("not-in-any-cite").length === 0, it.cite);
+}
 run(`S.lib = null;`);
 
 // ---------------------------------------------------------------- the colour filter: the same fixed vectors as src/listing.rs `color_vectors`

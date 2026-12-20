@@ -148,7 +148,9 @@ const HWasmSource = (() => {
     else if (v.startsWith("tag:")) { const tg = v.slice(4); items = items.filter((i) => i.tags.includes(tg)); }
     const words = (q.search || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
     if (words.length) items = items.filter((i) => {
-      const hay = (i.name + "." + i.ext + " " + i.tags.join(" ") + " " + i.annotation + " " + i.url).toLowerCase();
+      const c = i.cite;
+      const cites = c ? [c.title, ...(c.author || []).map((a) => a.family || a.literal || ""), c.container, c.doi, c.arxiv, c.abstract] : [];
+      const hay = (i.name + "." + i.ext + " " + i.tags.join(" ") + " " + i.annotation + " " + i.url + (c ? " " + cites.filter(Boolean).join(" ") : "")).toLowerCase();
       return words.every((w) => hay.includes(w.replace(/^#/, "")));
     });
     // The filter popover: every tag, any of the folders (with their sub-folders), any of the
@@ -344,6 +346,14 @@ const HWasmSource = (() => {
       try { return syncWhereText(); } catch (_) { return t("이 파일은 아직 이 기기에 없습니다"); }
     },
     pendingState: (id) => syncPendingState(id),
+    /** Can "PDF 다시 찾기" run now? Gleanash Go needs a connected desktop and the network; with no desktop says why. */
+    refindState() {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, why: t("오프라인") };
+      const st = typeof SYNC !== "undefined" ? SYNC.st : null;
+      const desktop = ((st && st.peers) || []).some((p) => p.kind === "desktop" && p.sync !== "hello");
+      return desktop ? { ok: true, why: "" } : { ok: false, why: t("연결된 기기 없음") };
+    },
+    refindPdf: (it) => syncRefindPdf(it.id, it.url),
     localOnly: () => { updateLocalOnly(); return syncLocalOnly(); },
     info() {
       if (!L.store || !L.store.h) return null;

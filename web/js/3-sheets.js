@@ -283,7 +283,27 @@ function sourceLink(u, cls) {
 }
 /** The default browser opens `u` (desktop). A refusal is said: an address naming a variable of this computer (`%NAME%`). */
 const openSource = (u) => DS.openUrl(u).catch((e) => toast(e.message, "err"));
-document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-src-url]"); if (b) openSource(b.dataset.srcUrl); });
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest("[data-src-url]");
+  if (b) openSource(b.dataset.srcUrl);
+  const w = e.target.closest && e.target.closest("[data-open-web]");
+  if (w) openSource(w.dataset.openWeb);
+});
+/** "PDF 다시 찾기": the desktop resolves the paper again itself; Gleanash Go asks its connected desktop. */
+async function refindPdfClick(btn) {
+  if (!btn || btn.disabled) return;
+  const id = btn.dataset.refind || "";
+  const it = entryOf(id) || (S.lib && S.lib.item ? S.lib.item(id) : null) || { id };
+  btn.disabled = true;
+  try {
+    if (DS.refindPdf) await DS.refindPdf(it);
+  } catch (e) {
+    toast((e && e.message) || t("PDF를 찾지 못했습니다"), "err");
+  } finally {
+    if (btn.isConnected) btn.disabled = false;
+  }
+}
+document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest("[data-refind]"); if (b) refindPdfClick(b); });
 /** The site an address belongs to, as shown under a link item: its host without "www.". */
 function siteName(u) {
   if (!webUrl(u)) return "";
@@ -348,6 +368,77 @@ function infoOrigRefresh() {
   }
 }
 
+/** A paper link item: paper metadata and no original yet (its PDF may be found again). */
+const isPaperLink = (it) => !!(it && it.cite && !it.file);
+
+/** One author as shown short ("family", else literal) and expanded ("given family"). */
+function citeAuthorName(a) {
+  if (!a || typeof a !== "object") return { short: "", full: "" };
+  const family = String(a.family || "").trim(), given = String(a.given || "").trim(), literal = String(a.literal || "").trim();
+  if (literal) return { short: literal, full: literal };
+  const short = family || given;
+  const full = [given, family].filter(Boolean).join(" ");
+  return { short, full: full || short };
+}
+/** The author row's values: up to three surnames (else literals) plus "외 n명"; expanded, all "이름 성". */
+function citeAuthorTexts(c) {
+  const names = (Array.isArray(c && c.author) ? c.author : []).map(citeAuthorName).filter((a) => a.short);
+  const more = Math.max(0, Number(c && c.more) || 0);
+  const extra = Math.max(0, names.length - 3) + more;
+  const short = names.slice(0, 3).map((a) => a.short).join(", ") + (extra ? (names.length ? " " : "") + t("외 {0}명", extra) : "");
+  const full = names.map((a) => a.full || a.short).join(", ") + (more ? (names.length ? " " : "") + t("외 {0}명", more) : "");
+  return { short, full, expandable: full !== short };
+}
+/** The "학회·학술지" row: container, volume(issue) and pages, joined for what is there. */
+function citeVenue(c) {
+  const container = String(c.container || "").trim();
+  const volume = String(c.volume || "").trim();
+  const issue = String(c.issue || "").trim();
+  const head = [container, volume + (issue ? `(${issue})` : "")].filter(Boolean).join(" ");
+  const page = String(c.page || "").trim();
+  return [head, page ? t("{0}쪽", page) : ""].filter(Boolean).join(", ");
+}
+/** One DOI/arXiv row: the value is a link to https://doi.org/… or https://arxiv.org/abs/… made here. */
+function citeIdRow(label, key, value, desk) {
+  if (!value) return "";
+  const url = `https://${key === "doi" ? "doi.org/" : "arxiv.org/abs/"}${value}`;
+  const link = desk
+    ? `<button type="button" class="cite-link st" data-open-web="${esc(url)}"><span class="path">${esc(value)}</span>${ico("openExternal")}</button>`
+    : `<a class="cite-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer"><span class="path">${esc(value)}</span>${ico("openExternal")}</a>`;
+  return `<div class="row wrap" id="i-cite-${key}"><span>${label}</span><span class="v">${link}${desk ? `<button class="copybtn st" id="i-copy-${key}" type="button" aria-label="${t("복사")}" title="${t("복사")}">${ico("copy")}</button>` : ""}</span></div>`;
+}
+/** The "논문 정보" group (shown only when the item has `cite`; nothing editable, all values escaped). */
+function citeGroupHtml(it, desk = false) {
+  const c = it && it.cite;
+  if (!c) return "";
+  const rows = [];
+  const authors = citeAuthorTexts(c);
+  if (authors.short) {
+    rows.push(authors.expandable
+      ? `<button type="button" class="row wrap st cite-toggle" id="i-cite-authors" aria-expanded="false" data-short="${esc(authors.short)}" data-full="${esc(authors.full)}"><span>${t("저자")}</span><span class="v"><span class="path" id="i-cite-authors-v">${esc(authors.short)}</span>${ico("chev")}</span></button>`
+      : `<div class="row wrap"><span>${t("저자")}</span><span class="v"><span class="path">${esc(authors.short)}</span></span></div>`);
+  }
+  const year = (/^(\d{4})/.exec(String(c.issued || "").trim()) || [])[1] || "";
+  if (year) rows.push(`<div class="row"><span>${t("연도")}</span><span class="v">${esc(year)}</span></div>`);
+  const venue = citeVenue(c);
+  if (venue) rows.push(`<div class="row wrap"><span>${t("학회·학술지")}</span><span class="v"><span class="path">${esc(venue)}</span></span></div>`);
+  rows.push(citeIdRow("DOI", "doi", String(c.doi || "").trim(), desk));
+  rows.push(citeIdRow("arXiv", "arxiv", String(c.arxiv || "").trim(), desk));
+  const abs = String(c.abstract || "").trim();
+  if (abs) {
+    rows.push(`<button type="button" class="row wrap st cite-toggle" id="i-cite-abstract" aria-expanded="false"><span>${t("초록")}</span><span class="v"><span class="path cite-abs" id="i-cite-abstract-v">${esc(abs)}</span>${ico("chev")}</span></button>`);
+  }
+  return `<div class="i-cite" id="i-cite"><div class="i-lbl">${t("논문 정보")}</div><div class="group">${rows.join("")}</div></div>`;
+}
+/** "PDF 다시 찾기" for a paper link item, with why it is off when it cannot run. */
+function refindBtnHtml(it, cls, idAttr = "") {
+  if (!isPaperLink(it)) return "";
+  const st = DS.refindState ? DS.refindState() : { ok: true, why: "" };
+  const why = st.ok ? "" : `<span class="refind-why">${esc(st.why)}</span>`;
+  const id = idAttr ? ` id="${esc(idAttr)}"` : "";
+  return `<button type="button" class="${cls} refind"${id} data-refind="${esc(it.id)}"${st.ok ? "" : ` disabled title="${esc(st.why)}"`}>${esc(t("PDF 다시 찾기"))}</button>${why}`;
+}
+
 /**
  * The date taken as markup: its wall clock (UTC getters) and, when its known offset differs from this device's,
  * " (UTC+09:00)": each a span of its own, which `.row .v.taken` stacks when the offset is there (the value column is narrow).
@@ -390,6 +481,8 @@ function infoHtml(it, desk = false) {
     <div class="ih"><div class="t"><input class="title" id="i-name" value="${esc(it.name)}" aria-label="${t("이름")}" enterkeyhint="done"><span class="file" id="i-file">${it.clip ? ico("clip") : ""}${esc(fileLine(it))}</span></div>
       ${desk || it.board ? "" : `<button class="rbtn st" id="i-share" aria-label="${esc(it.clip ? clipOutLabel(it, "share") : t("공유"))}">${ico("share")}</button>`}</div>`;
   const memo = `<div class="memo"><label for="i-note">${t("메모")}</label><textarea id="i-note" rows="1" placeholder="${t("메모를 남겨 보세요")}">${esc(it.annotation)}</textarea></div>`;
+  const cite = citeGroupHtml(it, desk);
+  const paper = isPaperLink(it);
   const rest = `<div class="memo"><label for="i-url">${urlLabel}</label>
     <div class="pval${desk ? " copy" : ""}"><textarea id="i-url" rows="1" placeholder="https://" inputmode="url" spellcheck="false" aria-label="${urlLabel}">${esc(it.url)}</textarea>${desk ? `<button class="copybtn st" id="i-copyurl" type="button" aria-label="${t("복사")}" title="${t("복사")}">${ico("copy")}</button>` : ""}</div></div>
     <div class="group">
@@ -402,9 +495,9 @@ function infoHtml(it, desk = false) {
       <div class="row"><span>${t("수정한 날짜")}</span><span class="v">${fmtDate(it.modified)}</span></div>
     </div>`;
   // The desktop inspector follows the mockup's order (rating, tags, folder, original, note, the buttons), then the rest below.
-  if (desk) return `${head}<div class="group">${stars}</div><div class="i-tagbox"><span class="i-lbl">${t("태그")}</span><div id="i-tags"></div></div><div class="group">${rows}</div>${memo}
+  if (desk) return `${head}<div class="group">${stars}</div><div class="i-tagbox"><span class="i-lbl">${t("태그")}</span><div id="i-tags"></div></div><div class="group">${rows}</div>${memo}${cite}
     <div class="i-acts">
-      ${file && !openableItem(it) ? `<button class="btn primary sm st" id="i-open-export">${t("내보내기…")}</button>` : file ? `<button class="btn primary sm st" id="i-open"${it.clip ? ` title="${esc(clipOutLabel(it, "open"))}"` : ""}>${it.clip ? t("원본 전체 열기") : t("원본 열기")}</button>` : `<span class="i-src" id="i-src">${sourceLink(it.url, srcClass(it, true))}</span>`}
+      ${file && !openableItem(it) ? `<button class="btn primary sm st" id="i-open-export">${t("내보내기…")}</button>` : file ? `<button class="btn primary sm st" id="i-open"${it.clip ? ` title="${esc(clipOutLabel(it, "open"))}"` : ""}>${it.clip ? t("원본 전체 열기") : t("원본 열기")}</button>` : `<span class="i-src${paper ? " pair" : ""}" id="i-src">${sourceLink(it.url, srcClass(it, true))}${paper ? refindBtnHtml(it, "btn sm st", "i-refind") : ""}</span>`}
       ${file ? `<button class="rbtn sm plain st" id="i-export" aria-label="${esc(it.clip ? clipOutLabel(it, "export") : t("내보내기"))}" title="${esc(it.clip ? clipOutLabel(it, "export") : t("내보내기"))}">${ico("upload")}</button>` : ""}
       ${it.deleted ? `<button class="rbtn sm plain st" id="i-restore" aria-label="${t("복원")}" title="${t("복원")}">${ico("restore")}</button><button class="rbtn sm plain danger st" id="i-del" aria-label="${t("영구 삭제")}" title="${t("영구 삭제")}">${ico("trash")}</button>`
                    : `<button class="rbtn sm plain st" id="i-trash" aria-label="${t("휴지통으로")}" title="${t("휴지통으로")}">${ico("trash")}</button>`}
@@ -415,10 +508,10 @@ function infoHtml(it, desk = false) {
       ${rows}
     </div>
     <div id="i-tags"></div>
-    ${memo}
+    ${memo}${cite}
     ${rest}
     <div class="actions" style="margin-top:0">
-      <div class="i-src wide" id="i-src">${sourceLink(it.url, srcClass(it, false))}</div>
+      <div class="i-src wide${paper ? " pair" : ""}" id="i-src">${sourceLink(it.url, srcClass(it, false))}${paper ? refindBtnHtml(it, "btn st", "i-refind") : ""}</div>
       ${!isLink(it) && !it.board ? `<button class="btn st" id="i-save">${ico("download")}${esc(it.clip ? clipOutLabel(it, "save") : t("저장"))}</button>` : ""}
       ${it.deleted ? `<button class="btn st" id="i-restore">${ico("restore")}${t("복원")}</button><button class="btn danger st" id="i-del">${ico("trash")}${t("영구 삭제")}</button>`
                    : `<button class="btn st" id="i-trash">${ico("trash")}${t("휴지통")}</button>`}
@@ -525,6 +618,22 @@ function bindInfo(root, it, after = () => closeAll()) {
   };
   const on = (sel, fn) => { const b = q(sel); if (b) b.onclick = fn; };
   on("#i-copyurl", () => copyText(q("#i-url").value, q("#i-copyurl")));
+  on("#i-copy-doi", () => copyText(String((cur().cite || {}).doi || ""), q("#i-copy-doi")));
+  on("#i-copy-arxiv", () => copyText(String((cur().cite || {}).arxiv || ""), q("#i-copy-arxiv")));
+  const au = q("#i-cite-authors");
+  if (au) au.onclick = () => {
+    const open = au.getAttribute("aria-expanded") === "true";
+    const v = q("#i-cite-authors-v");
+    if (v) v.textContent = open ? au.dataset.short : au.dataset.full;
+    au.setAttribute("aria-expanded", String(!open));
+  };
+  const ab = q("#i-cite-abstract");
+  if (ab) ab.onclick = () => {
+    const open = ab.getAttribute("aria-expanded") === "true";
+    const v = q("#i-cite-abstract-v");
+    if (v) v.classList.toggle("open", !open);
+    ab.setAttribute("aria-expanded", String(!open));
+  };
   on("#i-save", () => saveItem(it));
   on("#i-open", () => openExternalItem(it));
   on("#i-export", () => exportItems([DS.follow(it.id)]));

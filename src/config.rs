@@ -46,6 +46,9 @@ pub struct Config {
     /// "Check for new versions automatically" (docs/DESKTOP_UPDATE.md §4-1). Off: no automatic
     /// check and no download; "check now" still works.
     pub update_auto: bool,
+    /// "Find open copies": for a paper with a DOI whose page and address rules gave no PDF,
+    /// send the DOI to OpenAlex and try its open-copy PDFs. Off: no OpenAlex request.
+    pub open_copy: bool,
     /// Folder where dragged-out files are kept for apps that may reference them (Windows; `None`: off:
     /// drag copies go to the temp folder and expire as usual).
     pub drag_keep_dir: Option<String>,
@@ -73,6 +76,7 @@ impl Default for Config {
             direct: true,
             pair_build_relay: true,
             update_auto: true,
+            open_copy: true,
             drag_keep_dir: None,
         }
     }

@@ -29,6 +29,17 @@ const ONLY = "http://pics.example.com/a";
 const PAGE_URL = "https://art.example.com/work/7";
 const BAD = "file:///C:/x.exe";
 const OTHER = "https://youtu.be/aaaaaaaaaaa";
+const PAPER_CITE = {
+  type: "paper-conference", title: "Attention Is All You Need",
+  author: [
+    { family: "Vaswani", given: "Ashish" }, { family: "Shazeer", given: "Noam" },
+    { family: "Parmar", given: "Niki" }, { family: "Uszkoreit", given: "Jakob" },
+  ],
+  more: 2, issued: "2017-06-12", container: "NeurIPS", volume: "30", issue: "2", page: "5998-6008",
+  doi: "10.48550/arxiv.1706.03762", arxiv: "1706.03762v7",
+  abstract: "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks. " + "A long abstract sentence. ".repeat(20),
+  src: "arxiv",
+};
 /** What the screens should show for each row of §3.6's table. */
 const CASES = [
   { name: "pic-src", url: PAGE_URL, link: false, src: true, play: false },
@@ -217,6 +228,120 @@ async function phone() {
     syncThumbArrived(id);
   })()`);
   check(await t.until(`${img}.src !== ${J(before)} && ${img}.naturalWidth > 0`, 10000), "the new picture shows without a reload");
+
+  // ---- paper information and "PDF 다시 찾기"
+  console.log("paper information");
+  await t.js(`window.__paperFake = (over = {}) => {
+    const base = {
+      id: "paper-fake", name: "Attention Is All You Need", ext: "url", mime: "", size: 0, width: 0, height: 0,
+      tags: [], folders: [], annotation: "", url: "https://arxiv.org/abs/1706.03762", star: 0, palette: [], palette_w: [],
+      added: 1763000000000, modified: 1763000000000, deleted: false, has_thumb: false, fk: "", file: false, clip: null,
+      link: true, board: null, vault: null, siblings: 0, pending: false, ch: "", members: [], cite: ${J(PAPER_CITE)},
+    };
+    return Object.assign({}, base, over);
+  };
+  window.__paperRows = () => [...document.querySelectorAll("#info-sheet #i-cite .group > .row")].map((r) => [r.children[0].textContent, r.children[1].textContent.trim()]);
+  true`);
+  await t.js(`openInfo(__paperFake()); true`);
+  check(await t.until(`!!document.querySelector("#info-sheet #i-cite")`, 4000), "paper info: the group is drawn when cite is there");
+  let pinfo = await t.js(`(() => { const r = document.querySelector("#info-sheet #i-cite");
+    const a = r.querySelector("#i-cite-doi a"), x = r.querySelector("#i-cite-arxiv a");
+    return { label: (r.querySelector(".i-lbl") || {}).textContent || "", rows: window.__paperRows(),
+      doi: a ? a.getAttribute("href") : null, doiRel: a ? a.rel : "", doiTarget: a ? a.target : "",
+      arxiv: x ? x.getAttribute("href") : null, arxivRel: x ? x.rel : "", arxivTarget: x ? x.target : "",
+      copy: !!r.querySelector("#i-copy-doi") || !!r.querySelector("#i-copy-arxiv") }; })()`);
+  check(pinfo && pinfo.label === "논문 정보", "paper info: heading", pinfo);
+  check(pinfo && J(pinfo.rows[0]) === J(["저자", "Vaswani, Shazeer, Parmar 외 3명"]), "paper info: authors short (three surnames, the rest counted with more)", pinfo && pinfo.rows[0]);
+  check(pinfo && J(pinfo.rows[1]) === J(["연도", "2017"]), "paper info: issued year only", pinfo && pinfo.rows[1]);
+  check(pinfo && J(pinfo.rows[2]) === J(["학회·학술지", "NeurIPS 30(2), 5998-6008쪽"]), "paper info: conference/journal, volume(issue) and pages", pinfo && pinfo.rows[2]);
+  check(pinfo && pinfo.rows[3] && pinfo.rows[3][0] === "DOI" && pinfo.doi === "https://doi.org/10.48550/arxiv.1706.03762" && pinfo.doiRel === "noopener noreferrer" && pinfo.doiTarget === "_blank", "paper info: DOI link to doi.org in a new tab", pinfo && { row: pinfo.rows[3], doi: pinfo.doi, rel: pinfo.doiRel, target: pinfo.doiTarget });
+  check(pinfo && pinfo.rows[4] && pinfo.rows[4][0] === "arXiv" && pinfo.arxiv === "https://arxiv.org/abs/1706.03762v7" && pinfo.arxivRel === "noopener noreferrer" && pinfo.arxivTarget === "_blank", "paper info: arXiv link to the abs page in a new tab", pinfo && { row: pinfo.rows[4], arxiv: pinfo.arxiv, rel: pinfo.arxivRel, target: pinfo.arxivTarget });
+  check(pinfo && pinfo.rows[5] && pinfo.rows[5][0] === "초록" && pinfo.rows[5][1].startsWith("The dominant sequence transduction models") && !pinfo.copy, "paper info: abstract row; no copy buttons on Gleanash Go", pinfo && { row: pinfo.rows[5] && pinfo.rows[5][1].slice(0, 40), copy: pinfo.copy });
+  check(await t.js(`getComputedStyle(document.querySelector("#i-cite-abstract-v")).webkitLineClamp === "2"`), "paper info: the abstract is clamped to two lines");
+  await t.js(`document.querySelector("#i-cite-authors").click(); true`);
+  check(await t.js(`document.querySelector("#i-cite-authors").getAttribute("aria-expanded") === "true" && document.querySelector("#i-cite-authors-v").textContent === "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit 외 2명"`), "paper info: tapping the authors expands every given name and keeps the rest count", await t.js(`document.querySelector("#i-cite-authors-v").textContent`));
+  await t.js(`document.querySelector("#i-cite-abstract").click(); true`);
+  check(await t.js(`document.querySelector("#i-cite-abstract").getAttribute("aria-expanded") === "true" && document.querySelector("#i-cite-abstract-v").classList.contains("open")`), "paper info: tapping the abstract expands it");
+  await t.js(`closeAll(); true`);
+  await t.until(`!document.querySelector("#info-sheet")`, 4000);
+
+  console.log("paper values as text");
+  const WEIRD = {
+    ...PAPER_CITE,
+    title: '<img src=x onerror="window.__paperXss=1">',
+    author: [{ literal: "<script>window.__paperXss=2</script>" }, { family: "B".repeat(400), given: "G".repeat(300) }],
+    container: "C".repeat(1200), volume: "V".repeat(400), issue: "I".repeat(400), page: "P".repeat(400),
+    doi: '10.1234/abc"><img src=x onerror=window.__paperXss=3>',
+    arxiv: '1706.03762"><script>window.__paperXss=4</script>',
+    abstract: '<img src=x onerror="window.__paperXss=5"> ' + "long ".repeat(1000),
+  };
+  await t.js(`window.__paperXss = undefined; openInfo(__paperFake({ cite: ${J(WEIRD)} })); true`);
+  check(await t.until(`!!document.querySelector("#info-sheet #i-cite")`, 4000), "weird paper values: the group is drawn");
+  pinfo = await t.js(`(() => { const r = document.querySelector("#info-sheet #i-cite"), text = r ? r.textContent : ""; return {
+    xss: window.__paperXss === undefined, injected: r ? r.querySelectorAll("img, script").length : -1,
+    hasText: text.includes("<img src=x onerror=") && text.includes("long long"), long: text.length > 1500,
+  }; })()`);
+  check(pinfo && pinfo.xss && pinfo.injected === 0, "weird paper values: markup stays text (no elements, no script)", pinfo);
+  check(pinfo && pinfo.hasText && pinfo.long, "weird paper values: the long and script-looking text is shown as written", pinfo);
+  await t.js(`closeAll(); true`);
+  await t.until(`!document.querySelector("#info-sheet")`, 4000);
+
+  console.log("PDF 다시 찾기: when the button is there");
+  const cond = await t.js(`(() => {
+    const saved = SYNC.st;
+    const look = (it) => { const d = document.createElement("div"); d.innerHTML = infoHtml(it); const b = d.querySelector("#i-refind"), w = d.querySelector(".refind-why"); return {
+      group: !!d.querySelector("#i-cite"), btn: !!b, disabled: !!b && b.disabled === true, why: (w && w.textContent || "").trim(), text: (b && b.textContent || "").trim() }; };
+    const out = {};
+    try {
+      SYNC.st = { peers: [] };
+      out.noDesktop = look(__paperFake());
+      SYNC.st = { peers: [{ kind: "desktop", sync: "in_sync" }] };
+      out.desktop = look(__paperFake());
+      out.noCite = look(__paperFake({ cite: null }));
+      out.photo = look(__paperFake({ cite: null, ext: "png", mime: "image/png", link: false, file: true, url: "https://example.org/p.png" }));
+      out.pdf = look(__paperFake({ ext: "pdf", mime: "application/pdf", link: false, file: true }));
+      const desc = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
+      try { Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, get: () => false }); out.offline = look(__paperFake()); }
+      finally { if (desc) Object.defineProperty(Navigator.prototype, "onLine", desc); else delete Navigator.prototype.onLine; }
+    } finally { SYNC.st = saved; }
+    return out;
+  })()`);
+  check(cond.noDesktop.group && cond.noDesktop.btn && cond.noDesktop.disabled && cond.noDesktop.text === "PDF 다시 찾기" && cond.noDesktop.why === "연결된 기기 없음", "PDF 다시 찾기: with no connected desktop it is off and says why", cond.noDesktop);
+  check(cond.desktop.btn && !cond.desktop.disabled && cond.desktop.why === "", "PDF 다시 찾기: with a connected desktop it is on", cond.desktop);
+  check(cond.offline.btn && cond.offline.disabled && cond.offline.why === "오프라인", "PDF 다시 찾기: offline it is off", cond.offline);
+  check(!cond.noCite.group && !cond.noCite.btn && !cond.photo.group && !cond.photo.btn, "no cite: no paper group and no PDF 다시 찾기 button (a picture is unchanged)", { noCite: cond.noCite, photo: cond.photo });
+  check(cond.pdf.group && !cond.pdf.btn, "a PDF item with cite: the paper group, but no PDF 다시 찾기", cond.pdf);
+
+  console.log("Gleanash Go: PDF 다시 찾기 asks its desktop");
+  const refindReq = await t.js(`(async () => {
+    const savedEng = SYNC.engine, savedSt = SYNC.st;
+    try {
+      SYNC.st = { peers: [{ kind: "desktop", sync: "in_sync" }] };
+      window.__refindInputs = [];
+      SYNC.engine = { input: (m) => window.__refindInputs.push(m) };
+      const p = syncRefindPdf("paper-peer", "https://example.org/peer-paper");
+      while (!window.__refindInputs.length) await new Promise((r) => setTimeout(r, 10));
+      const m = window.__refindInputs[0];
+      syncFetchDone(m.req, null);
+      const ok = await p;
+      return { ok, input: m.in, url: m.url, id: m.id };
+    } finally { SYNC.engine = savedEng; SYNC.st = savedSt; }
+  })()`);
+  check(refindReq && refindReq.ok === true && refindReq.input === "fetch_url" && refindReq.url === "https://example.org/peer-paper" && refindReq.id === "paper-peer", "Gleanash Go: PDF 다시 찾기 asks the connected desktop with fetch_url", refindReq);
+  const refindFail = await t.js(`(async () => {
+    const savedEng = SYNC.engine, savedSt = SYNC.st;
+    try {
+      SYNC.st = { peers: [{ kind: "desktop", sync: "in_sync" }] };
+      window.__refindInputs = [];
+      SYNC.engine = { input: (m) => window.__refindInputs.push(m) };
+      const p = syncRefindPdf("paper-peer", "https://example.org/peer-paper");
+      const err = p.then(() => "", (e) => e.message);
+      while (!window.__refindInputs.length) await new Promise((r) => setTimeout(r, 10));
+      syncFetchDone(window.__refindInputs[0].req, "no pdf");
+      return await err;
+    } finally { SYNC.engine = savedEng; SYNC.st = savedSt; }
+  })()`);
+  check(refindFail === "PDF를 찾지 못했습니다", "Gleanash Go: a failed lookup says PDF를 찾지 못했습니다", refindFail);
 }
 
 // ------------------------------------------------------------------ the desktop's page
@@ -228,12 +353,15 @@ const DESK_ITEMS = [
   })),
   // The address was changed, the preview is still the old one's.
   { id: "demo06", name: "link-stale", ext: "url", mime: "", size: 0, width: 480, height: 270, url: OTHER, has_thumb: true, file: false, link: true, pending: false, ch: chOf("youtube:dQw4w9WgXcQ") },
+  // A paper link (no original) and a paper PDF (an original): both carry `cite`.
+  { id: "paper1", name: "Attention Is All You Need", ext: "url", mime: "", size: 0, url: "https://arxiv.org/abs/1706.03762", has_thumb: false, file: false, link: true, pending: false, cite: PAPER_CITE },
+  { id: "paper2", name: "Attention PDF", ext: "pdf", mime: "application/pdf", size: 12345, url: "https://arxiv.org/pdf/1706.03762", has_thumb: false, file: true, link: false, pending: false, cite: PAPER_CITE },
 ].map((x) => ({ tags: [], folders: [], annotation: "", star: 0, palette: [], added: 1763000000000, modified: 1763000000000, deleted: false, members: [], ...x }));
 
 const TRANSPORT = `
 (() => {
   const listeners = {};
-  const mock = window.__mock = { opened: [], calls: [], refuse: "" };
+  const mock = window.__mock = { opened: [], calls: [], refuse: "", refinds: [], refindFail: "" };
   const items = ${J(DESK_ITEMS)};
   window.__TAURI__ = {
     core: {
@@ -241,6 +369,11 @@ const TRANSPORT = `
         if (cmd === "shell") { if (payload.op === "window") return { maximized: false, on_top: false, focused: true }; return null; }
         const env = JSON.parse(new TextDecoder().decode(payload));
         mock.calls.push(env.cmd);
+        if (env.cmd === "refind_pdf") {
+          mock.refinds.push(env.id);
+          if (mock.refindFail) return new TextEncoder().encode(JSON.stringify({ v: 1, id: env.id, ok: false, code: "failed", error: mock.refindFail }));
+          return new TextEncoder().encode(JSON.stringify({ v: 1, id: env.id, ok: true, result: { message: "" } }));
+        }
         const answer = () => {
           switch (env.cmd) {
             case "status": return { state: "open", name: "내 스크랩북", demo: false };
@@ -356,6 +489,50 @@ async function desktop() {
 
   await t.js(`(() => { closeMenu(); __mock.refuse = "웹 주소가 아닙니다"; S.sel = new Set(["demo00"]); updateSel(); renderInspector(false); document.querySelector("#d-insp-panel .src-link").click(); return true; })()`);
   check(await t.until(`(document.querySelector("#toast.show") || {}).textContent === "웹 주소가 아닙니다"`, 4000), "what the shell refuses is said");
+
+  // ---- paper information in the inspector, the DOI/arXiv links, the copy buttons and "PDF 다시 찾기"
+  console.log("paper information (desktop)");
+  await t.js(`(() => { __mock.refuse = ""; S.sel = new Set(["paper1"]); S.focus = "paper1"; updateSel(); renderInspector(false); return true; })()`);
+  check(await t.until(`!!document.querySelector("#d-insp-panel #i-cite")`, 5000), "paper info: the inspector shows the group");
+  const dinfo = await t.js(`(() => { const r = document.querySelector("#d-insp-panel #i-cite");
+    const rows = [...r.querySelectorAll(".group > .row")].map((x) => [x.children[0].textContent, x.children[1].textContent.trim()]);
+    const d = r.querySelector("#i-cite-doi [data-open-web]"), a = r.querySelector("#i-cite-arxiv [data-open-web]");
+    const b = document.querySelector("#d-insp-panel #i-refind");
+    return { label: (r.querySelector(".i-lbl") || {}).textContent || "", rows,
+      doi: d ? d.dataset.openWeb : "", arxiv: a ? a.dataset.openWeb : "",
+      copies: !!r.querySelector("#i-copy-doi") && !!r.querySelector("#i-copy-arxiv"),
+      retry: !!b, disabled: !!b && b.disabled === true, retryText: b ? b.textContent.trim() : "" }; })()`);
+  check(dinfo && dinfo.label === "논문 정보" && J(dinfo.rows[0]) === J(["저자", "Vaswani, Shazeer, Parmar 외 3명"]) && J(dinfo.rows[1]) === J(["연도", "2017"]) && J(dinfo.rows[2]) === J(["학회·학술지", "NeurIPS 30(2), 5998-6008쪽"]), "paper info: heading, authors, year and conference/journal rows", dinfo);
+  check(dinfo && dinfo.doi === "https://doi.org/10.48550/arxiv.1706.03762" && dinfo.arxiv === "https://arxiv.org/abs/1706.03762v7" && dinfo.copies, "paper info: DOI and arXiv links (built here) with the address row's copy buttons", dinfo);
+  await t.js(`document.querySelector("#d-insp-panel #i-cite-doi [data-open-web]").click(); true`);
+  await wait(100);
+  let dopened = await opened();
+  check(J(dopened) === J(["https://doi.org/10.48550/arxiv.1706.03762"]), "paper info: the DOI link asks the shell to open doi.org", dopened);
+  await t.js(`document.querySelector("#d-insp-panel #i-cite-arxiv [data-open-web]").click(); true`);
+  await wait(100);
+  dopened = await opened();
+  check(J(dopened) === J(["https://arxiv.org/abs/1706.03762v7"]), "paper info: the arXiv link asks the shell to open the abs page", dopened);
+  await t.js(`document.querySelector("#d-insp-panel #i-cite-authors").click(); true`);
+  check(await t.js(`document.querySelector("#d-insp-panel #i-cite-authors-v").textContent === "Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszkoreit 외 2명"`), "paper info: tapping the authors expands them in the inspector");
+  check(dinfo && dinfo.retry && !dinfo.disabled && dinfo.retryText === "PDF 다시 찾기", "PDF 다시 찾기: beside 원본 링크에서 보기 on a paper link item (desktop on)", dinfo);
+  await t.js(`document.querySelector("#d-insp-panel #i-refind").click(); true`);
+  check(await t.until(`__mock.refinds.includes("paper1")`, 3000), "PDF 다시 찾기: the button asks the shell (refind_pdf)");
+  await wait(100);
+  await t.js(`__mock.refindFail = "PDF를 찾지 못했습니다"; document.querySelector("#d-insp-panel #i-refind").click(); true`);
+  check(await t.until(`(document.querySelector("#toast.show") || {}).textContent === "PDF를 찾지 못했습니다"`, 4000), "PDF 다시 찾기: a failure is said");
+  await t.js(`__mock.refindFail = ""; true`);
+
+  await t.js(`(() => { S.sel = new Set(["paper2"]); updateSel(); renderInspector(false); return true; })()`);
+  check(await t.until(`!!document.querySelector("#d-insp-panel #i-cite")`, 5000), "a PDF with cite: the group is drawn");
+  check(await t.js(`!document.querySelector("#d-insp-panel #i-refind")`), "a PDF with cite: no PDF 다시 찾기 button");
+  await t.js(`(() => { S.sel = new Set(["demo00"]); updateSel(); renderInspector(false); return true; })()`);
+  await wait(250);
+  check(await t.js(`!document.querySelector("#d-insp-panel #i-cite") && !document.querySelector("#d-insp-panel #i-refind")`), "a picture without cite: no paper group and no PDF 다시 찾기 button");
+
+  await t.js(`openViewer(S.list.findIndex((x) => x.id === "paper1"))`);
+  check(await t.until(`!!document.querySelector("#v-track > :nth-child(2) .lk-acts [data-refind]")`, 4000), "paper link in the viewer: PDF 다시 찾기 beside 원본 링크에서 보기");
+  await t.js(`closeAll(); true`);
+  await t.until(`!document.querySelector(".viewer")`, 4000);
 }
 
 try {

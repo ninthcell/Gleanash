@@ -435,7 +435,19 @@ pub fn select(lib: &Library, q: &Query) -> Vec<usize> {
                 return false;
             }
             if !words.is_empty() {
-                let hay = format!("{} {} {} {} {}", it.name, it.ext, it.tags.join(" "), it.annotation, it.url).to_lowercase();
+                let mut hay = format!("{} {} {} {} {}", it.name, it.ext, it.tags.join(" "), it.annotation, it.url);
+                if let Some(c) = &it.cite {
+                    for s in std::iter::once(c.title.as_str())
+                        .chain(c.author.iter().map(|a| if a.family.is_empty() { a.literal.as_str() } else { a.family.as_str() }))
+                        .chain([c.container.as_str(), c.doi.as_str(), c.arxiv.as_str(), c.r#abstract.as_str()])
+                    {
+                        if !s.is_empty() {
+                            hay.push(' ');
+                            hay.push_str(s);
+                        }
+                    }
+                }
+                let hay = hay.to_lowercase();
                 if !words.iter().all(|w| hay.contains(w.as_str())) {
                     return false;
                 }
@@ -690,7 +702,7 @@ impl Counts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gleanash_shared::Folder;
+    use gleanash_shared::{Cite, CiteName, Folder};
 
     fn lib() -> Library {
         let f = |id: &str, p: Option<&str>| Folder { id: id.into(), name: id.into(), parent: p.map(Into::into), ..Default::default() };
@@ -730,6 +742,36 @@ mod tests {
         assert_eq!(ids(&Query { filters: Filters { exts: vec!["png".into()], ..Default::default() }, ..Default::default() }), ["22"]);
         let q: Query = serde_json::from_str(r#"{"view":"folder","arg":"d","sort":"Name"}"#).unwrap();
         assert_eq!(ids(&q), ["22"]);
+    }
+
+    #[test]
+    fn search_reads_cite_fields_and_keeps_the_rest() {
+        let mut l = lib();
+        let ids = |l: &Library, s: &str| {
+            let q = Query { search: s.into(), ..Default::default() };
+            let mut v: Vec<String> = select(l, &q).into_iter().map(|i| l.items[i].id.clone()).collect();
+            v.sort();
+            v
+        };
+        // Without `cite` the haystack is the same as before.
+        assert_eq!(ids(&l, "1"), ["1"]);
+        assert_eq!(ids(&l, "x"), ["1", "333"]);
+        l.items[1].cite = Some(Cite {
+            r#type: "article-journal".into(),
+            title: "Attention Is All You Need".into(),
+            author: vec![CiteName { family: "Vaswani".into(), ..Default::default() }, CiteName { literal: "OpenAI".into(), ..Default::default() }],
+            container: "NeurIPS".into(),
+            doi: "10.5555/xyz".into(),
+            arxiv: "1706.03762".into(),
+            r#abstract: "dominant sequence transduction".into(),
+            ..Default::default()
+        });
+        for q in ["attention", "vaswani", "openai", "neurips", "10.5555/xyz", "1706.03762", "transduction"] {
+            assert_eq!(ids(&l, q), ["22"], "search {q}");
+        }
+        assert_eq!(ids(&l, "nothing"), Vec::<String>::new());
+        assert_eq!(ids(&l, "jpg"), ["1", "333"], "items without cite and old fields still match");
+        assert_eq!(ids(&l, "png"), ["22"]);
     }
 
     #[test]
