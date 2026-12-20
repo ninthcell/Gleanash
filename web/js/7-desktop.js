@@ -1569,7 +1569,7 @@ function renderFilterPop(p = DK.pop) {
 function keepFocus(p) {
   const a = document.activeElement;
   if (!a || !p.contains(a) || a.tagName === "INPUT") return () => {};
-  const attr = ["data-min", "data-kind", "data-shape", "data-ext", "data-ftag", "data-ffolder", "data-day", "data-by", "data-nav"].find((x) => a.hasAttribute(x));
+  const attr = ["data-min", "data-kind", "data-shape", "data-ext", "data-ftag", "data-ffolder", "data-day", "data-by", "data-nav", "data-ynav"].find((x) => a.hasAttribute(x));
   const id = a.id, val = attr ? a.getAttribute(attr) : null;
   return () => {
     const b = attr ? [...p.querySelectorAll(`[${attr}]`)].find((x) => x.getAttribute(attr) === val) : id ? p.querySelector("#" + id) : null;

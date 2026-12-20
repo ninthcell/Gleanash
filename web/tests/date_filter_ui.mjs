@@ -1,7 +1,7 @@
-// The date filter in the filter panel (web/js/7h-datepick.js): the mode chips, the two fields, month navigation,
-// the 7×6 calendar with its circles and range band, the summary line, and how it reaches the list. Part 1 is the
-// phone's filter sheet over a real library (touch input); part 2 is the desktop popover with a fake `window.__TAURI__`
-// that answers `list` and `date_hist` (mouse input; checks what the page asks).
+// The date filter in the filter panel (web/js/7h-datepick.js): the mode chips, the two fields, the year and month
+// navigation rows, the 7×6 calendar with its circles and range band, the summary line, and how it reaches the list.
+// Part 1 is the phone's filter sheet over a real library (touch input); part 2 is the desktop popover with a fake
+// `window.__TAURI__` that answers `list` and `date_hist` (mouse input; checks what the page asks).
 //   - a click filters one day at once, a second closes the range, a third starts a new pick
 //   - the desktop previews the range under the pointer while the start is picked; the phone has no hover
 //   - direct input: several formats, bad values show an error and keep the filter and list, one side is an open range,
@@ -9,7 +9,9 @@
 //   - the mode chips change the circles and the counts and keep the range; dateBy is remembered while no date filter is on
 //   - circles: r = 9 + (rmax - 9) * sqrt(min(n / base, 1)), rmax 18 / 21, base p95 (max under 20 days), 0 has none,
 //     no circle leaves its cell, out-of-month cells have no circle
-//   - month buttons stop at the earliest item month and today's month; a range crossing a month keeps its band
+//   - the year and month rows move freely: empty months and years can be reached, both at and beyond today's month and
+//     before the earliest item month; no arrow stops
+//   - the summary line is empty (and hidden) while no date is set; no hint text is shown before or while picking
 //   - × clears the date only, 필터 지우기 clears it too; the filter badge counts the date as one filter
 //
 //   node web/tests/date_filter_ui.mjs [browser.exe] [--port 8862] [--dist <built web dir>] [--shots <folder>]
@@ -84,6 +86,9 @@ const radius = (n, base, rmax) => 9 + (rmax - 9) * Math.sqrt(Math.min(1, n / bas
 const near = (a, b, eps = 0.08) => Math.abs(a - b) <= eps;
 const fmtDay = (key) => new Intl.DateTimeFormat("ko", { month: "long", day: "numeric" }).format(new Date(...key.split("-").map((x, i) => (i === 1 ? +x - 1 : +x))));
 const monthLabel = (y, m) => new Intl.DateTimeFormat("ko", { year: "numeric", month: "long" }).format(new Date(y, m, 1));
+const yearLabel = (y) => new Intl.DateTimeFormat("ko", { year: "numeric" }).format(new Date(y, 0, 1));
+const monthOnly = (m) => new Intl.DateTimeFormat("ko", { month: "long" }).format(new Date(2026, m, 1));
+const shiftMonth = (y, m, n) => { const dt = new Date(y, m + n, 1); return [dt.getFullYear(), dt.getMonth()]; };
 const itemCount = (n) => new Intl.NumberFormat("ko").format(n) + "개 항목";
 const RADIUS_ADDED_18 = radius(1, BASE_ADDED, 18), RADIUS_ADDED_21 = radius(1, BASE_ADDED, 21);
 
@@ -107,7 +112,9 @@ const key = async (tab, k, code) => {
 const dt = (tab) => tab.js(`S.filters.date`);
 const dtKey = async (tab) => tab.js(`JSON.stringify(S.filters.date)`);
 const total = (tab) => tab.js(`LM.total`);
+const yearShown = (tab) => tab.js(`document.querySelector("#fp-date [data-r=year]").textContent`);
 const monthShown = (tab) => tab.js(`document.querySelector("#fp-date [data-r=month]").textContent`);
+const viewShown = async (tab) => `${await yearShown(tab)} ${await monthShown(tab)}`;
 const clickJs = (tab, sel) => tab.js(`document.querySelector(${J(sel)}).click()`);
 
 /** Scroll an element into view and return its centre in page coordinates. */
@@ -180,34 +187,55 @@ try {
   check(await t.js(`document.querySelector("#fp-date .fp-cap").textContent === "날짜"`), "its caption is 날짜");
   check(await t.js(`(() => { const m = [...document.querySelectorAll("#fp-date .dp-mode [data-by]")]; return m.length === 2 && m.map((b) => b.textContent).join("|") === "추가한 날짜|수정한 날짜" && m[0].getAttribute("aria-checked") === "true" && m[1].getAttribute("aria-checked") === "false" && document.querySelector("#fp-date .dp-mode").getAttribute("aria-label") === "기준 날짜"; })()`), "two mode chips (added on), a radiogroup named 기준 날짜");
   check(await t.js(`(() => { const i = [...document.querySelectorAll("#fp-date .dp-in")]; return i.length === 2 && i.every((x) => x.placeholder === "YYYY-MM-DD" && x.value === "") && i.map((x) => x.getAttribute("aria-label")).join("|") === "시작 날짜|끝 날짜"; })()`), "two empty fields with YYYY-MM-DD and their labels");
-  check(await t.js(`(() => { const b = document.querySelector("#fp-date .dp-x"); const n = [...document.querySelectorAll("#fp-date .dp-nav .copybtn")]; return b.getAttribute("aria-label") === "날짜 지우기" && b.disabled && n.map((x) => x.getAttribute("aria-label")).join("|") === "이전 달|다음 달" && n.map((x) => x.querySelector("svg").dataset.i).join("|") === "arrowLeft|arrowRight"; })()`), "the clear × (disabled) and the month arrows (arrowLeft / arrowRight)");
-  check(await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent === "날짜를 누르거나 입력하세요 · 원: 그날의 항목 수"`), "the summary starts with the hint");
+  check(await t.js(`(() => {
+    const b = document.querySelector("#fp-date .dp-x");
+    const rows = [["dp-ynav", "data-ynav", "이전 해", "다음 해"], ["dp-mnav", "data-nav", "이전 달", "다음 달"]];
+    const ok = rows.every(([cls, attr, l, r]) => {
+      const x = [...document.querySelectorAll("#fp-date ." + cls + " .copybtn")];
+      return x.length === 2 && x.map((e) => e.getAttribute(attr)).join("|") === "-1|1" && x.map((e) => e.getAttribute("aria-label")).join("|") === l + "|" + r && x.map((e) => e.getAttribute("title")).join("|") === l + "|" + r && x.map((e) => e.querySelector("svg").dataset.i).join("|") === "arrowLeft|arrowRight";
+    });
+    return b.getAttribute("aria-label") === "날짜 지우기" && b.disabled && ok;
+  })()`), "the clear × (disabled) and separate year and month rows with labelled arrows");
+  check(await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent === "" && getComputedStyle(document.querySelector("#fp-date [data-r=sum]")).display === "none"`), "the summary line is empty and hidden while no date is set (no instruction text)");
   check(await t.js(`(() => { const wd = [...document.querySelectorAll("#fp-date .dp-wd")].map((x) => x.textContent); return wd.length === 7 && wd[0] === "일" && wd[6] === "토" && document.querySelectorAll("#fp-date .dp-d").length === 42 && dpWeekStart() === 0; })()`), "weekday headers from Intl (Sunday first in ko) and 42 day cells", await t.js(`[...document.querySelectorAll("#fp-date .dp-wd")].map((x) => x.textContent)`));
   check(await t.js(`document.querySelector("#fp-date .dp-grid").getAttribute("role") === "grid" && document.querySelector("#fp-date .dp-d").getAttribute("role") === "gridcell"`), "the grid and its cells carry the grid roles");
 
-  // --- month navigation: today's month first; next stops there, prev stops at the earliest item month
+  // --- navigation: today's month first; year and month arrows move freely (empty months, future and past)
   const nowLabel = monthLabel(todayY, todayM);
-  check(await monthShown(t) === nowLabel, "the calendar opens on today's month", await monthShown(t));
-  check(await t.js(`document.querySelector("#fp-date [data-nav='1']").disabled && !document.querySelector("#fp-date [data-nav='-1']").disabled`), "next is disabled in today's month, prev is enabled (an older item exists)");
+  check(await viewShown(t) === nowLabel && await yearShown(t) === yearLabel(todayY) && await monthShown(t) === monthOnly(todayM), "the calendar opens on today's month, in separate year and month rows", [await viewShown(t), await yearShown(t), await monthShown(t)]);
+  check(await t.js(`(() => { const b = [...document.querySelectorAll("#fp-date .dp-nav .copybtn")]; return b.length === 4 && b.every((x) => !x.disabled); })()`), "all four arrows are enabled in today's month");
   await waitDots(t);
+  const [fy1, fm1] = shiftMonth(todayY, todayM, 1);
+  await clickJs(t, "#fp-date [data-nav='1']");
+  await wait(80);
+  check(await viewShown(t) === monthLabel(fy1, fm1) && await t.js(`[...document.querySelectorAll("#fp-date .dp-nav .copybtn")].every((x) => !x.disabled)`), "next month moves past today's month without stopping", await viewShown(t));
+  const [fy2, fm2] = shiftMonth(todayY, todayM, 2);
+  await clickJs(t, "#fp-date [data-nav='1']");
+  await wait(160);
+  check(await viewShown(t) === monthLabel(fy2, fm2) && await t.js(`document.querySelectorAll("#fp-date .dp-dot").length === 0 && document.querySelectorAll("#fp-date .dp-d").length === 42 && [...document.querySelectorAll("#fp-date .dp-nav .copybtn")].every((x) => !x.disabled)`), "an empty future month (0 items) opens, keeps its grid and has no circles", [await viewShown(t), await t.js(`document.querySelectorAll("#fp-date .dp-dot").length`)]);
+  await clickJs(t, "#fp-date [data-nav='-1']"); await wait(80);
+  await clickJs(t, "#fp-date [data-nav='-1']"); await wait(80);
+  check(await viewShown(t) === nowLabel, "prev comes back to today's month", await viewShown(t));
+  for (let i = 0; i < monthDiff; i++) { await clickJs(t, "#fp-date [data-nav='-1']"); await wait(80); }
   const targetLabel = monthLabel(TY, TM);
-  for (let i = 0; i < monthDiff; i++) {
-    await clickJs(t, "#fp-date [data-nav='-1']");
-    await wait(80);
-  }
-  check(await monthShown(t) === targetLabel, "prev moves to the fixture month", [await monthShown(t), targetLabel]);
-  check(await t.js(`!document.querySelector("#fp-date [data-nav='-1']").disabled && document.querySelector("#fp-date [data-nav='1']").disabled === ${monthDiff === 0}`), "prev is enabled (the month before has the older item); next is enabled unless the fixture month is today's month", [await monthDiff, await t.js(`[document.querySelector("#fp-date [data-nav='-1']").disabled, document.querySelector("#fp-date [data-nav='1']").disabled]`)]);
+  check(await viewShown(t) === targetLabel, "prev moves to the fixture month", [await viewShown(t), targetLabel]);
   await clickJs(t, "#fp-date [data-nav='-1']");
   await wait(80);
   const oldLabel = monthLabel(PY, PM);
-  check(await monthShown(t) === oldLabel && await t.js(`document.querySelector("#fp-date [data-nav='-1']").disabled && !document.querySelector("#fp-date [data-nav='1']").disabled`), "prev stops at the earliest item month (disabled there), next enabled", [await monthShown(t), oldLabel]);
-  await clickJs(t, "#fp-date [data-nav='1']");
+  check(await viewShown(t) === oldLabel && await t.js(`[...document.querySelectorAll("#fp-date .dp-nav .copybtn")].every((x) => !x.disabled)`), "prev goes on to the earliest item month without a stop", [await viewShown(t), oldLabel]);
+  await clickJs(t, "#fp-date [data-nav='-1']");
+  await wait(160);
+  const [emptyY, emptyM] = shiftMonth(PY, PM, -1);
+  check(await viewShown(t) === monthLabel(emptyY, emptyM) && await t.js(`document.querySelectorAll("#fp-date .dp-dot").length === 0 && [...document.querySelectorAll("#fp-date .dp-nav .copybtn")].every((x) => !x.disabled)`), "prev goes on into an empty month before the earliest item (no stop, no circles)", [await viewShown(t), await t.js(`document.querySelectorAll("#fp-date .dp-dot").length`)]);
+  await clickJs(t, "#fp-date [data-ynav='-1']");
   await wait(80);
-  if (monthDiff) { await clickJs(t, "#fp-date [data-nav='1']"); await wait(80); }
-  check(await monthShown(t) === nowLabel && await t.js(`document.querySelector("#fp-date [data-nav='1']").disabled`), "next stops at today's month again");
-  for (let i = 0; i < monthDiff; i++) { await clickJs(t, "#fp-date [data-nav='-1']"); await wait(80); }
-  await wait(120);
-  check(await monthShown(t) === targetLabel, "back on the fixture month", await monthShown(t));
+  check(await viewShown(t) === monthLabel(emptyY - 1, emptyM) && await yearShown(t) === yearLabel(emptyY - 1) && await monthShown(t) === monthOnly(emptyM), "the year row moves a whole year and keeps the month", [await viewShown(t), await yearShown(t), await monthShown(t)]);
+  await clickJs(t, "#fp-date [data-ynav='1']");
+  await wait(80);
+  check(await viewShown(t) === monthLabel(emptyY, emptyM), "the next-year arrow returns to the same month", await viewShown(t));
+  await clickJs(t, "#fp-date [data-nav='1']"); await wait(80);
+  await clickJs(t, "#fp-date [data-nav='1']"); await wait(120);
+  check(await viewShown(t) === targetLabel, "back on the fixture month", await viewShown(t));
 
   // --- circles (phone: rmax 21, base p95 = 2 in added mode)
   await waitDots(t);
@@ -243,7 +271,7 @@ try {
   check(await t.until(`S.filters.date && S.filters.date.by === "added" && S.filters.date.from === "${D(12)}" && S.filters.date.to === "${D(12)}"`, 3000), "the first tap filters that one day", await dt(t));
   check(await total(t) === 10, "…and the list has that day's 10 items", await total(t));
   check(await t.js(`S.filters.date && document.querySelector("#fp-date [data-in=from]").value === "${D(12)}" && document.querySelector("#fp-date [data-in=to]").value === "${D(12)}"`), "both fields show that day");
-  check(await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent.includes(${J(fmtDay(D(12)) + " · " + itemCount(10))}) && document.querySelector("#fp-date [data-r=sum]").textContent.includes("다른 날짜를 누르면 범위가 됩니다")`), "the summary shows the day, its count and the hint", await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent`));
+  check(await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent === ${J(fmtDay(D(12)) + " · " + itemCount(10))}`), "the summary shows the day and its count, with no hint text", await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent`));
   check(await t.js(`document.querySelector("#fp-date [data-day='${D(12)}']").classList.contains("end") && !!document.querySelector("#fp-date [data-day='${D(12)}'] .dp-ring:not(.pv)") && document.querySelector("#fp-date")._dp.anchor === "${D(12)}"`), "the picked day has the solid ring and is remembered as the start");
   check(await t.js(`JSON.parse(localStorage.getItem("filters")).date.from === "${D(12)}" && JSON.parse(localStorage.getItem("filters")).date.to === "${D(12)}"`), "the date filter is remembered with the filters");
   check(await t.js(`document.querySelector("#b-filter .d-badge")?.textContent === "1" && filterCount() === 1`), "the toolbar badge counts the date as one filter");
@@ -253,12 +281,12 @@ try {
   check(await t.until(`S.filters.date.from === "${D(12)}" && S.filters.date.to === "${D(14)}"`, 3000), "the second tap makes the range", await dt(t));
   check(await total(t) === 12, "…and the list has the 12 items of 12–14", await total(t));
   check(await t.js(`document.querySelector("#fp-date [data-in=from]").value === "${D(12)}" && document.querySelector("#fp-date [data-in=to]").value === "${D(14)}" && document.querySelector("#fp-date")._dp.anchor === null`), "the fields show the range and picking is finished");
-  check(await t.js(`!document.querySelector("#fp-date [data-r=sum]").textContent.includes("다른 날짜를 누르면") && document.querySelector("#fp-date [data-r=sum]").textContent.includes(${J(fmtDay(D(12)) + " – " + fmtDay(D(14)) + " · " + itemCount(12))})`), "the summary shows the range and its count without the hint", await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent`));
+  check(await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent === ${J(fmtDay(D(12)) + " – " + fmtDay(D(14)) + " · " + itemCount(12))}`), "the summary shows the range and its count", await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent`));
   check(await t.js(`(() => { const c = (k) => document.querySelector("#fp-date [data-day='" + k + "']"); return c("${D(12)}").classList.contains("end") && c("${D(14)}").classList.contains("end") && ${J([12, 13, 14].map(D))}.every((k) => !!c(k).querySelector(".dp-band")) && !c("${D(11)}").querySelector(".dp-band"); })()`), "both ends have the ring and the band covers 12–14 only");
   const sumBeforeThird = await t.js(`document.querySelector("#fp-date [data-r=sum]").textContent`);
   await tapCell(t, D(8));
   check(await t.until(`S.filters.date.from === "${D(8)}" && S.filters.date.to === "${D(8)}"`, 3000), "a tap on a complete range starts a new pick (one day)", await dt(t));
-  check(await total(t) === 2 && await t.js(`document.querySelector("#fp-date")._dp.anchor === "${D(8)}" && document.querySelector("#fp-date [data-r=sum]").textContent.includes("다른 날짜를 누르면") && !document.querySelector("#fp-date .dp-band")`), "…its list, start and hint; the old band is gone", [await total(t), sumBeforeThird]);
+  check(await total(t) === 2 && await t.js(`document.querySelector("#fp-date")._dp.anchor === "${D(8)}" && document.querySelector("#fp-date [data-r=sum]").textContent === ${J(fmtDay(D(8)) + " · " + itemCount(2))} && !document.querySelector("#fp-date .dp-band")`), "…its list and start remembered; no hint is added; the old band is gone", [await total(t), sumBeforeThird]);
 
   // --- direct input: formats, Enter, one side, swap, bad value, blur
   await tapCell(t, D(12)); // pick 12 again so the range starts from a known single day
@@ -343,7 +371,7 @@ try {
   await key(t, "Enter", 13);
   check(await t.until(`S.filters.date && S.filters.date.from === "${beforeCross}" && S.filters.date.to === "${NEXT1}"`, 3000), "a range may cross into the next month");
   await wait(120);
-  check(await t.js(`document.querySelector("#fp-date [data-r=month]").textContent === ${J(targetLabel)}`), "the view stays at the start date's month", await monthShown(t));
+  check(await viewShown(t) === targetLabel, "the view stays at the start date's month", await viewShown(t));
   check(await t.js(`(() => { const c = (k) => document.querySelector("#fp-date [data-day='" + k + "']"); const o = c("${NEXT1}"); return o && o.classList.contains("out") && !!o.querySelector(".dp-band") && !o.querySelector(".dp-dot") && !!c("${D(28)}").querySelector(".dp-band") && !!c("${D(26)}").querySelector(".dp-band"); })()`), "the band continues over the out-of-month days (with no circles); both in-month ends are on the band");
   // screenshot: phone sheet with a range selected
   if (SHOTS) {
@@ -441,23 +469,39 @@ window.__TAURI__ = {
   await wait(150);
   await waitDots(d);
   check(await d.js(`window.__dhist.length >= 2 && window.__dhist[0].bounds === undefined && Array.isArray(window.__dhist[1].bounds) && window.__dhist.every((e) => !(e.query.filters && e.query.filters.date))`), "date_hist: first without bounds, then with local day edges, the date filter left out", await d.js(`window.__dhist.map((e) => [e.by, !!e.bounds, e.query.filters && e.query.filters.date])`));
-  check(await monthShown(d) === nowLabel, "the desktop calendar opens on today's month", await monthShown(d));
+  check(await viewShown(d) === nowLabel, "the desktop calendar opens on today's month", await viewShown(d));
 
-  // month navigation: no new histogram call, limits at the earliest item month and today's month
+  // navigation: year and month arrows move freely (empty months and years too) and ask no new histogram call
   const dhistBeforeNav = await d.js(`window.__dhist.length`);
-  for (let i = 0; i < monthDiff; i++) { await clickJs(d, ".d-pop #fp-date [data-nav='-1']"); await wait(80); }
-  check(await monthShown(d) === targetLabel, "prev moves to the fixture month", await monthShown(d));
-  await clickJs(d, ".d-pop #fp-date [data-nav='-1']");
-  await wait(80);
-  check(await monthShown(d) === oldLabel && await d.js(`document.querySelector(".d-pop #fp-date [data-nav='-1']").disabled && !document.querySelector(".d-pop #fp-date [data-nav='1']").disabled`), "prev stops at the earliest item month", await monthShown(d));
+  const [dfy1, dfm1] = shiftMonth(todayY, todayM, 1);
   await clickJs(d, ".d-pop #fp-date [data-nav='1']");
   await wait(80);
-  if (monthDiff) { await clickJs(d, ".d-pop #fp-date [data-nav='1']"); await wait(80); }
-  check(await monthShown(d) === nowLabel && await d.js(`document.querySelector(".d-pop #fp-date [data-nav='1']").disabled`), "next stops at today's month");
-  check(await d.js(`window.__dhist.length`) === dhistBeforeNav, "moving months asks no new histogram", [dhistBeforeNav, await d.js(`window.__dhist.length`)]);
+  check(await viewShown(d) === monthLabel(dfy1, dfm1) && await d.js(`[...document.querySelectorAll(".d-pop #fp-date .dp-nav .copybtn")].every((x) => !x.disabled)`), "next month moves past today's month without stopping", await viewShown(d));
+  const [dfy2, dfm2] = shiftMonth(todayY, todayM, 2);
+  await clickJs(d, ".d-pop #fp-date [data-nav='1']");
+  await wait(160);
+  check(await viewShown(d) === monthLabel(dfy2, dfm2) && await d.js(`document.querySelectorAll(".d-pop #fp-date .dp-dot").length === 0 && [...document.querySelectorAll(".d-pop #fp-date .dp-nav .copybtn")].every((x) => !x.disabled)`), "an empty future month opens with no circles", await viewShown(d));
+  await clickJs(d, ".d-pop #fp-date [data-nav='-1']"); await wait(80);
+  await clickJs(d, ".d-pop #fp-date [data-nav='-1']"); await wait(80);
   for (let i = 0; i < monthDiff; i++) { await clickJs(d, ".d-pop #fp-date [data-nav='-1']"); await wait(80); }
-  await wait(120);
-  check(await monthShown(d) === targetLabel, "back on the fixture month");
+  check(await viewShown(d) === targetLabel, "prev moves to the fixture month", await viewShown(d));
+  await clickJs(d, ".d-pop #fp-date [data-nav='-1']");
+  await wait(80);
+  check(await viewShown(d) === oldLabel && await d.js(`[...document.querySelectorAll(".d-pop #fp-date .dp-nav .copybtn")].every((x) => !x.disabled)`), "prev goes on to the earliest item month without a stop", await viewShown(d));
+  await clickJs(d, ".d-pop #fp-date [data-nav='-1']");
+  await wait(160);
+  const [dEmptyY, dEmptyM] = shiftMonth(PY, PM, -1);
+  check(await viewShown(d) === monthLabel(dEmptyY, dEmptyM) && await d.js(`document.querySelectorAll(".d-pop #fp-date .dp-dot").length === 0 && [...document.querySelectorAll(".d-pop #fp-date .dp-nav .copybtn")].every((x) => !x.disabled)`), "prev goes on into an empty month before the earliest item (no stop, no circles)", await viewShown(d));
+  await clickJs(d, ".d-pop #fp-date [data-ynav='-1']");
+  await wait(80);
+  check(await viewShown(d) === monthLabel(dEmptyY - 1, dEmptyM) && await d.js(`document.querySelector(".d-pop #fp-date [data-r=year]").textContent === ${J(yearLabel(dEmptyY - 1))} && document.querySelector(".d-pop #fp-date [data-r=month]").textContent === ${J(monthOnly(dEmptyM))}`), "the year row moves a whole year and keeps the month", await viewShown(d));
+  await clickJs(d, ".d-pop #fp-date [data-ynav='1']");
+  await wait(80);
+  check(await viewShown(d) === monthLabel(dEmptyY, dEmptyM), "the next-year arrow returns to the same month", await viewShown(d));
+  await clickJs(d, ".d-pop #fp-date [data-nav='1']"); await wait(80);
+  await clickJs(d, ".d-pop #fp-date [data-nav='1']"); await wait(120);
+  check(await viewShown(d) === targetLabel, "back on the fixture month", await viewShown(d));
+  check(await d.js(`window.__dhist.length`) === dhistBeforeNav, "moving months and years asks no new histogram", [dhistBeforeNav, await d.js(`window.__dhist.length`)]);
   await d.js(`document.querySelector(".d-pop #fp-date").scrollIntoView({ block: "start" })`);
   await wait(150);
 
@@ -494,7 +538,7 @@ window.__TAURI__ = {
   check(await d.js(`(() => { const last = window.__queries.at(-1); return JSON.stringify(last.filters.date) === JSON.stringify(dateBounds({ by: "added", from: "${D(12)}", to: "${D(12)}" })); })()`), "the list is asked with filters.date as ms bounds [from 00:00, day after to 00:00)", await d.js(`window.__queries.at(-1).filters.date`));
   check(await d.js(`JSON.stringify(window.__dhist.at(-1).query.filters.date || null) === "null"`), "the histogram query leaves the date filter out");
   check(await d.js(`document.querySelector("#d-fcount")?.textContent === "1" && filterCount() === 1 && document.querySelector("#d-filter").classList.contains("on") && document.querySelector("#d-filter").getAttribute("aria-label").includes("필터 1개")`), "the toolbar badge shows 1 and the button is on");
-  check(await d.js(`document.querySelector(".d-pop #fp-date [data-in=from]").value === "${D(12)}" && document.querySelector(".d-pop #fp-date [data-in=to]").value === "${D(12)}" && document.querySelector(".d-pop #fp-date [data-r=sum]").textContent.includes("다른 날짜를 누르면 범위가 됩니다")`), "fields and the hint after the first click");
+  check(await d.js(`document.querySelector(".d-pop #fp-date [data-in=from]").value === "${D(12)}" && document.querySelector(".d-pop #fp-date [data-in=to]").value === "${D(12)}" && document.querySelector(".d-pop #fp-date [data-r=sum]").textContent === ${J(fmtDay(D(12)) + " · " + itemCount(10))}`), "fields and the day's summary after the first click, with no hint text");
   const qAfterClick = await d.js(`window.__queries.length`);
   const histAfterClick = await d.js(`window.__dhist.length`);
   // hover another day: preview only (no filter or list change)
@@ -528,12 +572,12 @@ window.__TAURI__ = {
   await clickCell(d, D(14));
   check(await d.until(`S.filters.date.from === "${D(12)}" && S.filters.date.to === "${D(14)}"`, 4000), "the second click closes the range", await dt(d));
   check(await d.until(`LM.total === 12`, 4000) && await d.js(`document.querySelector(".d-pop #fp-date")._dp.anchor === null`), "…with its 12 items and no start remembered", await total(d));
-  check(await d.js(`!document.querySelector(".d-pop #fp-date [data-r=sum]").textContent.includes("다른 날짜를 누르면") && document.querySelector(".d-pop #fp-date [data-r=sum]").textContent.includes(${J(fmtDay(D(12)) + " – " + fmtDay(D(14)) + " · " + itemCount(12))}) && !document.querySelector(".d-pop #fp-date .dp-band.pv")`), "the summary shows the range; no preview band", await d.js(`document.querySelector(".d-pop #fp-date [data-r=sum]").textContent`));
+  check(await d.js(`document.querySelector(".d-pop #fp-date [data-r=sum]").textContent === ${J(fmtDay(D(12)) + " – " + fmtDay(D(14)) + " · " + itemCount(12))} && !document.querySelector(".d-pop #fp-date .dp-band.pv")`), "the summary shows the range; no preview band", await d.js(`document.querySelector(".d-pop #fp-date [data-r=sum]").textContent`));
   check(await d.js(`!!document.querySelector('.d-pop #fp-date [data-day="${D(12)}"] .dp-ring:not(.pv)') && !!document.querySelector('.d-pop #fp-date [data-day="${D(14)}"] .dp-ring:not(.pv)')`), "both ends have the solid ring");
   check(await d.js(`window.__queries.length > ${qAfterPreview}`), "the second click asks the list again (the preview did not)");
   await clickCell(d, D(8));
   check(await d.until(`S.filters.date.from === "${D(8)}" && S.filters.date.to === "${D(8)}" && LM.total === 2`, 4000), "a third click starts a new pick (one day)", [await dt(d), await total(d)]);
-  check(await d.js(`document.querySelector(".d-pop #fp-date")._dp.anchor === "${D(8)}" && document.querySelector(".d-pop #fp-date [data-r=sum]").textContent.includes("다른 날짜를 누르면")`), "…single day, start remembered, hint back");
+  check(await d.js(`document.querySelector(".d-pop #fp-date")._dp.anchor === "${D(8)}" && document.querySelector(".d-pop #fp-date [data-r=sum]").textContent === ${J(fmtDay(D(8)) + " · " + itemCount(2))}`), "…single day and its start remembered, with its summary and no hint text");
   check(await d.js(`document.querySelector("#d-fcount")?.textContent === "1"`), "the date is one filter in the badge throughout");
 
   // --- direct input on the desktop (bad value keeps the list; swap; blur applies)
@@ -579,7 +623,7 @@ window.__TAURI__ = {
   check(await d.until(`!!document.querySelector(".d-pop .fp-date .dp-d")`, 4000), "the popover opens again");
   await wait(120);
   await waitDots(d);
-  check(await d.js(`document.querySelector(".d-pop #fp-date [data-in=from]").value === "${D(9)}" && document.querySelector(".d-pop #fp-date [data-in=to]").value === "${D(14)}" && document.querySelector(".d-pop #fp-date [data-by=modified]").classList.contains("on") && document.querySelector(".d-pop #fp-date [data-r=month]").textContent === ${J(targetLabel)} && document.querySelector(".d-pop #fp-date [data-r=sum]").textContent.includes(${J(fmtDay(D(9)) + " – " + fmtDay(D(14)) + " · " + itemCount(sumMap(modified, D(9), D(14))))})`), "…showing the fields, the modified mode, its month and the summary", await d.js(`document.querySelector(".d-pop #fp-date [data-r=sum]").textContent`));
+  check(await d.js(`document.querySelector(".d-pop #fp-date [data-in=from]").value === "${D(9)}" && document.querySelector(".d-pop #fp-date [data-in=to]").value === "${D(14)}" && document.querySelector(".d-pop #fp-date [data-by=modified]").classList.contains("on") && document.querySelector(".d-pop #fp-date [data-r=year]").textContent + " " + document.querySelector(".d-pop #fp-date [data-r=month]").textContent === ${J(targetLabel)} && document.querySelector(".d-pop #fp-date [data-r=sum]").textContent.includes(${J(fmtDay(D(9)) + " – " + fmtDay(D(14)) + " · " + itemCount(sumMap(modified, D(9), D(14))))})`), "…showing the fields, the modified mode, its year and month and the summary", await d.js(`document.querySelector(".d-pop #fp-date [data-r=sum]").textContent`));
 
   // --- screenshots: desktop range (added) then dark theme
   if (SHOTS) {
@@ -610,7 +654,7 @@ window.__TAURI__ = {
   const modeBeforeClear = await d.js(`document.querySelector(".d-pop #fp-date [data-by].on").dataset.by`);
   await clickJs(d, ".d-pop #fp-date .dp-x");
   check(await d.until(`S.filters.date === null && LM.total === ${TOTAL}`, 4000), "× clears the date filter", [await dt(d), await total(d)]);
-  check(await d.js(`document.querySelector(".d-pop #fp-date [data-by=${modeBeforeClear}]").classList.contains("on") && document.querySelector(".d-pop #fp-date [data-in=from]").value === "" && document.querySelector(".d-pop #fp-date [data-in=to]").value === "" && !document.querySelector("#d-fcount")?.textContent && document.querySelector(".d-pop #fp-date [data-r=sum]").textContent === "날짜를 누르거나 입력하세요 · 원: 그날의 항목 수"`), "…the mode stays, fields empty, badge gone, the hint is back", modeBeforeClear);
+  check(await d.js(`document.querySelector(".d-pop #fp-date [data-by=${modeBeforeClear}]").classList.contains("on") && document.querySelector(".d-pop #fp-date [data-in=from]").value === "" && document.querySelector(".d-pop #fp-date [data-in=to]").value === "" && !document.querySelector("#d-fcount")?.textContent && document.querySelector(".d-pop #fp-date [data-r=sum]").textContent === "" && getComputedStyle(document.querySelector(".d-pop #fp-date [data-r=sum]")).display === "none"`), "…the mode stays, fields empty, badge gone, the summary line empty and hidden (no instruction text)", modeBeforeClear);
   await typeIn(d, "from", D(12));
   await typeIn(d, "to", D(12));
   await key(d, "Enter", 13);
@@ -631,9 +675,9 @@ window.__TAURI__ = {
   await d.js(`document.querySelector('.d-pop #fp-date [data-day="${D(20)}"]').focus()`);
   await key(d, "PageDown", 34);
   const nextMonth = new Date(TY, TM + 1, 1);
-  check(await monthShown(d) === monthLabel(nextMonth.getFullYear(), nextMonth.getMonth()) && await d.js(`document.activeElement?.dataset?.day === "${keyOf(nextMonth.getFullYear(), nextMonth.getMonth(), 20)}"`), "PageDown goes to the same day in the next month", [await monthShown(d), await d.js(`document.activeElement?.dataset?.day`)]);
+  check(await viewShown(d) === monthLabel(nextMonth.getFullYear(), nextMonth.getMonth()) && await d.js(`document.activeElement?.dataset?.day === "${keyOf(nextMonth.getFullYear(), nextMonth.getMonth(), 20)}"`), "PageDown goes to the same day in the next month", [await viewShown(d), await d.js(`document.activeElement?.dataset?.day`)]);
   await key(d, "PageUp", 33);
-  check(await monthShown(d) === targetLabel && await d.js(`document.activeElement?.dataset?.day === "${D(20)}"`), "PageUp comes back to the same day", [await monthShown(d), await d.js(`document.activeElement?.dataset?.day`)]);
+  check(await viewShown(d) === targetLabel && await d.js(`document.activeElement?.dataset?.day === "${D(20)}"`), "PageUp comes back to the same day", [await viewShown(d), await d.js(`document.activeElement?.dataset?.day`)]);
 
   console.log(d.errors.length ? "page errors:\n  " + d.errors.slice(0, 5).join("\n  ") : "no page errors");
   if (d.errors.length) fails++;
