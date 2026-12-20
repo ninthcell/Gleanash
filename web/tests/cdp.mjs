@@ -21,6 +21,26 @@ export function killTree(pid) {
   } catch (_) { /* gone */ }
 }
 
+/**
+ * On Windows, stop every Edge/Chrome process of `profile` until none is left (resolves with the milliseconds
+ * that took, or -1 after `limitMs`). Killing only the process tree is not enough: a child that was reparented
+ * when its root died kept the profile locked for good, and the next browser on that profile could not open
+ * it. `t0` lets a caller measure from before its own taskkill.
+ */
+function killProfile(profile, limitMs = 120000, t0 = Date.now()) {
+  if (process.platform !== "win32") return Promise.resolve(0);
+  const dir = String(profile).replace(/'/g, "''");
+  const ps = `$dir = '${dir}'; $d = Get-Date; while ($true) {
+  $procs = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($dir) });
+  if ($procs.Count -eq 0) { 'gone'; break }
+  foreach ($p in $procs) { try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch {} }
+  if (((Get-Date) - $d).TotalMilliseconds -ge ${limitMs}) { 'left'; break }
+  Start-Sleep -Milliseconds 200
+}`;
+  return new Promise((r) => execFile("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true }, (e, so) =>
+    r(String(so || "").trim() === "gone" ? Date.now() - t0 : -1)));
+}
+
 const MIME = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".gif": "image/gif", ".ico": "image/x-icon", ".json": "application/json", ".webmanifest": "application/manifest+json", ".txt": "text/plain", ".wasm": "application/wasm" };
 
 /** Serve a build directory with its _headers. Returns { base, close, setRoot }. */
@@ -66,15 +86,23 @@ export async function browser({ exe = EDGE, profile, lang = "ko-KR", base, args 
     : ["--headless=new", "--disable-gpu"];
   const proc = spawn(exe, [...mode, "--no-first-run", "--no-default-browser-check", "--disable-sync", "--disable-extensions", "--remote-debugging-port=0", `--user-data-dir=${profile}`, `--lang=${lang}`, `--accept-lang=${lang}`, ...args, "about:blank"], { stdio: "ignore" });
   let ver;
-  for (let i = 0; i < 150 && !ver; i++) {
+  // 30 s: a loaded machine (other browser suites, a busy disk) can keep a fresh headless Edge from writing its
+  // DevTools port for longer than the old 15 s. A browser that is merely slow gets the extra time; one that
+  // failed is killed (with any process of its profile) before the error goes back to the caller's retry.
+  const startBy = Date.now() + 30000;
+  while (Date.now() < startBy && !ver) {
     await wait(100);
     try {
       const [port, wsPath] = fs.readFileSync(portFile, "utf8").split(/\r?\n/);
-      const v = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+      const v = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(2000) })).json();
       if (v.webSocketDebuggerUrl && v.webSocketDebuggerUrl.endsWith(wsPath)) ver = v; // this browser, not an earlier one's file
     } catch (_) { /* not up yet */ }
   }
-  if (!ver) { killTree(proc.pid); throw new Error("browser did not start"); }
+  if (!ver) {
+    killTree(proc.pid);
+    await killProfile(profile, 30000);
+    throw new Error("browser did not start");
+  }
   const ws = new WebSocket(ver.webSocketDebuggerUrl);
   await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
   let seq = 0, macUserAgent = "";
@@ -148,26 +176,22 @@ export async function browser({ exe = EDGE, profile, lang = "ko-KR", base, args 
   return {
     proc, send, tab,
     async newContext() { return (await send("Target.createBrowserContext")).result.browserContextId; },
-    async close() { try { await send("Browser.close"); } catch (_) { /* gone */ } ws.close(); await wait(300); killTree(proc.pid); },
+    async close() { try { await send("Browser.close"); } catch (_) { /* gone */ } ws.close(); await wait(300); killTree(proc.pid); await killProfile(profile, 10000); },
     /**
-     * Kill the whole browser at once (a crash), then wait until no process of this profile is left.
-     * On Windows a killed process reports an exit code at once but can stay in the process list,
-     * holding its files, for a long time while its last I/O drains (seen: over a minute with the
+     * Kill the whole browser at once (a crash), then stop every process of this profile still left.
+     * On Windows a killed process can leave a child behind (reparented when the root died) or stay
+     * in the process list holding its files while its last I/O drains (seen: over a minute with the
      * disk busy, a strict IndexedDB write in flight). A browser started on the profile meanwhile
-     * finds IndexedDB's LevelDB LOCK taken: its IndexedDB fails ("Internal error opening backing
-     * store") or hangs. A browser that restarts after a crash never shares its profile with the
-     * dead one, so the test must not either. Resolves with the milliseconds that took (-1: still
-     * there after 120 s).
+     * finds IndexedDB's LevelDB LOCK taken, or Edge forwards the new start to the old process and
+     * never writes a new DevTools port, so the test must wait until none is left. Resolves with the
+     * milliseconds that took (-1: still there after 120 s).
      */
     async kill() {
       ws.close();
       const t0 = Date.now();
       killTree(proc.pid);
       if (process.platform !== "win32") return 0;
-      const dir = String(profile).replace(/'/g, "''");
-      const ps = `$d = Get-Date; while ((Get-CimInstance Win32_Process -Filter "Name='msedge.exe' OR Name='chrome.exe'" | Where-Object { $_.ProcessId -eq ${proc.pid} -or ($_.CommandLine -and $_.CommandLine.Contains('${dir}')) }) -and ((Get-Date) - $d).TotalSeconds -lt 120) { Start-Sleep -Milliseconds 200 }; if (((Get-Date) - $d).TotalSeconds -ge 120) { 'left' } else { 'gone' }`;
-      const out = await new Promise((r) => execFile("powershell", ["-NoProfile", "-NonInteractive", "-Command", ps], { windowsHide: true }, (e, so) => r(String(so || "").trim())));
-      return out === "gone" ? Date.now() - t0 : -1;
+      return killProfile(profile, 120000, t0);
     },
   };
 }
