@@ -505,6 +505,12 @@ try {
   if (on(4)) {
     console.log("4: pictures added in the browser go to the archive");
     const before = (await P.status()).originals;
+    // The archive's acknowledgements (`blob_have`) are kept from this tab's engine until the count has been read. The
+    // engine offers a new original within a second (sooner when a recount was already due) and the archive fetches and
+    // acknowledges it at once, so without the gate "only on this device" may have ended before the test looks, on a fast
+    // machine or after a slow answer from the page. Nothing else is held: the archive fetches the files meanwhile.
+    await a.js(`{ const e = SYNC.engine, f = e.input, G = window.__acks = { held: [], open: false };
+      e.input = function (x, msg, bytes) { if (!G.open && msg && msg.t === "blob_have") { G.held.push([x, msg]); return Promise.resolve(); } return f.call(e, x, msg, bytes); }; true }`);
     const ids = await a.js(`(async () => { const mk = (w, h, c) => new Promise((res) => { const cv = document.createElement("canvas"); cv.width = w; cv.height = h; const g = cv.getContext("2d"); g.fillStyle = c; g.fillRect(0, 0, w, h); cv.toBlob(res, "image/jpeg", 0.9); });
       const files = [new File([await mk(640, 480, "#a33")], "one.jpg", { type: "image/jpeg" }), new File([await mk(320, 480, "#3a3")], "two.jpg", { type: "image/jpeg" })];
       const n0 = new Set(S.lib.items.map((i) => i.id)); await uploadFiles(files, { folders: [], tags: [] }); await new Promise((r) => setTimeout(r, 700)); closeAll(); await new Promise((r) => setTimeout(r, 400));
@@ -513,6 +519,10 @@ try {
     check(await a.js(`syncLocalOnly().total`) >= 2, "counted as only on this device at first", await a.js(`syncLocalOnly()`));
     const t0 = Date.now();
     check(await until(async () => (await P.status()).originals >= before + 2, 30000), "the archive peer fetched both originals", (await P.status()).originals);
+    // The archive holding the files does not end it: its own word does.
+    const said = await a.until(`${JSON.stringify(ids)}.every((id) => window.__acks.held.some((h) => h[1].id === id && h[1].kind === "original"))`, 30000);
+    check(said && await a.js(`L.localOnly.size >= 2 && syncLocalOnly().pictures >= 2 && TEMP.localOnly >= 2`), "still only on this device until the archive's acknowledgement is heard", await a.js(`({ lo: syncLocalOnly(), set: L.localOnly.size, held: window.__acks.held.map((h) => h[1]) })`));
+    await a.js(`{ const e = SYNC.engine, G = window.__acks; G.open = true; delete e.input; for (const [x, msg] of G.held.splice(0)) e.input(x, msg); true }`);
     check(await a.until(`L.localOnly.size === 0 && syncLocalOnly().total === 0 && TEMP.localOnly === 0`, 30000), "acknowledged: the local-only count is 0 (banner, logout warning)", await a.js(`({ lo: syncLocalOnly(), set: L.localOnly.size })`));
     T["back-fill of 2 pictures to the archive"] = Date.now() - t0;
     const same = await a.js(`(async () => HCrypto.b64e(await L.store.blobs.read(${JSON.stringify(ids[0])}, "original")))()`);
