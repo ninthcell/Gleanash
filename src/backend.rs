@@ -485,30 +485,58 @@ pub fn run(s: &Session, copies: &crate::plaincopies::PlainCopies, job: Job, send
             }
         }
         Job::ImportUrl(url, folder) => {
-            send(Reply::Progress(tr("주소에서 가져오는 중…").into()));
             let url = gleanash_core::link::tidy_url(&url);
             let folder = folder.as_deref();
-            // `Added` tells a mood board which entry came in.
-            let added = |(it, merged): (Item, bool)| {
-                send(Reply::Added(vec![it.id.clone()]));
-                if merged { tr("이미 스크랩북에 있어 합쳤습니다").to_string() } else { trf!("'{0}'을(를) 추가했습니다", it.name) }
-            };
+            let link_id = crate::paper::paper_link(&url).map(|l| l.id).unwrap_or_default();
+            send(Reply::Progress(tr(if link_id.is_empty() { "주소에서 가져오는 중…" } else { "논문 PDF를 찾는 중…" }).into()));
             let name_or = |name: String| if name.is_empty() { file_name_of(&url) } else { name };
-            let r = match s.fetch(&url) {
-                // A video page: a link item.
-                Ok(Page::Link { title, thumb, final_url }) => s.add_link(&final_url, &title, thumb.as_ref().map(|t| t.0.as_slice()), folder).map(added),
-                Ok(Page::Media(b, name)) => s.add_file_ex(&b, &name_or(name), folder, &url).map(added),
-                // A paper waits for its own import path; until then a PDF is
-                // added like any file and a paper without one gives no image.
-                Ok(Page::Paper { pdf: Some((b, name)), .. }) => s.add_file_ex(&b, &name_or(name), folder, &url).map(added),
-                Ok(Page::Image(b, name, title)) => s.add_file_named(&b, &name_or(name), &title, folder, &url).map(added),
-                Ok(Page::NoImage(_)) | Ok(Page::Paper { pdf: None, .. }) => Err(crate::fetch::not_found()),
-                Err(e) if e == crate::fetch::not_found() || e == tr("웹 주소가 아닙니다") || e == crate::fetch::blocked_message() => Err(e),
-                // Offline or the site did not answer: keep the address, the picture comes later (§7).
-                Err(_) => s.add_address(&url, folder).map(|it| {
-                    send(Reply::Added(vec![it.id]));
-                    tr("지금은 주소만 저장했습니다. 그림은 나중에 받아 옵니다").to_string()
-                }),
+            let (scope, folders) = s.add_scope(folder);
+            let required_arxiv = crate::paper::address_arxiv_version(&link_id);
+            let (pre_doi, pre_arxiv) = crate::paper::ids_from_link(&link_id);
+            // `Added` tells a mood board which entry came in.
+            let toast = |it: Item, merged: bool, no_pdf: bool| {
+                send(Reply::Added(vec![it.id.clone()]));
+                if merged {
+                    tr("이미 스크랩북에 있어 합쳤습니다").to_string()
+                } else if no_pdf {
+                    tr("PDF는 받지 못해 논문 정보만 저장했습니다. 브라우저에서 PDF를 받아 끌어 놓으세요").to_string()
+                } else {
+                    trf!("'{0}'을(를) 추가했습니다", it.name)
+                }
+            };
+            let existing = s.find_paper(scope.as_deref(), &pre_doi, &pre_arxiv, required_arxiv.as_deref());
+            let r: Res<String> = if let Some(rep) = existing {
+                s.merge_paper(&rep, &folders, &url).map(|it| toast(it, true, false))
+            } else {
+                let gate = |cite: &gleanash_core::cite::Cite| {
+                    let (doi, arxiv) = crate::paper::ids_with_link(cite, &link_id);
+                    s.find_paper(scope.as_deref(), &doi, &arxiv, required_arxiv.as_deref()).is_some()
+                };
+                match s.fetch_gated(&url, Some(&gate as &crate::paper::PdfGate)) {
+                    // A video page: a link item.
+                    Ok(Page::Link { title, thumb, final_url }) => {
+                        s.add_link(&final_url, &title, thumb.as_ref().map(|t| t.0.as_slice()), folder).map(|(it, merged)| toast(it, merged, false))
+                    }
+                    Ok(Page::Media(b, name)) => s.add_file_ex(&b, &name_or(name), folder, &url).map(|(it, merged)| toast(it, merged, false)),
+                    Ok(Page::Paper { pdf, cite, .. }) => {
+                        let (doi, arxiv) = crate::paper::ids_with_link(&cite, &link_id);
+                        if let Some(rep) = s.find_paper(scope.as_deref(), &doi, &arxiv, required_arxiv.as_deref()) {
+                            s.merge_paper(&rep, &folders, &url).map(|it| toast(it, true, false))
+                        } else if let Some((b, name)) = pdf {
+                            s.add_paper_pdf(&b, &name_or(name), &cite, folder, &url).map(|(it, merged)| toast(it, merged, false))
+                        } else {
+                            s.add_paper_link(&url, &cite, folder).map(|(it, merged)| toast(it, merged, true))
+                        }
+                    }
+                    Ok(Page::Image(b, name, title)) => s.add_file_named(&b, &name_or(name), &title, folder, &url).map(|(it, merged)| toast(it, merged, false)),
+                    Ok(Page::NoImage(_)) => Err(crate::fetch::not_found()),
+                    Err(e) if e == crate::fetch::not_found() || e == tr("웹 주소가 아닙니다") || e == crate::fetch::blocked_message() => Err(e),
+                    // Offline or the site did not answer: keep the address, the picture comes later (§7).
+                    Err(_) => s.add_address(&url, folder).map(|it| {
+                        send(Reply::Added(vec![it.id]));
+                        tr("지금은 주소만 저장했습니다. 그림은 나중에 받아 옵니다").to_string()
+                    }),
+                }
             };
             send(Reply::Progress(String::new()));
             send(Reply::Changed(r));

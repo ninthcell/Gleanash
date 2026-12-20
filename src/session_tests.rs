@@ -331,7 +331,7 @@ fn address_only_item_is_filled_later() {
     assert_eq!(x.ext, "url");
     sync(&b, &a);
     assert_eq!(a.library().item(&x.id).unwrap().ext, "url");
-    *a.fetcher.lock().unwrap() = Arc::new(|u: &str| if u.ends_with("cat.png") { Ok(Page::Media(png(77), "cat.png".into())) } else { Err("no".into()) });
+    *a.fetcher.lock().unwrap() = Arc::new(|u: &str, _| if u.ends_with("cat.png") { Ok(Page::Media(png(77), "cat.png".into())) } else { Err("no".into()) });
     assert_eq!(a.fill_address_items(), 1);
     assert_eq!(a.fill_address_items(), 0, "tried once");
     let it = a.library().item(&x.id).cloned().unwrap();

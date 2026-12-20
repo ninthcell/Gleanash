@@ -1130,7 +1130,7 @@ fn set_link_makes_a_link_item() {
     let c = ctl(&t);
     ok(&c, json!({"cmd": "create", "dir": t.0.join("a"), "name": "Links", "password": "password1"}));
     let s = c.session().unwrap();
-    *s.fetcher.lock().unwrap() = std::sync::Arc::new(|_| Err("offline".into())); // no web in a test
+    *s.fetcher.lock().unwrap() = std::sync::Arc::new(|_, _| Err("offline".into())); // no web in a test
     let item = |id: &str| ok(&c, json!({"cmd": "item", "id": id}));
     let (short, long) = ("https://youtu.be/dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=30");
 
@@ -2616,7 +2616,7 @@ fn link_library(t: &Tmp, web: Vec<(&'static str, Page)>) -> (Arc<Control>, Arc<S
     s.auto_fill.store(false, std::sync::atomic::Ordering::Relaxed);
     let asked = Arc::new(Mutex::new(Vec::new()));
     let seen = asked.clone();
-    *s.fetcher.lock().unwrap() = Arc::new(move |u: &str| {
+    *s.fetcher.lock().unwrap() = Arc::new(move |u: &str, _| {
         seen.lock().unwrap().push(u.to_string());
         web.iter().find(|(a, _)| *a == u).map(|(_, p)| p.clone()).ok_or_else(|| "offline".to_string())
     });
@@ -2710,7 +2710,7 @@ fn address_items_are_filled_as_links_or_pictures() {
     let again = s.add_address("https://youtu.be/dQw4w9WgXcQ?x=1", None).unwrap();
     let w = "https://youtu.be/dQw4w9WgXcQ?x=1";
     let fetch = s.fetcher.lock().unwrap().clone();
-    *s.fetcher.lock().unwrap() = Arc::new(move |u: &str| if u == w { Ok(video("Another", 4, OTHER)) } else { fetch(u) });
+    *s.fetcher.lock().unwrap() = Arc::new(move |u: &str, g| if u == w { Ok(video("Another", 4, OTHER)) } else { fetch(u, g) });
     assert_eq!(s.fill_address_items(), 1);
     let entry = s.library().items.into_iter().find(|i| i.members.contains(&again.id)).expect("merged");
     assert!(entry.members.contains(&mine.id) && entry.name == "my favourite", "{entry:?}");
@@ -2749,6 +2749,278 @@ fn pdf_addresses_become_pdf_items() {
     ok(&c, json!({"cmd": "import_url", "url": import_url}));
     let it = s.library().items.into_iter().find(|i| i.url == import_url).unwrap();
     assert!(!it.link && it.has_original() && it.ext == "pdf" && it.mime == "application/pdf" && it.name == "N19-1423", "{it:?}");
+    ok(&c, json!({"cmd": "close"}));
+}
+
+fn paper_cite(title: &str, doi: &str, arxiv: &str) -> gleanash_core::cite::Cite {
+    gleanash_core::cite::Cite {
+        r#type: "article-journal".into(),
+        title: title.into(),
+        doi: doi.into(),
+        arxiv: arxiv.into(),
+        ..Default::default()
+    }
+}
+
+/// Importing a paper makes a PDF item when a PDF was found (title as its
+/// name, `cite` stored) and a link item with `cite` and no preview when not.
+#[test]
+fn paper_imports_with_and_without_a_pdf() {
+    let t = Tmp::new("paperimport");
+    let pdf_url = "https://arxiv.org/abs/1706.03762";
+    let link_url = "https://doi.org/10.1234/blocked";
+    let pdf = b"%PDF-1.4 paper\n%%EOF\n".to_vec();
+    let web = vec![
+        (
+            pdf_url,
+            Page::Paper {
+                pdf: Some((pdf.clone(), "1706.03762.pdf".into())),
+                cite: paper_cite("Attention Is All You Need", "", "1706.03762v7"),
+                page_url: pdf_url.into(),
+            },
+        ),
+        (
+            link_url,
+            Page::Paper {
+                pdf: None,
+                cite: paper_cite("A Blocked Paper", "10.1234/blocked", ""),
+                page_url: link_url.into(),
+            },
+        ),
+    ];
+    let (c, s, _) = link_library(&t, web);
+    let r = ok(&c, json!({"cmd": "import_url", "url": pdf_url}));
+    assert_eq!(r["message"], json!(trf!("'{0}'을(를) 추가했습니다", "Attention Is All You Need")), "{r}");
+    let it = s.item_of(r["ids"][0].as_str().unwrap()).unwrap();
+    assert!(!it.link && it.has_original() && it.ext == "pdf" && it.mime == "application/pdf", "{it:?}");
+    assert_eq!(it.name, "Attention Is All You Need");
+    assert_eq!(it.url, pdf_url);
+    assert_eq!(it.cite.as_ref().unwrap().arxiv, "1706.03762v7");
+    assert_eq!(it.cite.as_ref().unwrap().title, "Attention Is All You Need");
+    assert_eq!(s.read_file(&it.id, "original").unwrap(), pdf);
+    assert_eq!(s.library().items.len(), 1, "one record");
+
+    let r = ok(&c, json!({"cmd": "import_url", "url": link_url}));
+    assert_eq!(
+        r["message"],
+        json!(tr("PDF는 받지 못해 논문 정보만 저장했습니다. 브라우저에서 PDF를 받아 끌어 놓으세요")),
+        "{r}"
+    );
+    let it = s.item_of(r["ids"][0].as_str().unwrap()).unwrap();
+    assert!(it.link && !it.has_original() && !it.has_thumb && it.ext == "url", "{it:?}");
+    assert_eq!(it.name, "A Blocked Paper");
+    assert_eq!(it.url, link_url);
+    assert_eq!(it.cite.as_ref().unwrap().doi, "10.1234/blocked");
+    assert_eq!(s.library().items.len(), 2);
+    ok(&c, json!({"cmd": "close"}));
+}
+
+/// Filling an address-only item from a paper stores the original, `cite` and
+/// the title name in one edit; without a PDF it becomes a paper link item.
+/// A name a person gave stays, and a paper link is not retried automatically.
+#[test]
+fn paper_address_items_are_filled_with_cite_and_keep_a_person_name() {
+    let t = Tmp::new("paperfill");
+    let pdf_url = "https://example.org/paper";
+    let link_url = "https://example.org/blocked";
+    let named_url = "https://example.org/named";
+    let pdf = b"%PDF-1.4 filled\n%%EOF\n".to_vec();
+    let web = vec![
+        (
+            pdf_url,
+            Page::Paper {
+                pdf: Some((pdf.clone(), "paper.pdf".into())),
+                cite: paper_cite("Paper Title", "10.1234/paper", ""),
+                page_url: pdf_url.into(),
+            },
+        ),
+        (
+            link_url,
+            Page::Paper {
+                pdf: None,
+                cite: paper_cite("Blocked Title", "10.1234/blocked", ""),
+                page_url: link_url.into(),
+            },
+        ),
+        (
+            named_url,
+            Page::Paper {
+                pdf: Some((b"%PDF-1.4 named\n".to_vec(), "named.pdf".into())),
+                cite: paper_cite("A Title", "10.1234/named", ""),
+                page_url: named_url.into(),
+            },
+        ),
+    ];
+    let (c, s, asked) = link_library(&t, web);
+    let a = s.add_address(pdf_url, None).unwrap();
+    let b = s.add_address(link_url, None).unwrap();
+    let m = s.add_address(named_url, None).unwrap();
+    ok(&c, json!({"cmd": "edit", "ids": [m.id], "edit": {"name": "my name"}}));
+    assert_eq!(s.fill_address_items(), 3);
+    let it = s.item_of(&a.id).unwrap();
+    assert!(!it.link && it.has_original() && it.ext == "pdf", "{it:?}");
+    assert_eq!(it.name, "Paper Title");
+    assert_eq!(it.cite.as_ref().unwrap().doi, "10.1234/paper");
+    assert_eq!(s.read_file(&a.id, "original").unwrap(), pdf);
+    let it = s.item_of(&b.id).unwrap();
+    assert!(it.link && !it.has_original() && !it.has_thumb, "{it:?}");
+    assert_eq!(it.name, "Blocked Title");
+    assert_eq!(it.cite.as_ref().unwrap().doi, "10.1234/blocked");
+    let it = s.item_of(&m.id).unwrap();
+    assert!(!it.link && it.has_original() && it.name == "my name", "a person's name stays: {it:?}");
+    assert_eq!(it.cite.as_ref().unwrap().doi, "10.1234/named");
+
+    // A paper link that has its metadata is not downloaded again automatically.
+    asked.lock().unwrap().clear();
+    edit_url(&c, &b.id, "https://example.org/blocked-again");
+    assert_eq!(s.fill_address_items(), 0);
+    assert!(asked.lock().unwrap().is_empty(), "not retried: {:?}", *asked.lock().unwrap());
+    ok(&c, json!({"cmd": "close"}));
+}
+
+fn edit_url(c: &Control, id: &str, url: &str) {
+    ok(c, json!({"cmd": "edit", "ids": [id], "edit": {"url": url}}));
+}
+
+/// The same DOI again (from another address) is not downloaded: the folders go
+/// to the item that is there and it leaves the trash.
+#[test]
+fn importing_the_same_paper_twice_merges_without_downloading() {
+    let t = Tmp::new("paperdup");
+    let first = "https://doi.org/10.5555/abc";
+    let second = "https://dx.doi.org/10.5555/ABC";
+    let page_url = "https://example.org/page-paper";
+    let page_url2 = "https://example.org/page-paper-2";
+    let web = vec![
+        (
+            first,
+            Page::Paper {
+                pdf: Some((b"%PDF-1.4 one\n".to_vec(), "one.pdf".into())),
+                cite: paper_cite("First Paper", "10.5555/abc", ""),
+                page_url: first.into(),
+            },
+        ),
+        (
+            page_url,
+            Page::Paper {
+                pdf: Some((b"%PDF-1.4 page\n".to_vec(), "page.pdf".into())),
+                cite: paper_cite("Page Paper", "10.5555/page", ""),
+                page_url: page_url.into(),
+            },
+        ),
+        (
+            page_url2,
+            Page::Paper {
+                pdf: Some((b"%PDF-1.4 page two\n".to_vec(), "page2.pdf".into())),
+                cite: paper_cite("Page Paper", "10.5555/page", ""),
+                page_url: page_url2.into(),
+            },
+        ),
+    ];
+    let (c, s, asked) = link_library(&t, web);
+    ok(&c, json!({"cmd": "folder", "name": "Papers"}));
+    let folder = s.library().folders[0].id.clone();
+    let id = added(&c, json!({"cmd": "import_url", "url": first}));
+    ok(&c, json!({"cmd": "batch", "req": {"ids": [id], "action": "trash"}}));
+    asked.lock().unwrap().clear();
+    let r = ok(&c, json!({"cmd": "import_url", "url": second, "folder": folder}));
+    assert_eq!(r["message"], json!(tr("이미 스크랩북에 있어 합쳤습니다")), "{r}");
+    assert_eq!(r["ids"], json!([id]), "the existing item");
+    assert!(asked.lock().unwrap().is_empty(), "the second address is not downloaded: {:?}", *asked.lock().unwrap());
+    let items = s.library().items;
+    assert_eq!(items.len(), 1);
+    let it = &items[0];
+    assert!(!it.deleted && it.folders == [folder.clone()], "{it:?}");
+
+    // A same DOI learned only from the page's metadata merges after the page is read.
+    let p1 = added(&c, json!({"cmd": "import_url", "url": page_url}));
+    let r = ok(&c, json!({"cmd": "import_url", "url": page_url2}));
+    assert_eq!(r["message"], json!(tr("이미 스크랩북에 있어 합쳤습니다")), "{r}");
+    assert_eq!(r["ids"], json!([p1]));
+    assert_eq!(s.library().items.len(), 2);
+    ok(&c, json!({"cmd": "close"}));
+}
+
+/// Different arXiv versions are different papers; the versioned address only
+/// matches that version.
+#[test]
+fn different_arxiv_versions_are_separate_items() {
+    let t = Tmp::new("paperarxiv");
+    let v1 = "https://arxiv.org/pdf/1706.03762v1";
+    let v2 = "https://arxiv.org/pdf/1706.03762v2";
+    let web = vec![
+        (
+            v1,
+            Page::Paper {
+                pdf: Some((b"%PDF-1.4 v1\n".to_vec(), "1706.03762v1.pdf".into())),
+                cite: paper_cite("Paper v1", "", "1706.03762v1"),
+                page_url: "https://arxiv.org/abs/1706.03762v1".into(),
+            },
+        ),
+        (
+            v2,
+            Page::Paper {
+                pdf: Some((b"%PDF-1.4 v2\n".to_vec(), "1706.03762v2.pdf".into())),
+                cite: paper_cite("Paper v2", "", "1706.03762v2"),
+                page_url: "https://arxiv.org/abs/1706.03762v2".into(),
+            },
+        ),
+    ];
+    let (c, s, asked) = link_library(&t, web);
+    let a = added(&c, json!({"cmd": "import_url", "url": v1}));
+    let b = added(&c, json!({"cmd": "import_url", "url": v2}));
+    assert_ne!(a, b);
+    assert_eq!(s.library().items.len(), 2, "two versions stay apart");
+    assert_eq!(s.item_of(&a).unwrap().cite.as_ref().unwrap().arxiv, "1706.03762v1");
+    assert_eq!(s.item_of(&b).unwrap().cite.as_ref().unwrap().arxiv, "1706.03762v2");
+    // The same version again merges without downloading.
+    asked.lock().unwrap().clear();
+    let r = ok(&c, json!({"cmd": "import_url", "url": v1}));
+    assert_eq!(r["message"], json!(tr("이미 스크랩북에 있어 합쳤습니다")), "{r}");
+    assert_eq!(r["ids"], json!([a]));
+    assert!(asked.lock().unwrap().is_empty());
+    ok(&c, json!({"cmd": "close"}));
+}
+
+/// `fetch_url` for a paper: filling an address item and making a new paper
+/// link item when no PDF was found both succeed.
+#[test]
+fn a_peer_asks_for_a_paper() {
+    let t = Tmp::new("peerpaper");
+    let pdf_url = "https://example.org/peer-paper";
+    let link_url = "https://example.org/peer-blocked";
+    let web = vec![
+        (
+            pdf_url,
+            Page::Paper {
+                pdf: Some((b"%PDF-1.4 peer\n".to_vec(), "peer.pdf".into())),
+                cite: paper_cite("Peer Paper", "10.1234/peer", ""),
+                page_url: pdf_url.into(),
+            },
+        ),
+        (
+            link_url,
+            Page::Paper {
+                pdf: None,
+                cite: paper_cite("Peer Blocked", "10.1234/peerblocked", ""),
+                page_url: link_url.into(),
+            },
+        ),
+    ];
+    let (c, s, asked) = link_library(&t, web);
+    let a = s.add_address(pdf_url, None).unwrap();
+    s.fetch_for_peer(pdf_url, &a.id).unwrap();
+    let it = s.item_of(&a.id).unwrap();
+    assert!(!it.link && it.has_original() && it.ext == "pdf" && it.name == "Peer Paper", "{it:?}");
+    assert_eq!(it.cite.as_ref().unwrap().doi, "10.1234/peer");
+    s.fetch_for_peer(pdf_url, &a.id).unwrap();
+    assert_eq!(asked.lock().unwrap().len(), 1, "filled already");
+
+    let b = s.add_address(link_url, None).unwrap();
+    s.fetch_for_peer(link_url, &b.id).unwrap();
+    let it = s.item_of(&b.id).unwrap();
+    assert!(it.link && !it.has_original() && it.name == "Peer Blocked", "{it:?}");
+    assert_eq!(it.cite.as_ref().unwrap().doi, "10.1234/peerblocked");
     ok(&c, json!({"cmd": "close"}));
 }
 
@@ -2813,11 +3085,11 @@ fn a_changed_link_address_is_fetched_again() {
     let me = s.clone();
     let target = id.clone();
     let fetch = s.fetcher.lock().unwrap().clone();
-    *s.fetcher.lock().unwrap() = Arc::new(move |u: &str| {
+    *s.fetcher.lock().unwrap() = Arc::new(move |u: &str, g| {
         if u == blog {
             me.edit(std::slice::from_ref(&target), &crate::session::ItemEdit { url: Some(WATCH.into()), ..Default::default() }).unwrap();
         }
-        fetch(u)
+        fetch(u, g)
     });
     assert_eq!(s.fill_address_items(), 0);
     assert!(item().url == WATCH && item().fk == old, "{:?}", item());
@@ -3043,7 +3315,7 @@ fn a_person_changes_the_item_while_it_downloads() {
     let (c, s, _) = link_library(&t, vec![]);
     let during = |s: &Arc<Session>, id: &str, edit: crate::session::ItemEdit| {
         let (me, id) = (s.clone(), id.to_string());
-        *s.fetcher.lock().unwrap() = Arc::new(move |_: &str| {
+        *s.fetcher.lock().unwrap() = Arc::new(move |_: &str, _| {
             me.edit(std::slice::from_ref(&id), &edit).unwrap();
             Ok(Page::Media(png_of(1, 640, 480), "original.png".into()))
         });
@@ -3124,7 +3396,7 @@ fn a_pasted_picture_is_in_before_its_original_is_downloaded() {
         }
     }
     s.auto_fill.store(false, std::sync::atomic::Ordering::Relaxed);
-    *s.fetcher.lock().unwrap() = Arc::new(|_: &str| Ok(Page::Media(png_of(1, 640, 480), "still.png".into())));
+    *s.fetcher.lock().unwrap() = Arc::new(|_: &str, _| Ok(Page::Media(png_of(1, 640, 480), "still.png".into())));
     let id = added(&c, drop_of(&[("move.gif", &gif)], None, Some(PIC), None));
     assert_eq!(s.run_upgrades(), 0);
     assert_eq!(s.read_file(&id, "original").unwrap(), gif);
@@ -3213,7 +3485,7 @@ fn a_file_promise_writes_the_original_at_the_receivers_folder_under_its_name() {
     let ids = plain_library(&c, &t, 2);
     let s = c.session().unwrap();
     // A link: no file, only an address (a fetch in a test would go to the web).
-    *s.fetcher.lock().unwrap() = std::sync::Arc::new(|_| Err("offline".into()));
+    *s.fetcher.lock().unwrap() = std::sync::Arc::new(|_, _| Err("offline".into()));
     let link = "0000link0000".to_string();
     assert!(s.set_link(&link, "https://example.com/a?x=1&y=2", "A <post>", Some(&png(9, 64, 36))).unwrap());
 

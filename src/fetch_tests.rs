@@ -387,7 +387,11 @@ fn pdf_needs_the_marker_near_the_start() {
 const CSL_ACCEPT: &str = "application/vnd.citationstyles.csl+json";
 
 fn paper_fetch_lim(agent: &ureq::Agent, url: &str, limiter: &mut crate::paper::Limiter) -> Result<Page, String> {
-    fetch_with_in(agent, url, limiter, &crate::paper::Endpoints { doi: "http://doi.org/" })
+    fetch_with_in(agent, url, limiter, &crate::paper::Endpoints { doi: "http://doi.org/" }, None)
+}
+
+fn paper_fetch_gated(agent: &ureq::Agent, url: &str, gate: &crate::paper::PdfGate<'_>) -> Result<Page, String> {
+    fetch_with_in(agent, url, &mut crate::paper::Limiter::none(), &crate::paper::Endpoints { doi: "http://doi.org/" }, Some(gate))
 }
 
 fn paper_fetch(agent: &ureq::Agent, url: &str) -> Result<Page, String> {
@@ -684,6 +688,64 @@ fn broken_pdf_candidates_fail_one_by_one() {
         assert!(seen.iter().any(|s| s.address == path), "{path} was not tried: {seen:?}");
     }
     assert!(seen.iter().any(|s| s.address == "example.org/loop"), "the redirect loop candidate was tried: {seen:?}");
+}
+
+#[test]
+fn a_gate_stops_the_pdf_search_before_any_candidate() {
+    let (a, seen) = web_rec(|address, _| match address {
+        "example.org/paper" => html(concat!(
+            r#"<meta name="citation_title" content="A Paper">"#,
+            r#"<meta name="citation_doi" content="10.1234/abc">"#,
+            r#"<meta name="citation_pdf_url" content="/paper.pdf">"#
+        )),
+        "example.org/paper.pdf" => (200, "application/pdf", String::new(), b"%PDF-1.4 x".to_vec()),
+        _ => (404, "text/html", String::new(), vec![]),
+    });
+    let gate = |cite: &gleanash_core::cite::Cite| cite.doi == "10.1234/abc";
+    let page = paper_fetch_gated(&a, "http://example.org/paper", &gate).expect("fetched");
+    match page {
+        Page::Paper { pdf: None, cite, .. } => assert_eq!(cite.doi, "10.1234/abc"),
+        other => panic!("expected a paper without a PDF: {other:?}"),
+    }
+    let seen = seen.lock().unwrap();
+    assert!(!seen.iter().any(|s| s.address == "example.org/paper.pdf"), "the PDF candidate was not fetched: {seen:?}");
+}
+
+#[test]
+fn arxiv_version_comes_from_the_pdf_redirect_end_or_the_abs_page() {
+    // The abs page names the version; the PDF is named without one.
+    let doc = b"%PDF-1.5 versioned".to_vec();
+    let doc2 = doc.clone();
+    let (a, _) = web_rec(move |address, _| match address {
+        "arxiv.org/abs/1706.03762" => html(concat!(
+            r#"<meta name="citation_title" content="Attention Is All You Need">"#,
+            r#"<meta name="citation_arxiv_id" content="1706.03762v7">"#,
+            r#"<meta name="citation_pdf_url" content="http://arxiv.org/pdf/1706.03762">"#
+        )),
+        "arxiv.org/pdf/1706.03762" => (200, "application/pdf", String::new(), doc2.clone()),
+        _ => (404, "text/html", String::new(), vec![]),
+    });
+    match paper_fetch(&a, "http://arxiv.org/abs/1706.03762").expect("fetched") {
+        Page::Paper { cite, .. } => assert_eq!(cite.arxiv, "1706.03762v7"),
+        other => panic!("not a paper: {other:?}"),
+    }
+
+    // The abs page has no version; the PDF redirect ends at the versioned address.
+    let doc3 = doc.clone();
+    let (a, _) = web_rec(move |address, _| match address {
+        "arxiv.org/abs/1706.03762" => html(concat!(
+            r#"<meta name="citation_title" content="Attention Is All You Need">"#,
+            r#"<meta name="citation_arxiv_id" content="1706.03762">"#,
+            r#"<meta name="citation_pdf_url" content="http://arxiv.org/pdf/1706.03762">"#
+        )),
+        "arxiv.org/pdf/1706.03762" => moved("http://arxiv.org/pdf/1706.03762v7"),
+        "arxiv.org/pdf/1706.03762v7" => (200, "application/pdf", String::new(), doc3.clone()),
+        _ => (404, "text/html", String::new(), vec![]),
+    });
+    match paper_fetch(&a, "http://arxiv.org/abs/1706.03762").expect("fetched") {
+        Page::Paper { cite, .. } => assert_eq!(cite.arxiv, "1706.03762v7"),
+        other => panic!("not a paper: {other:?}"),
+    }
 }
 
 #[test]

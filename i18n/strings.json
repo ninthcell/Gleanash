@@ -94,6 +94,8 @@
 "비밀번호는 8자 이상으로 해 주세요": {"en": "Use at least 8 characters for the password", "ja": "パスワードは8文字以上にしてください", "zh": "密码至少需要 8 个字符"},
 "붙여넣은 그림을 추가하는 중…": {"en": "Adding the pasted picture…", "ja": "貼り付けた画像を追加しています…", "zh": "正在添加粘贴的图片…"},
 "주소에서 가져오는 중…": {"en": "Fetching from the address…", "ja": "アドレスから取り込んでいます…", "zh": "正在从网址获取…"},
+"논문 PDF를 찾는 중…": {"en": "Looking for the paper PDF…", "ja": "論文のPDFを探しています…", "zh": "正在查找论文 PDF…"},
+"PDF는 받지 못해 논문 정보만 저장했습니다. 브라우저에서 PDF를 받아 끌어 놓으세요": {"en": "Could not fetch the PDF, so only the paper information was saved. Download the PDF in your browser and drop it here", "ja": "PDFを取得できなかったため、論文情報だけを保存しました。ブラウザーでPDFをダウンロードしてドラッグ＆ドロップしてください", "zh": "未能获取 PDF，只保存了论文信息。请在浏览器中下载 PDF 后拖放到这里"},
 "클립보드에 붙여넣을 그림, 파일, 웹 주소가 없습니다": {"en": "The clipboard has no picture, file or web address to paste", "ja": "クリップボードに貼り付けられる画像・ファイル・URL がありません", "zh": "剪贴板中没有可粘贴的图片、文件或网址"},
 "전부": {"en": "All", "ja": "すべて", "zh": "全部"},
 "분류되지 않음": {"en": "Unfiled", "ja": "未分類", "zh": "未分类"},

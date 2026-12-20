@@ -8,7 +8,7 @@
 
 use crate::embedlink::{embed_link, web_url};
 use crate::i18n::tr;
-use crate::paper::{Endpoints, Limiter};
+use crate::paper::{Endpoints, Limiter, PdfGate};
 use gleanash_core::cite::Cite;
 use gleanash_core::link::tidy_url;
 use std::io::Read;
@@ -537,7 +537,7 @@ pub fn video_page(url: &str, image: Option<&str>) -> bool {
 
 #[cfg(test)]
 fn fetch_with(agent: &ureq::Agent, url: &str) -> Result<Page, String> {
-    fetch_with_in(agent, url, &mut Limiter::none(), &Endpoints::default())
+    fetch_with_in(agent, url, &mut Limiter::none(), &Endpoints::default(), None)
 }
 
 pub(crate) fn fetch_with_in(
@@ -545,6 +545,7 @@ pub(crate) fn fetch_with_in(
     raw_url: &str,
     limiter: &mut Limiter,
     endpoints: &Endpoints,
+    gate: Option<&PdfGate<'_>>,
 ) -> Result<Page, String> {
     let url = tidy_url(raw_url);
     let link = crate::paper::paper_link(&url);
@@ -560,7 +561,7 @@ pub(crate) fn fetch_with_in(
     let deadline = Instant::now() + crate::paper::TOTAL_LIMIT;
     let first = get_in(agent, &target, None, None, None, limiter);
     limiter.note(&target, first.is_ok());
-    let mut got = match crate::paper::resolve(agent, &url, link, &target, first, limiter, endpoints, deadline)? {
+    let mut got = match crate::paper::resolve(agent, &url, link, &target, first, limiter, endpoints, deadline, gate)? {
         crate::paper::Outcome::Page(page) => return Ok(page),
         crate::paper::Outcome::Other(got) => got,
     };
@@ -623,8 +624,14 @@ fn test_allow() -> Option<SocketAddr> {
 
 /// What is at `url`.
 pub fn fetch_page(url: &str) -> Result<Page, String> {
+    fetch_page_gated(url, None)
+}
+
+/// [`fetch_page`], with a gate that can stop a paper's PDF download once its
+/// metadata is known.
+pub(crate) fn fetch_page_gated(url: &str, gate: Option<&PdfGate<'_>>) -> Result<Page, String> {
     let agent = agent(test_allow());
-    crate::paper::with_round(|limiter| fetch_with_in(&agent, url, limiter, &Endpoints::default()))
+    crate::paper::with_round(|limiter| fetch_with_in(&agent, url, limiter, &Endpoints::default(), gate))
 }
 
 impl Page {

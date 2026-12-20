@@ -43,6 +43,74 @@ impl Default for Endpoints {
     }
 }
 
+/// Called once the metadata of a paper is known and before its PDF
+/// candidates are downloaded; true stops the search (the caller already has
+/// the paper and does not need the file).
+pub(crate) type PdfGate<'a> = dyn Fn(&Cite) -> bool + 'a;
+
+/// Identifiers of a paper: `(doi, arxiv)` in the forms [`Cite`] stores them
+/// (lower-case DOI, arXiv id with or without `vN`).
+pub(crate) fn ids_from_link(id: &str) -> (String, String) {
+    if let Some(doi) = id.strip_prefix("doi:") {
+        (doi.to_string(), String::new())
+    } else if let Some(arxiv) = id.strip_prefix("arxiv:") {
+        (String::new(), arxiv.to_string())
+    } else {
+        (String::new(), String::new())
+    }
+}
+
+/// The identifiers of a `Cite`, with the ones its address gives filled in when
+/// the metadata has none.
+pub(crate) fn ids_with_link(cite: &Cite, link_id: &str) -> (String, String) {
+    let (mut doi, mut arxiv) = (cite.doi.clone(), cite.arxiv.clone());
+    if doi.is_empty() || arxiv.is_empty() {
+        let (from_link_doi, from_link_arxiv) = ids_from_link(link_id);
+        if doi.is_empty() {
+            doi = from_link_doi;
+        }
+        if arxiv.is_empty() {
+            arxiv = from_link_arxiv;
+        }
+    }
+    (doi, arxiv)
+}
+
+/// The identifiers of an item already in the library: its `cite`, else the
+/// address it was added from.
+pub(crate) fn ids_of_item(cite: Option<&Cite>, url: &str) -> (String, String) {
+    let (mut doi, mut arxiv) = cite.map_or_else(|| (String::new(), String::new()), |c| (c.doi.clone(), c.arxiv.clone()));
+    if doi.is_empty() || arxiv.is_empty() {
+        let id = paper_link(url).map(|l| l.id).unwrap_or_default();
+        let (from_link_doi, from_link_arxiv) = ids_from_link(&id);
+        if doi.is_empty() {
+            doi = from_link_doi;
+        }
+        if arxiv.is_empty() {
+            arxiv = from_link_arxiv;
+        }
+    }
+    (doi, arxiv)
+}
+
+/// The arXiv identifier of an address when that address names a version (`vN`).
+pub(crate) fn address_arxiv_version(link_id: &str) -> Option<String> {
+    let arxiv = link_id.strip_prefix("arxiv:")?;
+    has_arxiv_version(arxiv).then(|| arxiv.to_string())
+}
+
+/// Is the paper `(doi, arxiv)` (inserted at an address whose arXiv identifier,
+/// if any, is `required_arxiv`) the same as an item with `old_doi`,
+/// `old_arxiv`? A versioned arXiv address only matches that version; otherwise
+/// an equal DOI or an equal arXiv number without its version matches.
+pub(crate) fn same_paper(doi: &str, arxiv: &str, required_arxiv: Option<&str>, old_doi: &str, old_arxiv: &str) -> bool {
+    if let Some(required) = required_arxiv {
+        return old_arxiv == required;
+    }
+    (!doi.is_empty() && doi == old_doi)
+        || (!arxiv.is_empty() && !old_arxiv.is_empty() && arxiv_base(arxiv) == arxiv_base(old_arxiv))
+}
+
 /// What the address rules say about a paper address.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaperLink {
@@ -464,6 +532,7 @@ pub(crate) fn resolve(
     limiter: &mut Limiter,
     endpoints: &Endpoints,
     deadline: Instant,
+    gate: Option<&PdfGate<'_>>,
 ) -> Result<Outcome, String> {
     let link = link.unwrap_or_else(|| PaperLink { page: input_url.to_string(), ..Default::default() });
     let known = !link.id.is_empty();
@@ -618,6 +687,11 @@ pub(crate) fn resolve(
         }
     }
 
+    let arxiv_before_pdf = cite.arxiv.clone();
+    cite.tidy();
+    let page_url = if web_url(&info_url) { info_url.clone() } else { link.page.clone() };
+    let stop_pdf = gate.is_some_and(|g| g(&cite));
+
     // The PDF candidate chain: the page's citation_pdf_url and alternate links,
     // then the address rules. The inserted address was already tried above.
     let mut pdf_result: Option<(Vec<u8>, String)> = None;
@@ -626,7 +700,7 @@ pub(crate) fn resolve(
         pdf_result = Some((bytes, name));
         pdf_url = address;
     }
-    if pdf_result.is_none() && Instant::now() < deadline {
+    if pdf_result.is_none() && !stop_pdf && Instant::now() < deadline {
         let mut candidates: Vec<String> = Vec::new();
         let mut push = |u: String| {
             if !candidates.contains(&u) {
@@ -689,26 +763,32 @@ pub(crate) fn resolve(
     if !pdf_url.is_empty() {
         cite.pdf = pdf_url.clone();
     }
-    if let Kind::Arxiv(asked) = &kind {
-        if let Some((_bytes, name)) = &pdf_result {
-            if arxiv_base(&asked) == asked {
-                if let Some(id) = clean_arxiv(name) {
-                    if arxiv_base(&id) == asked && has_arxiv_version(&id) {
-                        cite.arxiv = id;
-                    }
-                }
-            } else if let Some(id) = clean_arxiv(name) {
-                if arxiv_base(&id) == arxiv_base(&asked) {
-                    cite.arxiv = id;
-                }
-            }
+    if let Kind::Arxiv(asked_raw) = &kind {
+        let asked = clean_arxiv(asked_raw).unwrap_or_else(|| asked_raw.clone());
+        if has_arxiv_version(&asked) {
+            cite.arxiv = asked;
+        } else {
+            // Without a version in the address, the actual one comes from the
+            // PDF's redirect address or file name, else from the abs page.
+            let from_pdf = if pdf_result.is_some() {
+                let from_address = paper_link(&pdf_url).and_then(|l| l.id.strip_prefix("arxiv:").map(str::to_string));
+                let from_name = pdf_result.as_ref().and_then(|(_, name)| clean_arxiv(name));
+                [from_address, from_name]
+                    .into_iter()
+                    .flatten()
+                    .find(|id| arxiv_base(id) == asked && has_arxiv_version(id))
+            } else {
+                None
+            };
+            let from_page = (arxiv_base(&arxiv_before_pdf) == asked && has_arxiv_version(&arxiv_before_pdf))
+                .then_some(arxiv_before_pdf.clone());
+            cite.arxiv = from_pdf.or(from_page).unwrap_or(asked);
         }
     }
     if !src.is_empty() {
         cite.src = src.to_string();
     }
     cite.tidy();
-    let page_url = if web_url(&info_url) { info_url } else { link.page };
     Ok(Outcome::Page(Page::Paper { pdf: pdf_result, cite, page_url }))
 }
 

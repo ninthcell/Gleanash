@@ -26,6 +26,7 @@ use crate::crypto::{self, Key, Keys};
 use crate::member::Ring;
 use crate::i18n::tr;
 use gleanash_core::{board, clip, link};
+use gleanash_core::cite::Cite;
 use gleanash_core::dedupe;
 use gleanash_core::member::carry;
 use gleanash_core::merge::{self, kind, DeviceDoc, FileInfo, FolderDoc, ItemDoc, MetaDoc, Tree, VaultDoc, LIBRARY};
@@ -355,7 +356,7 @@ impl Session {
             backfill_tried: Mutex::new(HashSet::new()),
             backfill_absent: Mutex::new((HashSet::new(), None)),
             shares: Default::default(),
-            fetcher: Mutex::new(Arc::new(crate::fetch::fetch_page)),
+            fetcher: Mutex::new(Arc::new(|url, gate| crate::fetch::fetch_page_gated(url, gate))),
             stop: AtomicBool::new(false),
             safety: Default::default(),
         });
@@ -1160,7 +1161,7 @@ impl Session {
 
     /// [`Session::set_link`] with everything said ([`LinkWrite`]).
     pub(crate) fn write_link(&self, id: &str, w: LinkWrite) -> Res<bool> {
-        let LinkWrite { url, name, title, preview, folders, expect, expect_fk } = w;
+        let LinkWrite { url, name, title, preview, folders, expect, expect_fk, cite } = w;
         let fk: Key = crypto::random();
         let fk_b64 = crypto::b64e(&fk);
         let now = now_ms();
@@ -1182,6 +1183,11 @@ impl Session {
             Ok(link::write(old, &new, &mut c).map(|mut d| {
                 for f in into {
                     d.add_folder(f, &mut c, now);
+                }
+                if let Some(cite) = cite {
+                    if d.cite.as_ref() != Some(cite) {
+                        d.set_cite(Some(cite.clone()), &mut c, now);
+                    }
                 }
                 d
             }))
@@ -1681,12 +1687,47 @@ impl Session {
         self.add_file_inner(id, bytes, file_name, None, url)
     }
 
+    /// A PDF item for a paper: original, name (the paper title, else the file
+    /// name), address and `cite` in one record and one commit. The same PDF
+    /// already in the lock scope is merged like any add (folder, out of trash).
+    pub(crate) fn add_paper_pdf(&self, bytes: &[u8], file_name: &str, cite: &Cite, folder: Option<&str>, url: &str) -> Res<(Item, bool)> {
+        let ch = crypto::content_hash(bytes);
+        let tree = self.tree().0;
+        let folder = folder.filter(|f| tree.folders.contains_key(*f));
+        let scope = folder.and_then(|f| tree.scope_of(&[f.to_string()]));
+        let existing = lock(&self.merger).find(scope.as_deref(), &ch).map(String::from);
+        if let Some(rep) = existing {
+            let folders: Vec<String> = folder.map(String::from).into_iter().collect();
+            self.edit_items(&[rep.clone()], &|d, c, now| {
+                dedupe::apply_add(d, &folders, &[], url, c, now);
+                Ok(())
+            })?;
+            let id = lock(&self.merger).view().shown_as(&rep).unwrap_or(&rep).to_string();
+            return self.item_of(&id).map(|it| (it, true)).ok_or_else(|| tr("항목이 없습니다").into());
+        }
+        let id = gleanash_store::new_id();
+        let (stem, file) = self.store_blobs_hashed(&id, bytes, file_name, ch)?;
+        let name = if cite.title.trim().is_empty() { stem } else { cite.title.trim().to_string() };
+        self.commit_new_file_inner(&id, name, file, Some(cite), folder, url).map(|it| (it, false))
+    }
+
+    /// [`Session::add_paper_pdf`] under a chosen id (fetched for a peer, §7).
+    pub(crate) fn add_paper_file_as(&self, id: &str, bytes: &[u8], file_name: &str, cite: &Cite, url: &str) -> Res<Item> {
+        let (stem, file) = self.store_blobs(id, bytes, file_name)?;
+        let name = if cite.title.trim().is_empty() { stem } else { cite.title.trim().to_string() };
+        self.commit_new_file_inner(id, name, file, Some(cite), None, url)
+    }
+
     fn add_file_inner(&self, id: &str, bytes: &[u8], file_name: &str, folder: Option<&str>, url: &str) -> Res<Item> {
         let (name, file) = self.store_blobs(id, bytes, file_name)?;
         self.commit_new_file(id, name, file, folder, url)
     }
 
     fn commit_new_file(&self, id: &str, name: String, file: FileInfo, folder: Option<&str>, url: &str) -> Res<Item> {
+        self.commit_new_file_inner(id, name, file, None, folder, url)
+    }
+
+    fn commit_new_file_inner(&self, id: &str, name: String, file: FileInfo, cite: Option<&Cite>, folder: Option<&str>, url: &str) -> Res<Item> {
         let id = id.to_string();
         let mut c = lock(&self.clock);
         let now = now_ms();
@@ -1696,6 +1737,9 @@ impl Session {
         }
         if !url.is_empty() {
             doc.set_url(url, &mut c, now);
+        }
+        if let Some(cite) = cite {
+            doc.set_cite(Some(cite.clone()), &mut c, now);
         }
         drop(c);
         self.new_item(&id, &doc)?;
