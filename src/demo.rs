@@ -303,6 +303,8 @@ impl Demo {
                 palette_w: pal_w,
                 added: base + i as i64 * 3_600_000 * 7,
                 modified: base + i as i64 * 3_600_000 * 7,
+                taken: 0,
+                taken_off: None,
                 deleted: i == names.len() - 1,
                 has_thumb: true,
                 fk: String::new(),

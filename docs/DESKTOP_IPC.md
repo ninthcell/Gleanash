@@ -125,6 +125,9 @@ JSON **without `fk`**, plus `file` (it has an original of its own: not an addres
 not downloaded), `vault` (the locked folder it is in), `local_only` (no archive
 device has it yet), `siblings` (concurrent versions shown merged, if any).
 `palette_w` is the share of each `palette` colour in percent (absent when not recorded).
+`taken` is the date taken from the item's own metadata (wall clock where it was taken
+written as if it were UTC, milliseconds; absent when not known) and `taken_off` its UTC
+offset in minutes east when known (absent otherwise).
 Folders are `{id, name, parent, color, created, locked, open}`.
 
 ### Surface and lifecycle

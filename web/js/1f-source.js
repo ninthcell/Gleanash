@@ -10,7 +10,7 @@
 //
 // Items are plain objects with the fields of the shared `Item` (shared/src/lib.rs):
 //   {id, name, ext, mime, size, width, height, tags, folders, annotation, url,
-//    star, palette, palette_w, added, modified, deleted, has_thumb, members}
+//    star, palette, palette_w, added, modified, taken, taken_off, deleted, has_thumb, members}
 // plus `file` (it has files), `pending` (address-only, not downloaded),
 // `vault` (the locked folder it is in), `siblings` (concurrent versions).
 // The phone's objects carry more (the file key, the hash: its own crypto runs

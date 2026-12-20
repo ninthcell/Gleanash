@@ -89,7 +89,7 @@ await new Promise((res) => run(`LM.load`)(res));
 const page = REC.pairs.find((p) => p.req.cmd === "list" && p.req.query.view === "all" && p.ans.ok && p.ans.result.total === 2).ans.result;
 check("LM: the list as the dispatcher ordered it", stable(run("S").list.map((i) => i.id)) === stable(page.items.map((i) => i.id)), run("S").list.map((i) => i.id));
 const it0 = run("S").list[0];
-check("items normalized: every shared field present, defaults filled", ["tags", "folders", "palette", "palette_w", "members"].every((k) => Array.isArray(it0[k])) && typeof it0.annotation === "string" && it0.file === true && typeof it0.star === "number");
+check("items normalized: every shared field present, defaults filled", ["tags", "folders", "palette", "palette_w", "members"].every((k) => Array.isArray(it0[k])) && typeof it0.annotation === "string" && it0.file === true && typeof it0.star === "number" && typeof it0.taken === "number" && it0.taken_off === null);
 check("no key material in what the screens get", !JSON.stringify(run("S").list).includes('"fk"'));
 check("get(id) is the last seen entry", src.get(it0.id) === it0);
 run(`S.view = "trash";`);

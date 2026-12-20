@@ -172,6 +172,15 @@ pub struct FileInfo {
     /// file fields it is stored with.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub ch: String,
+    /// The date taken from the file's own metadata ([`crate::taken`]): the
+    /// wall clock where it was taken, written as if it were UTC, in
+    /// milliseconds. 0 = not known. Part of the file group.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub taken: i64,
+    /// The UTC offset in minutes east of UTC where it was taken, when known.
+    /// Part of the file group; recorded only with `taken`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_off: Option<i16>,
     /// A clip of a video: the span of another item's original this item
     /// shows ([`crate::clip`]). Written once with
     /// the rest of the file group; `fk` then seals only the clip's own preview,
