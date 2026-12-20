@@ -1,7 +1,8 @@
 // The date-taken explorer (core/src/taken.rs) in core.wasm through `taken.probe`, and the
 // page's File.slice loop (`probeTaken`, web/js/1b-session.js) over the shared fixture
 // core/tests/fixtures/taken_vectors.json: every format, offsets, discarded values, the
-// read budget (at most 16 reads / 1 MiB) and never reading a large file whole.
+// read budget (at most 16 reads / 1 MiB), never reading a large file whole, and the same
+// answers when the bytes are already in memory (no File.slice call).
 //   node web/tests/taken_probe.mjs
 import fs from "node:fs";
 import path from "node:path";
@@ -63,6 +64,11 @@ for (const v of vectors) {
   const inFile = stats.ranges.every(([a, b]) => a >= 0 && b <= data.length && a <= b);
   // The prefix is the first read; the core allows at most 16 reads and 1 MiB in all.
   check(stats.slices <= 16 && stats.bytes <= 1 << 20 && inFile, `${v.name}: reads within bounds (${stats.slices} slices, ${stats.bytes} bytes)`, stats.ranges.slice(0, 4));
+  // The same vector from bytes already in memory (the add path's small files): no File read at all.
+  const askedMem = [];
+  const gotMem = await probeTaken(new Uint8Array(data), now, (ms) => { askedMem.push(ms); return offsetMin; });
+  check(JSON.stringify(gotMem) === JSON.stringify(want), `${v.name}: taken from bytes in memory`, { got: gotMem, want });
+  check(JSON.stringify(askedMem) === JSON.stringify(v.need_offset_ms == null ? [] : [v.need_offset_ms]), `${v.name}: mvhd offset instant from bytes`, askedMem);
 }
 
 // A large file is never read whole: a valid JPEG with 4 MiB of zeros appended.
