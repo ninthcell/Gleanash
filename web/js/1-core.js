@@ -347,7 +347,7 @@ const SHAPES = ["landscape", "portrait", "square", "panorama"];
 /** The kinds the filter popover offers (listing::KindFilter; "" = every kind). */
 const KINDS = ["image", "video", "audio", "link", "board"];
 /** The date filter's modes (listing::DateFilter::by). Declared before S too: `loadFilters` reads it while S is being made. */
-const DATE_BYS = ["added", "modified"];
+const DATE_BYS = ["added", "modified", "taken"];
 
 // ------------------------------------------------------------------ the colour filter's colour space and rule
 // listing.rs's twin. "OkHsv" here: h = OKLCH hue in degrees, s = chroma / the chroma of
@@ -527,9 +527,13 @@ function cleanColor(c) {
   return { ...colour(x.h, x.s * 100, x.v * 100), ...COLOR_RANGES };
 }
 // ------------------------------------------------------------------ the date filter (listing::DateFilter)
-// S.filters.date = {by: "added"|"modified", from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""} | null.
-// A local calendar day; "" is an open end. The dispatcher (and the phone's select) get
+// S.filters.date = {by: "added"|"modified"|"taken", from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""} | null.
+// A calendar day; "" is an open end. The dispatcher (and the phone's select) get
 // [from 00:00, the day after to 00:00) in ms from `dateBounds`; Rust knows no time zone.
+// `added` and `modified` are local calendar days; `taken` is floating wall-clock time
+// written as if UTC, so its days are UTC days (`Date.UTC`, UTC getters) in every time zone.
+/** Whether a date mode's days are UTC days (`taken`: floating wall-clock time). */
+const dateUtc = (by) => by === "taken";
 /** A "YYYY-MM-DD" local day as {y, m, d} when it names a real day, else null. */
 function parseDay(day) {
   if (typeof day !== "string") return null;
@@ -541,15 +545,21 @@ function parseDay(day) {
   if (y < 100) dt.setFullYear(y);
   return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? { y, m: mo, d } : null;
 }
-/** The local midnight (ms) of a calendar day (calendar components: DST-safe). */
-function dayStart(p) {
+/** The midnight (ms) of a calendar day (calendar components: DST-safe): local, or UTC for `taken`. */
+function dayStart(p, by) {
+  if (dateUtc(by)) {
+    const dt = new Date(Date.UTC(p.y, p.m - 1, p.d));
+    if (p.y < 100) dt.setUTCFullYear(p.y);
+    return dt.getTime();
+  }
   const dt = new Date(p.y, p.m - 1, p.d);
   if (p.y < 100) dt.setFullYear(p.y);
   return dt.getTime();
 }
-/** The local day "YYYY-MM-DD" of a timestamp (ms). */
-function dayKey(ms) {
+/** The day "YYYY-MM-DD" of a timestamp (ms): local, or the UTC day for `taken`. */
+function dayKey(ms, by) {
   const d = new Date(ms), p = (x) => String(x).padStart(2, "0");
+  if (dateUtc(by)) return `${String(d.getUTCFullYear()).padStart(4, "0")}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
   return `${String(d.getFullYear()).padStart(4, "0")}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 /** What `loadFilters` keeps of a stored date filter (broken values and empty ranges: null). */
@@ -563,7 +573,8 @@ function cleanDate(d) {
 /**
  * S.filters.date as the wire (`listing::DateFilter`) and the phone's `select` use it:
  * {by, from: ms|null, to: ms|null}, the half-open range [from 00:00, day after to 00:00)
- * in local time (the end day is included; `new Date(y, m, d)` on calendar components, DST-safe).
+ * in local time for `added`/`modified`, or UTC for `taken` (floating wall clock;
+ * the end day is included; calendar components, DST-safe).
  * null when there is no date filter. The fixed vectors are in web/tests/fixtures/date_vectors.json.
  */
 function dateBounds(d) {
@@ -572,7 +583,7 @@ function dateBounds(d) {
   if (typeof from !== "string" || typeof to !== "string") return null;
   const p1 = from ? parseDay(from) : null, p2 = to ? parseDay(to) : null;
   if ((from && !p1) || (to && !p2) || (!p1 && !p2)) return null;
-  return { by: d.by, from: p1 ? dayStart(p1) : null, to: p2 ? dayStart({ y: p2.y, m: p2.m, d: p2.d + 1 }) : null };
+  return { by: d.by, from: p1 ? dayStart(p1, d.by) : null, to: p2 ? dayStart({ y: p2.y, m: p2.m, d: p2.d + 1 }, d.by) : null };
 }
 function loadFilters() {
   const f = noFilters();

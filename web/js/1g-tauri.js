@@ -96,7 +96,7 @@ function makeTauriSource(tr) {
       const date = dateBounds(f.date);
       if (date) out.filters.date = date;
     }
-    const s = { added: ["Added", true], old: ["Added", false], name: ["Name", false], size: ["Size", true], star: ["Star", true], modified: ["Modified", true], pixels: ["Pixels", true] }[q.sort] || ["Added", true];
+    const s = { added: ["Added", true], old: ["Added", false], name: ["Name", false], size: ["Size", true], star: ["Star", true], modified: ["Modified", true], pixels: ["Pixels", true], taken: ["Taken", true], taken_old: ["Taken", false] }[q.sort] || ["Added", true];
     out.sort = s[0]; out.desc = s[1];
     return out;
   }
@@ -231,7 +231,7 @@ function makeTauriSource(tr) {
       const r = await call("list", { query: wireQuery(q), offset, limit: Math.min(limit, 1000) });
       return { rev: r.rev, total: r.total, offset: r.offset, items: r.items.map(norm) };
     },
-    /** The raw date histogram (`date_hist`): {rev, min, max, counts}; counts null without bounds. */
+    /** The raw date histogram (`date_hist`): {rev, min, max, none, counts}; counts null without bounds. */
     date_hist: (q, by, bounds) => {
       const qq = q && q.filters ? { ...q, filters: { ...q.filters, date: null } } : q;
       return call("date_hist", { query: wireQuery(qq), by, ...(bounds ? { bounds } : {}) });

@@ -33,10 +33,12 @@ pub enum SortBy {
     Star,
     Modified,
     Pixels,
+    /// Date taken from the file's metadata (`taken`); items without one go last either way.
+    Taken,
 }
 
 impl SortBy {
-    pub const ALL: [SortBy; 6] = [SortBy::Added, SortBy::Name, SortBy::Size, SortBy::Star, SortBy::Modified, SortBy::Pixels];
+    pub const ALL: [SortBy; 7] = [SortBy::Added, SortBy::Name, SortBy::Size, SortBy::Star, SortBy::Modified, SortBy::Pixels, SortBy::Taken];
     pub fn label(self) -> &'static str {
         match self {
             SortBy::Added => tr("추가한 날짜"),
@@ -45,6 +47,8 @@ impl SortBy {
             SortBy::Star => tr("별점"),
             SortBy::Modified => tr("수정한 날짜"),
             SortBy::Pixels => tr("해상도"),
+            // The UI's own label is added with the taken-date screens.
+            SortBy::Taken => "찍은 날짜",
         }
     }
 }
@@ -300,13 +304,15 @@ pub fn recorded_shares<'a>(palette: &[[u8; 3]], weights: &'a [u8]) -> Option<&'a
     (weights.len() == palette.len() && weights.iter().any(|&w| w > 0)).then_some(weights)
 }
 
-/// Which timestamp the date filter and the calendar count: the item's `added` or its `modified`
-/// (the same values the sort orders use).
+/// Which timestamp the date filter and the calendar count: the item's `added`, its `modified`
+/// or its `taken` (the same values the sort orders use).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DateBy {
     Added,
     Modified,
+    /// The date taken from the file's metadata, written as if UTC (floating wall clock).
+    Taken,
 }
 
 impl DateBy {
@@ -314,6 +320,7 @@ impl DateBy {
         match self {
             DateBy::Added => it.added,
             DateBy::Modified => it.modified,
+            DateBy::Taken => it.taken,
         }
     }
 }
@@ -499,6 +506,26 @@ pub fn select(lib: &Library, q: &Query) -> Vec<usize> {
                 v.sort_by_cached_key(|i| items[*i].name.to_lowercase());
             }
         }
+        // Items without a date taken go last whichever the direction (among them newest
+        // `added` first, then `id`); dated items go by `taken`, `added`, `id`, reversed by `desc`.
+        _ if q.sort == SortBy::Taken => {
+            v.sort_by(|a, b| {
+                let (x, y) = (&items[*a], &items[*b]);
+                let (xd, yd) = (x.taken == 0, y.taken == 0);
+                if xd != yd {
+                    return if xd { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Less };
+                }
+                if xd {
+                    return y.added.cmp(&x.added).then_with(|| x.id.cmp(&y.id));
+                }
+                let o = x.taken.cmp(&y.taken).then_with(|| x.added.cmp(&y.added)).then_with(|| x.id.cmp(&y.id));
+                if q.desc {
+                    o.reverse()
+                } else {
+                    o
+                }
+            });
+        }
         _ => {
             v.sort_by(|a, b| {
                 let (x, y) = (&items[*a], &items[*b]);
@@ -509,6 +536,7 @@ pub fn select(lib: &Library, q: &Query) -> Vec<usize> {
                     SortBy::Star => x.star.cmp(&y.star).then(x.added.cmp(&y.added)),
                     SortBy::Modified => x.modified.cmp(&y.modified),
                     SortBy::Pixels => (x.width as u64 * x.height as u64).cmp(&(y.width as u64 * y.height as u64)),
+                    SortBy::Taken => std::cmp::Ordering::Equal, // handled above
                 };
                 if q.desc {
                     o.reverse()
@@ -522,19 +550,31 @@ pub fn select(lib: &Library, q: &Query) -> Vec<usize> {
 }
 
 /// The date histogram of one list (`date_hist`): the earliest and latest timestamps
-/// (`None` when the list has none) and, with ascending interval edges `bounds`, the
-/// count in each `[bounds[i], bounds[i+1])`. Timestamps of 0 have no date and are left out.
+/// (`None` when the list has none), the count of items without a date (`none`, stamped 0)
+/// and, with ascending interval edges `bounds`, the count in each `[bounds[i], bounds[i+1])`.
+/// Timestamps of 0 have no date and are left out of min/max and the counts.
 #[derive(Clone, Default, Debug, PartialEq, Serialize)]
 pub struct DateHist {
     pub min: Option<i64>,
     pub max: Option<i64>,
+    /// Items stamped 0 under `by` (no date).
+    pub none: usize,
     pub counts: Option<Vec<usize>>,
 }
 
-/// Count the timestamps of `list` under `by` (zero left out), sorted once and swept
-/// with `bounds` once. `counts` is `None` without bounds, else one count per interval.
+/// Count the timestamps of `list` under `by` (zero left out into `none`), sorted once and
+/// swept with `bounds` once. `counts` is `None` without bounds, else one count per interval.
 pub fn date_hist(lib: &Library, list: &[usize], by: DateBy, bounds: Option<&[i64]>) -> DateHist {
-    let mut stamps: Vec<i64> = list.iter().map(|&i| by.stamp(&lib.items[i])).filter(|&t| t != 0).collect();
+    let mut stamps: Vec<i64> = Vec::with_capacity(list.len());
+    let mut none = 0usize;
+    for &i in list {
+        let t = by.stamp(&lib.items[i]);
+        if t == 0 {
+            none += 1;
+        } else {
+            stamps.push(t);
+        }
+    }
     stamps.sort_unstable();
     let min = stamps.first().copied();
     let max = stamps.last().copied();
@@ -558,7 +598,7 @@ pub fn date_hist(lib: &Library, list: &[usize], by: DateBy, bounds: Option<&[i64
         }
         counts
     });
-    DateHist { min, max, counts }
+    DateHist { min, max, none, counts }
 }
 
 /// The totals of one list (the inspector's "속성" without a selection).
@@ -787,6 +827,14 @@ mod tests {
         assert_eq!(ids(&l, r#"{"date":{"by":"modified","from":null,"to":null}}"#), ["1", "22", "333"]);
         l.items[2].modified = 0;
         assert_eq!(ids(&l, r#"{"date":{"by":"modified","from":null,"to":null}}"#), ["1", "22"]);
+        // Taken: the floating wall-clock field, 0 = no date.
+        l.items[0].taken = 5000;
+        l.items[1].taken = 0;
+        l.items[2].taken = 4000;
+        assert_eq!(ids(&l, r#"{"date":{"by":"taken","from":null,"to":null}}"#), ["1", "333"]);
+        assert_eq!(ids(&l, r#"{"date":{"by":"taken","from":4000,"to":5000}}"#), ["333"]);
+        assert_eq!(ids(&l, r#"{"date":{"by":"taken","from":5000,"to":null}}"#), ["1"]);
+        assert_eq!(ids(&l, r#"{"tags":["y"],"date":{"by":"taken","from":0,"to":5000}}"#), ["333"]);
         // Combined with other filters (all must hold) and absent = no date filter.
         assert_eq!(ids(&l, r#"{"tags":["x"],"date":{"by":"added","from":1000,"to":2000}}"#), ["1"]);
         assert_eq!(ids(&l, r#"{"tags":["x"],"date":{"by":"added","from":2000,"to":3000}}"#), ["333"]);
@@ -805,17 +853,23 @@ mod tests {
         l.items[2].added = 250;
         let list = select(&l, &Query::default());
         let h = date_hist(&l, &list, DateBy::Added, None);
-        assert_eq!((h.min, h.max, h.counts), (Some(100), Some(250), None));
+        assert_eq!((h.min, h.max, h.none, h.counts), (Some(100), Some(250), 1, None));
         let h = date_hist(&l, &list, DateBy::Added, Some(&[0, 100, 200, 300]));
         assert_eq!(h.counts, Some(vec![0, 1, 1]));
         let h = date_hist(&l, &list, DateBy::Added, Some(&[100, 200, 300]));
         assert_eq!(h.counts, Some(vec![1, 1]));
-        // 0 has no date: never in min/max or a count.
+        // 0 has no date: never in min/max or a count, only in `none`.
         let h = date_hist(&l, &list, DateBy::Added, Some(&[0, 1]));
-        assert_eq!(h.counts, Some(vec![0]));
+        assert_eq!((h.counts, h.none), (Some(vec![0]), 1));
+        // Taken: same rule on `taken`, its own zero count.
+        l.items[0].taken = 100;
+        l.items[1].taken = 0;
+        l.items[2].taken = 0;
+        let h = date_hist(&l, &list, DateBy::Taken, Some(&[0, 50, 200]));
+        assert_eq!((h.min, h.max, h.none, h.counts), (Some(100), Some(100), 2, Some(vec![0, 1])));
         // Empty list, and bounds shorter than two.
         let h = date_hist(&l, &[], DateBy::Modified, Some(&[0, 10]));
-        assert_eq!((h.min, h.max, h.counts), (None, None, Some(vec![0])));
+        assert_eq!((h.min, h.max, h.none, h.counts), (None, None, 0, Some(vec![0])));
         assert_eq!(date_hist(&l, &list, DateBy::Added, Some(&[0])).counts, Some(vec![]));
     }
 
@@ -846,8 +900,16 @@ mod tests {
             let h = date_hist(&l, &list, by, bounds.as_deref());
             assert_eq!(h.min, c["min"].as_i64(), "{c}");
             assert_eq!(h.max, c["max"].as_i64(), "{c}");
+            assert_eq!(h.none, c["none"].as_u64().unwrap() as usize, "{c}");
             let want: Option<Vec<usize>> = serde_json::from_value(c["counts"].clone()).unwrap();
             assert_eq!(h.counts, want, "{c}");
+        }
+        for c in v["sorts"].as_array().unwrap() {
+            let q: Query = serde_json::from_value(c["wire"].clone()).unwrap();
+            assert_eq!(q.sort, SortBy::Taken, "{c}");
+            let ids: Vec<String> = select(&l, &q).into_iter().map(|i| l.items[i].id.clone()).collect();
+            let want: Vec<String> = c["ids"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+            assert!(ids == want, "{c}: got {ids:?}");
         }
     }
 
