@@ -34,6 +34,21 @@ fs.rmSync(path.join(DIR, "browser.json"), { force: true });
 check(cargo("desktop_writes") !== null, "desktop (src/crypto.rs) wrote a library");
 const D = JSON.parse(fs.readFileSync(path.join(DIR, "desktop.json"), "utf8"));
 
+// The page's File.slice loop for the date taken (`probeTaken`, web/js/1b-session.js), run here
+// with the loaded core: it must give the desktop explorer's answer for the same fixture vector.
+const pctx = vm.createContext({
+  console, HCore, HCrypto, TextEncoder: te, TextDecoder: td, btoa, atob, crypto: globalThis.crypto,
+  navigator: { userAgent: "", platform: "", maxTouchPoints: 0 },
+  matchMedia: () => ({ matches: false }), addEventListener: () => {},
+  document: { querySelector: () => null }, t: (s) => s,
+});
+pctx.window = pctx;
+pctx.GLEANASH_VERSION = "";
+vm.runInContext(fs.readFileSync(path.join(ROOT, "web", "js", "1b-session.js"), "utf8"), pctx, { filename: "js/1b-session.js" });
+const probeTaken = vm.runInContext("probeTaken", pctx);
+const tk = await probeTaken(new Blob([HCrypto.b64d(D.expect.taken.b64)]), D.expect.taken.now, () => D.expect.taken.offset_min);
+check(tk && tk.taken === D.expect.taken.taken && (tk.taken_off ?? null) === (D.expect.taken.taken_off ?? null), "taken: web probeTaken = desktop explorer (same fixture)", { web: tk, desktop: D.expect.taken });
+
 // fixed vectors
 const V = D.vectors, vk = await HCrypto.aesKey(HCrypto.b64d(V.key)), nonce = te.encode(V.nonce);
 const s = async (aad, data) => HCrypto.b64e(await HCrypto.seal(vk, aad, typeof data === "string" ? te.encode(data) : data, nonce));
@@ -191,6 +206,10 @@ const blobs = { "b/original": HCrypto.b64e(await HCrypto.sealFile(fk, "b", "orig
 await W.write(() => HCore.call("merge.new_item", { h: wh, clock: W.clock, now, id: "a", name: "in locked", file: { ext: "jpg", added: now }, folders: ["L"], tags: ["비밀"] }));
 await W.write(() => HCore.call("merge.new_item", { h: wh, clock: W.clock, now, id: "b", name: "with files", file: { ext: "png", mime: "image/png", size: bOrig.length, palette: [[9, 8, 7], [1, 2, 3]], palette_w: [64, 36], added: now, fk, has_thumb: true }, folders: ["O"], tags: ["a", "b"] }));
 await W.write(() => HCore.call("merge.new_item", { h: wh, clock: W.clock, now, id: "c", name: "a.jpg", file: { added: now }, url: "https://example.com/a.jpg" }));
+// An item added with the date taken from its file, as `addLocalFile` puts it in the file group.
+const wtkFile = { ext: "jpg", size: 10, added: now, fk: HCrypto.newFileKey(), taken: tk.taken };
+if (tk.taken_off != null) wtkFile.taken_off = tk.taken_off;
+await W.write(() => HCore.call("merge.new_item", { h: wh, clock: W.clock, now, id: "wtk", name: "web taken", file: wtkFile }));
 await W.write(() => HCore.call("merge.edit_items", { h: wh, clock: W.clock, now: now + 1, ids: ["b"], patch: { star: 3 } }));
 // two records with equal content, hashed with crypto.subtle
 const eBytes = te.encode("same picture from the web — 같은 사진");
@@ -261,7 +280,9 @@ const wka = wv.items.find((i) => i.id === "ka");
 check(wka && wka.name === "web song 0:05–0:09" && wka.file.mime === "audio/mpeg" && wka.file.ch === clipHash(ach, 5000, 9300) && JSON.stringify(wka.file.clip) === JSON.stringify({ a: 5000, b: 9300, sch: ach, src: "wa" }) && !wka.file.has_thumb && !wka.file.size, "web library: the audio clip (name, hash, span, no preview)", wka);
 const wl = wv.items.find((i) => i.id === "lw");
 check(wl && wl.name === "web link" && wl.file.title === "web link" && wl.url === lurl && wl.file.link && wl.file.ext === "url" && wl.file.fk === lfk && wl.file.has_thumb && !wl.file.size && wl.file.ch === linkHash("youtube:dQw4w9WgXcQ"), "web library: the link item (title, address, hash of the canonical address, own preview key)", wl);
-check(wv.items.length === 10 && wv.items.find((i) => i.id === "a").vault === "L" && JSON.stringify(wv.items.find((i) => i.id === "e1").members) === '["e1","e2"]', "web library as the web sees it (e1 and e2 one entry)");
+const wt = wv.items.find((i) => i.id === "wtk");
+check(wt && wt.file.taken === tk.taken && (wt.file.taken_off ?? null) === (tk.taken_off ?? null), "web library: the item added with a taken date shows it", wt && wt.file);
+check(wv.items.length === 11 && wv.items.find((i) => i.id === "a").vault === "L" && JSON.stringify(wv.items.find((i) => i.id === "e1").members) === '["e1","e2"]', "web library as the web sees it (e1 and e2 one entry)");
 fs.writeFileSync(path.join(DIR, "web.json"), JSON.stringify({
   password: PW, folder_passwords: { [kid]: FPW }, bundle, bk: HCrypto.b64e(wbk), snapshot: JSON.parse(HCore.callText("replica.snapshot", JSON.stringify({ h: wh }))), blobs,
   expect: {
@@ -270,6 +291,7 @@ fs.writeFileSync(path.join(DIR, "web.json"), JSON.stringify({
       a: { name: "in locked", tags: ["비밀"], vault: "L" },
       b: { name: "with files", tags: ["a", "b"], star: 3, original: HCrypto.b64e(bOrig), palette_w: [64, 36] },
       c: { name: "a.jpg", url: "https://example.com/a.jpg" },
+      wtk: { name: "web taken", taken: tk.taken, taken_off: tk.taken_off ?? null },
       lw: { name: "web link", url: lurl, link: linkHash("youtube:dQw4w9WgXcQ"), title: "web link" },
       kw: { name: "web video 0:12–0:18", tags: ["video"], clip: { src: "vw", sch: vch, a: 12000, b: 18400 }, palette_w: [100] },
       ka: { name: "web song 0:05–0:09", clip: { src: "wa", sch: ach, a: 5000, b: 9300 }, preview: false },
@@ -284,7 +306,7 @@ fs.writeFileSync(path.join(DIR, "web.json"), JSON.stringify({
   },
 }));
 const out = cargo("web_reads", { PARITY_REQUIRE: "web.json" });
-check(out !== null && /web\.json: 11 items opened with the desktop's code/.test(out), "desktop code opens the web's library: bundle, records, vault/lock check, folder-key item, files", out && out.trim().split("\n").slice(-3));
+check(out !== null && /web\.json: 12 items opened with the desktop's code/.test(out), "desktop code opens the web's library: bundle, records, vault/lock check, folder-key item, files, taken date", out && out.trim().split("\n").slice(-3));
 
 // ---------------------------------------------------------------- §13: identities and key epochs (format v4)
 console.log("§13 vectors (ident/tests/vectors.json)");

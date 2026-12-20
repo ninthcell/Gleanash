@@ -345,3 +345,65 @@ fn a_clip_is_one_record_and_the_same_span_makes_no_second() {
         assert_eq!(c("obj.free", json!({"h": x})), json!(true));
     }
 }
+
+#[test]
+fn taken_probe_vectors() {
+    // The same fixture core/tests/taken.rs runs natively, through the wasm
+    // calling convention: the prefix plus each `need` read, replayed on every call.
+    let root: Value = serde_json::from_str(include_str!("../../core/tests/fixtures/taken_vectors.json")).unwrap();
+    let now = root["now_ms"].as_i64().unwrap();
+    let vectors = root["vectors"].as_array().unwrap();
+    assert!(!vectors.is_empty());
+    for v in vectors {
+        let name = v["name"].as_str().unwrap();
+        let data = gleanash_core::sha256::b64d(v["b64"].as_str().unwrap()).unwrap();
+        let want = if v["expect"].is_null() {
+            json!(null)
+        } else {
+            let mut m = json!({"taken": v["expect"]["taken"]});
+            if let Some(off) = v["expect"].get("taken_off").and_then(|x| x.as_i64()) {
+                m["taken_off"] = json!(off);
+            }
+            m
+        };
+        let offset_min = v.get("offset_min").and_then(|x| x.as_i64()).unwrap_or(0);
+        let need_offset_ms = v.get("need_offset_ms").and_then(|x| x.as_i64());
+        let prefix_len = data.len().min(64 << 10);
+        let b64 = gleanash_core::sha256::b64e(&data[..prefix_len]);
+        let mut reads: Vec<Value> = vec![];
+        let mut bytes_read = prefix_len as u64;
+        let mut asked_offset = None;
+        let mut steps = 0;
+        let got = loop {
+            steps += 1;
+            assert!(steps <= 64, "{name}: too many steps");
+            let mut a = json!({"len": data.len(), "now": now, "b64": b64, "reads": reads});
+            if asked_offset.is_some() {
+                a["offset"] = json!(offset_min);
+            }
+            let r = c("taken.probe", a);
+            if let Some(need) = r.get("need") {
+                assert!(reads.len() + 1 < 16, "{name}: over 16 reads");
+                let off = need["offset"].as_u64().unwrap();
+                let len = need["len"].as_u64().unwrap();
+                bytes_read += len;
+                assert!(bytes_read <= 1 << 20, "{name}: over 1 MiB");
+                let start = off as usize;
+                let end = start + len as usize;
+                assert!(end <= data.len(), "{name}: asked past the file");
+                reads.push(json!({"offset": off, "b64": gleanash_core::sha256::b64e(&data[start..end])}));
+            } else if let Some(ms) = r.get("need_offset") {
+                asked_offset = Some(ms.as_i64().unwrap());
+            } else {
+                break r["done"].clone();
+            }
+        };
+        assert_eq!(got, want, "{name}");
+        assert_eq!(asked_offset, need_offset_ms, "{name}: NeedOffset instant");
+    }
+    assert_eq!(
+        e("taken.probe", json!({"len": 1, "now": now, "b64": "not base64!"})),
+        "Base64",
+        "bad base64 refused"
+    );
+}

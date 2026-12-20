@@ -130,6 +130,8 @@ const PAGE = ["web/js/**", "web/third-party-licenses.json", "web/index.html", "w
 const RELAY = ["relay/src/**", "relay/test/dev.mjs", "relay/wrangler.toml"];
 // wasm/tests/parity.rs compiles src/crypto.rs in unchanged and reads ident/tests/vectors.json.
 const PARITY_RS = ["src/crypto.rs", "ident/src/**"];
+// The date-taken explorer's shared fixture (core tests, wasm tests and web/tests/taken_probe.mjs).
+const TAKEN_FX = "core/tests/fixtures/taken_vectors.json";
 
 /**
  * The inputs of one fast suite. `paths`: globs; `wasm`: it loads core.wasm (the crates it is built from);
@@ -139,6 +141,7 @@ const PARITY_RS = ["src/crypto.rs", "ident/src/**"];
 const SUITES = {
   // Node, core.wasm
   "node:core_unit": { paths: HARNESS, wasm: true },
+  "node:taken_probe": { paths: [...HARNESS, TAKEN_FX], wasm: true },
   "node:member_unit": { paths: HARNESS, wasm: true },
   // net.js against the shared handshake vectors; net/src is the Rust code those vectors come from (invariant 8).
   "node:net_unit": { paths: [...HARNESS, ...J("net.js"), "net/src/**"], wasm: true },
@@ -146,7 +149,7 @@ const SUITES = {
   "node:net_reconnect": { paths: [...HARNESS, ...J("net.js", "1d-syncapp.js")], wasm: true },
   "node:pqc_member_unit": { paths: [...HARNESS, ...J("1e-member.js"), "ident/src/**"], wasm: true },
   "node:core_binding": { paths: ["web/js/**", "web/wasm.mjs", "web/tests/net_page.html", "web/tests/net_page_boot.js", "web/tests/net_driver.js"], wasm: true },
-  "node:parity": { paths: [...HARNESS, "web/js/**", ...PARITY_RS, "net/src/**"], wasm: true, crates: [{ c: "wasm", dev: true, native: false }] },
+  "node:parity": { paths: [...HARNESS, "web/js/**", ...PARITY_RS, "net/src/**", TAKEN_FX], wasm: true, crates: [{ c: "wasm", dev: true, native: false }] },
   "node:sync_sim": { paths: [...HARNESS, ...J("1c-sync.js")], wasm: true },
   "node:sync_sim:evicted_ack": { paths: [...HARNESS, ...J("1c-sync.js")], wasm: true },
   // Node, plain files
@@ -164,7 +167,7 @@ const SUITES = {
   "node:board_layout": { paths: J("8b-board-layout.js") },
   // Browser flows: each builds the page and loads core.wasm.
   "web:pwa_flow": {
-    paths: [...PAGE, ...RELAY, ...PARITY_RS, "net/examples/**"], wasm: true,
+    paths: [...PAGE, ...RELAY, ...PARITY_RS, "net/examples/**", TAKEN_FX], wasm: true,
     // netpeer (net/examples/netpeer.rs) and the desktop parity test of wasm/tests/parity.rs.
     crates: [{ c: "net", native: true }, { c: "wasm", dev: true, native: false }],
   },
@@ -229,7 +232,8 @@ const RUST_EXTRA = {
   "rs:app/listing": ["web/tests/fixtures/color_vectors.json"], // the colour filter's vectors (include_str! in src/listing.rs)
   "rs:core/lib": ["web/tests/embed_links.json"],      // the table shared with node:embed_links (include_str! in core/src/embedlink.rs)
   "rs:app/i18n": ["web/js/**"],                       // scans web/js for the texts it uses
-  "rs:wasm/parity": ["src/crypto.rs", "ident/src/**"], // compiles src/crypto.rs in; reads ident/tests/vectors.json
+  "rs:wasm/parity": ["src/crypto.rs", "ident/src/**", TAKEN_FX], // compiles src/crypto.rs in; reads ident/tests/vectors.json and the date-taken fixture
+  "rs:wasm/lib": [TAKEN_FX], // wasm/src/tests.rs reads the date-taken fixture (include_str!)
 };
 
 // ---------------------------------------------------------------- matching

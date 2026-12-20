@@ -265,6 +265,7 @@ pub fn dispatch(op: &str, a: &str) -> Res {
         "carry" => member::carry_op(name, a),
         "docs" => member::docs_op(name, a),
         "pqc" => pqc::pqc_op(name, a),
+        "taken" => taken_op(name, a),
         _ => Err(fail("UnknownOp", op)),
     }
 }
@@ -1061,6 +1062,72 @@ fn merge_op(name: &str, a: &str) -> Res {
             let H { h } = args(a)?;
             merge_call(h, name, a)
         }
+    }
+}
+
+// ---------------------------------------------------------------- taken
+
+/// The date-taken explorer (`gleanash_core::taken`): one call per step, stateless.
+///
+/// The caller sends the prefix (`b64`, the first `min(len, 64 KiB)` bytes)
+/// and every chunk it has read so far (`reads`: `{offset, b64}`), plus the
+/// offset answer (`offset`, minutes east) once the explorer asked for it.
+/// This call rebuilds the explorer, replays those reads and answers with the
+/// next step:
+/// - `{"need": {"offset": u64, "len": u32}}`: read that range and send it in
+///   `reads` next time;
+/// - `{"need_offset": i64}`: the UTC instant (ms) whose local offset is asked
+///   for; send `offset` next time;
+/// - `{"done": {"taken": i64, "taken_off": i16?} | null}`: the answer.
+fn taken_op(name: &str, a: &str) -> Res {
+    match name {
+        "probe" => {
+            #[derive(Deserialize)]
+            struct Read {
+                offset: u64,
+                b64: String,
+            }
+            #[derive(Deserialize)]
+            struct A {
+                len: u64,
+                now: i64,
+                /// The prefix: the first `min(len, 64 KiB)` bytes of the file.
+                b64: String,
+                /// The chunks read so far in answer to `need`.
+                #[serde(default)]
+                reads: Vec<Read>,
+                /// The local UTC offset in minutes east at the instant of a
+                /// previous `need_offset`.
+                #[serde(default)]
+                offset: Option<i16>,
+            }
+            let A { len, now, b64, reads, offset } = args(a)?;
+            let b64d = |s: &str| gleanash_core::sha256::b64d(s).ok_or_else(|| fail("Base64", "bad base64"));
+            let prefix = b64d(&b64)?;
+            let mut chunks = Vec::with_capacity(reads.len());
+            for r in &reads {
+                chunks.push((r.offset, b64d(&r.b64)?));
+            }
+            let mut ex = gleanash_core::taken::Explorer::new(&prefix, len, now);
+            for _ in 0..64 {
+                match ex.step() {
+                    gleanash_core::taken::Step::Need { offset: at, len: n } => {
+                        if let Some((_, bytes)) = chunks.iter().find(|(off, _)| *off == at) {
+                            ex.feed(bytes);
+                        } else {
+                            return out(&json!({"need": {"offset": at, "len": n}}));
+                        }
+                    }
+                    gleanash_core::taken::Step::NeedOffset { utc_ms } => match offset {
+                        Some(min) => ex.feed_offset(min),
+                        None => return out(&json!({"need_offset": utc_ms})),
+                    },
+                    gleanash_core::taken::Step::Done(t) => return out(&json!({"done": t})),
+                }
+            }
+            Err(fail("TooManySteps", "the explorer did not finish"))
+        }
+        _ => Err(fail("UnknownOp", format!("taken.{name}"))),
     }
 }
 
