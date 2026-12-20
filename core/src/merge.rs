@@ -377,6 +377,19 @@ impl ItemDoc {
         let s = crate::hlc::just_after(self.h.get("file").map_or("", String::as_str), c.device());
         self.h.insert("file".into(), s);
     }
+    /// Record the date taken read from the file held (back-fill): the file
+    /// group is written again, as by [`Self::set_ch`], but stamped just after
+    /// the one it was read from, not "now". Nothing the user did changed, so
+    /// the item's modified time stays, a trash that covers the content still
+    /// does ([`crate::dedupe::covers`]), and a write of the file group made
+    /// since, on a device not seen yet, wins. `taken_off` is recorded only
+    /// with a date (`taken` 0 clears it).
+    pub fn set_taken(&mut self, taken: i64, taken_off: Option<i16>, c: &Clock) {
+        self.file.taken = taken;
+        self.file.taken_off = if taken == 0 { None } else { taken_off };
+        let s = crate::hlc::just_after(self.h.get("file").map_or("", String::as_str), c.device());
+        self.h.insert("file".into(), s);
+    }
     pub fn add_tag(&mut self, t: &str, c: &mut Clock, now_ms: u64) {
         let s = stamp(c, self.max_stamp(), now_ms);
         self.tags.entry(t.into()).or_default().0 = s;

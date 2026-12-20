@@ -12,6 +12,7 @@ Harnesses (each documented at its top):
 |---|---|
 | store | `cargo run --release -p gleanash-store --example bench -- 50000 3000` |
 | desktop session | `cargo test --release --lib -p gleanash session_bench -- --ignored --nocapture --test-threads=1` (`BENCH_ITEMS`, `BENCH_FOLDERS`) |
+| date-taken back-fill | `cargo test --release --lib -p gleanash taken_backfill_bench -- --ignored --nocapture --test-threads=1` (`BENCH_TAKEN_ITEMS`) |
 | sync (native, local relay) | `SYNC_BENCH=1 cargo test -p gleanash-sync --features native --release --test bench -- --nocapture` (`SYNC_BENCH_ITEMS`, `SYNC_BENCH_PORT`) |
 | web (headless Edge) | `node web/tests/scale_bench.mjs [edge.exe] --items 5000` (`--pictures`, `--port`) |
 
@@ -50,6 +51,19 @@ burst. ² Mostly the store applying (and journaling) the 5,000 records under its
 lock (45 ms) and decrypting them. ³ Measured on the same 50,000 window items
 in the bench (sorted with `sort_by_cached_key`); the app itself cannot run
 headless. Sorting by date added: 2 ms.
+
+### Date-taken back-fill (50,000 items with sealed originals)
+
+`taken_backfill_bench` (release build, one run on the desktop PC): each item is
+an old record with a real sealed original (a small EXIF JPEG, `taken` 0, unique
+content hash), read through the sealed opener in 64 KiB ranges and written back
+in batches of 200 with real store commits.
+
+| | |
+|---|---|
+| 50,000 records written (250 batches of 200) | 77.3 s (1.5 ms/item, 647 records/s) |
+| with the background pause (twice each batch, at least 200 ms) | about 232 s |
+| setup: seal 50,000 small originals and commit the records | 228 s |
 
 ## Sync between native nodes over the local relay (50,200 records)
 

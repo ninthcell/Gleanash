@@ -2,8 +2,8 @@
 //! files to use for a merged entry, "정리" (tidy), the background back-fill
 //! of content hashes, and keeping merged entries together when a folder
 //! lock changes. The view-level merge itself is `gleanash_core::dedupe`.
-//! The other background back-fill, of palette shares,
-//! is here too.
+//! The other background back-fills, of palette shares and of the date taken,
+//! are here too.
 
 use super::*;
 use std::time::Instant;
@@ -13,6 +13,9 @@ pub const BACKFILL_BATCH: usize = 500;
 
 /// Records given palette shares per commit by that back-fill.
 pub const SHARES_BATCH: usize = 200;
+
+/// Records whose originals are read per batch by the date-taken back-fill.
+pub const TAKEN_BATCH: usize = 200;
 
 /// The wait before every batch of it, the first included: it spreads what the
 /// peers must sync, and lets another archive's shares arrive before this one
@@ -36,6 +39,68 @@ pub(super) struct SharesState {
 /// Has colours and a preview to count them on, and no usable shares.
 fn wants_shares(f: &gleanash_core::merge::FileInfo) -> bool {
     f.has_preview() && !f.palette.is_empty() && crate::listing::recorded_shares(&f.palette, &f.palette_w).is_none()
+}
+
+/// Has an original held here and no date taken yet.
+fn wants_taken(f: &gleanash_core::merge::FileInfo) -> bool {
+    f.has_original() && f.taken == 0
+}
+
+/// The per-library file in app data of originals the date-taken back-fill
+/// found no date in, with the explorer rule version it was made under.
+fn taken_checked_path(app: &Path, dir: &Path) -> PathBuf {
+    app.join("taken").join(format!("{}.json", crate::dpapi::path_hash(dir)))
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct TakenChecked {
+    version: u32,
+    /// Content hashes of files with no usable date; a record that has no
+    /// content hash yet is kept by its id instead.
+    ch: BTreeSet<String>,
+}
+
+impl TakenChecked {
+    fn load(app: &Path, dir: &Path) -> TakenChecked {
+        let mut c: TakenChecked = std::fs::read(taken_checked_path(app, dir)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        if c.version != gleanash_core::taken::RULES_VERSION {
+            c = TakenChecked { version: gleanash_core::taken::RULES_VERSION, ..Default::default() };
+        }
+        c
+    }
+    fn save(&self, app: &Path, dir: &Path) {
+        let p = taken_checked_path(app, dir);
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let tmp = p.with_extension("tmp");
+        if std::fs::write(&tmp, serde_json::to_vec(self).unwrap_or_default()).is_ok() {
+            let _ = std::fs::rename(&tmp, &p);
+        }
+    }
+}
+
+/// Content hash of the file, or the record id while it has none yet (a
+/// library from before the hash back-fill).
+fn taken_checked_key(id: &str, ch: &str) -> String {
+    if ch.is_empty() { id.to_string() } else { ch.to_string() }
+}
+
+#[derive(Default)]
+pub(super) struct TakenState {
+    running: AtomicBool,
+    /// The library has been looked through once (the refresh that built the
+    /// merged view ran before the back-fill was switched on).
+    looked: AtomicBool,
+    /// Records whose original could not be opened or written: not tried again
+    /// while this session lasts.
+    tried: Mutex<HashSet<String>>,
+    /// Records whose original was not here at the last look, and when the set
+    /// was last cleared.
+    absent: Mutex<(HashSet<String>, Option<Instant>)>,
+    /// The checked list, loaded on first use.
+    checked: Mutex<Option<TakenChecked>>,
 }
 
 /// What `reseal_groups` returns: the records handled, their ops, and the
@@ -356,6 +421,155 @@ impl Session {
                 s.shares.running.store(false, Ordering::SeqCst);
                 return;
             }
+        });
+    }
+
+    /// Date taken for up to `max` shown records that have an original held
+    /// here, no date yet, and are not on the checked list, in one commit:
+    /// each original is read in ranges through its sealed opener (at most
+    /// 64 KiB at a time, never opened whole). A date found is written with
+    /// [`ItemDoc::set_taken`]; a file with no date is put on the checked list
+    /// and no record is written for it. Nothing goes into the own-edit log
+    /// (no user change: after a follow it is simply done again). None:
+    /// nothing here to do, or the commit failed; else how many records were
+    /// written (0 when all of them had no date or changed meanwhile).
+    pub fn backfill_taken(&self, max: usize) -> Option<usize> {
+        let mut guard = lock(&self.taken.checked);
+        let checked = guard.get_or_insert_with(|| TakenChecked::load(&self.app, &self.dir()));
+        let mut todo: Vec<(String, String, String)> = {
+            let (tried, absent) = (lock(&self.taken.tried), lock(&self.taken.absent));
+            let m = lock(&self.merger);
+            m.view()
+                .items
+                .values()
+                .filter(|v| wants_taken(&v.file))
+                .filter_map(|v| {
+                    let ck = taken_checked_key(&v.id, &v.file.ch);
+                    (!tried.contains(&v.id) && !absent.0.contains(&v.id) && !checked.ch.contains(&ck)).then(|| (v.id.clone(), v.file.fk.clone(), ck))
+                })
+                .collect()
+        };
+        if todo.is_empty() {
+            return None;
+        }
+        // An order of this run's own: two archives filling at once rarely take
+        // the same records (which would leave two versions until the next edit).
+        let order = std::collections::hash_map::RandomState::new();
+        todo.sort_by_cached_key(|t| std::hash::BuildHasher::hash_one(&order, &t.0));
+        let now = now_ms() as i64;
+        let (mut found, mut seen, mut checked_changed) = (vec![], 0usize, false);
+        for (id, fk, ck) in todo {
+            if seen >= max || self.stop.load(Ordering::Relaxed) {
+                break;
+            }
+            if checked.ch.contains(&ck) {
+                continue;
+            }
+            if self.store.blob_len(&id, BlobKind::Original).is_none() {
+                lock(&self.taken.absent).0.insert(id);
+                continue;
+            }
+            seen += 1;
+            let opened = crypto::b64d(&fk).and_then(|b| crypto::key_from(&b)).and_then(|key| {
+                let Ok(gleanash_store::BlobData::File(f)) = self.store.open_blob(&id, BlobKind::Original) else { return None };
+                let opener = gleanash_fileseal::Opener::new(f, &key, &crypto::file_aad(&id, "original")).ok()?;
+                Some(taken_of_sealed(&opener, now))
+            });
+            match opened {
+                None => {
+                    lock(&self.taken.tried).insert(id);
+                }
+                Some(Ok(Some(t))) => found.push((id, fk, t)),
+                Some(Ok(None)) => {
+                    checked.ch.insert(ck);
+                    checked_changed = true;
+                }
+                Some(Err(())) => {
+                    lock(&self.taken.tried).insert(id);
+                }
+            }
+        }
+        if checked_changed {
+            checked.save(&self.app, &self.dir());
+        }
+        if found.is_empty() {
+            return (seen > 0).then_some(0);
+        }
+        let keys = self.keys();
+        let r = self.commit_with_log(|rep| -> Res<(Vec<Op>, HashMap<String, String>, HashMap<String, Vec<carry::EditOp>>)> {
+            let tree = Tree::build(&self.folder_docs(&keys, rep));
+            let c = lock(&self.clock);
+            let (mut ops, mut instead) = (vec![], HashMap::new());
+            for (id, fk, t) in &found {
+                let Ok(mut doc) = self.item_doc(&keys, rep, id) else {
+                    lock(&self.taken.tried).insert(id.clone());
+                    continue;
+                };
+                // Only for the file read: it may have changed, or got a date, meanwhile.
+                if !wants_taken(&doc.file) || doc.file.fk != *fk {
+                    continue;
+                }
+                doc.set_taken(t.taken, t.taken_off, &c);
+                match item_op(&keys, id, &doc, key_for(&tree, &doc).as_deref()) {
+                    Ok(op) => {
+                        ops.push(op);
+                        instead.insert(id.clone(), vec![]);
+                    }
+                    Err(_) => {
+                        lock(&self.taken.tried).insert(id.clone());
+                    }
+                }
+            }
+            Ok((ops, HashMap::new(), instead))
+        });
+        let n = match r {
+            Ok(Ok(ids)) => ids.len(),
+            _ => return None,
+        };
+        self.refresh();
+        Some(n)
+    }
+
+    /// Run [`Session::backfill_taken`] in batches of [`TAKEN_BATCH`] on its
+    /// own thread until nothing is left, pausing twice as long as each batch
+    /// took (at least 200 ms). Started by the first refresh with the
+    /// back-fill on (the library opened), by changes that bring work, and
+    /// again every 10 minutes for originals that were not here.
+    pub(super) fn backfill_taken_in_background(&self, ch: &merge::Changes) {
+        let first = !self.taken.looked.swap(true, Ordering::SeqCst);
+        let wake = first || ch.full || {
+            let m = lock(&self.merger);
+            ch.items.iter().any(|id| m.view().items.get(id).is_some_and(|v| wants_taken(&v.file)))
+        };
+        let retry = {
+            let mut a = lock(&self.taken.absent);
+            let due = !a.0.is_empty() && a.1.is_none_or(|t| t.elapsed() > Duration::from_secs(600));
+            if due {
+                a.0.clear();
+            }
+            if due || a.1.is_none() {
+                a.1 = Some(Instant::now());
+            }
+            due
+        };
+        if !(wake || retry) || self.taken.running.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.me.clone();
+        let _ = std::thread::Builder::new().name("taken-backfill".into()).spawn(move || loop {
+            let Some(s) = me.upgrade() else { return };
+            if s.stop.load(Ordering::Relaxed) || !s.auto_backfill.load(Ordering::Relaxed) {
+                s.taken.running.store(false, Ordering::SeqCst);
+                return;
+            }
+            let t = Instant::now();
+            if s.backfill_taken(TAKEN_BATCH).is_none() {
+                s.taken.running.store(false, Ordering::SeqCst);
+                return;
+            }
+            let pause = (t.elapsed() * 2).max(Duration::from_millis(200));
+            drop(s);
+            std::thread::sleep(pause);
         });
     }
 }
