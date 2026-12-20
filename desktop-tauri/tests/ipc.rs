@@ -416,7 +416,9 @@ fn tray_status_line() {
     assert_eq!(app::status_line(&json!({"state": "locked"}), None, false), "잠김 · 비밀번호를 입력해 주세요");
     assert_eq!(app::status_line(&open, Some(&json!({"running": false})), false), "오프라인 · 릴레이가 설정되지 않음");
     let s = json!({"running": true, "peers": [{}, {}], "syncing": true, "transfers": [{"out": false}], "local_only": 3});
-    assert_eq!(app::status_line(&open, Some(&s), false), "기기 2대와 동기화 중 · 받는 중 1개 · 이 기기에만 있음 3개");
+    assert_eq!(app::status_line(&open, Some(&s), false), "기기 2대와 동기화 중 · 받는 중 1개", "no only-here count on the desktop");
+    let s = json!({"running": true, "peers": [{}], "syncing": false, "transfers": [], "local_only": 0, "sole_archive": true});
+    assert_eq!(app::status_line(&open, Some(&s), false), "기기 1대와 연결됨 · 원본은 이 컴퓨터에만 보관됨");
 }
 
 #[test]

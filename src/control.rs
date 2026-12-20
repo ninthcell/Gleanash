@@ -1117,9 +1117,6 @@ impl Model {
         self.lists.push((q.clone(), self.rev, l.clone()));
         l
     }
-    fn local_only(&self, it: &Item) -> bool {
-        self.peers.local_only.contains(&it.id) || it.members.iter().any(|m| self.peers.local_only.contains(m))
-    }
     /// An item as clients see it: no file key; `file` says whether it has an
     /// original of its own (a clip has none: it names a span of another item's,
     /// in `clip`), `pending` an address-only item not downloaded yet.
@@ -1130,7 +1127,6 @@ impl Model {
             o.insert("file".into(), json!(it.has_original()));
             o.insert("pending".into(), json!(it.fk.is_empty() && !it.url.is_empty()));
             o.insert("vault".into(), json!(it.vault));
-            o.insert("local_only".into(), json!(self.local_only(it)));
             if let Some(n) = self.info.siblings.get(&it.id) {
                 o.insert("siblings".into(), json!(n));
             }

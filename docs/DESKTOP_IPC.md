@@ -122,8 +122,9 @@ thread); a transport drains its `Receiver<Event>` and forwards.
 
 Items in answers and events are the shared `Item` (`shared/src/lib.rs`) as
 JSON **without `fk`**, plus `file` (it has an original of its own: not an address-only item, not a clip, not a link item and not a mood board), `link` (a link item: the web page at `url` is the content, `ext` is "url" and the preview is the page's; absent for every other item), `ch` (a link item only: the hash of the address its preview was made for, `gleanash_core::link::link_hash`; the page says a new preview is being fetched while it does not match `url`), `board` (a mood board: `{n, bbox: [x, y, w, h], rev}`, the summary of its elements; absent for every other item), `clip` (a clip of a video: `{src, sch?, a, b}`, the record id of the original's entry, its content hash when it had one, and the span in ms on the original's timeline; absent for every other item), `pending` (address-only,
-not downloaded), `vault` (the locked folder it is in), `local_only` (no archive
-device has it yet), `siblings` (concurrent versions shown merged, if any).
+not downloaded), `vault` (the locked folder it is in), `siblings` (concurrent versions shown merged, if any).
+Items carry no "only on this device" flag: that card sign warns about the browser's best-effort storage and is the
+web app's alone; the desktop keeps only the counts (`sync.local_only`, `erase_info.local_only`) for its warnings.
 `palette_w` is the share of each `palette` colour in percent (absent when not recorded).
 `cite` is a paper item's metadata (`gleanash_core::cite::Cite`: `type?, title?, author?: [{family?, given?, literal?}], more?, issued?, container?, volume?, issue?, page?, publisher?, doi?, arxiv?, pmcid?, abstract?, pdf?, src?`; empty fields are absent, and it is absent on items without one).
 `taken` is the date taken from the item's own metadata (wall clock where it was taken
@@ -652,7 +653,7 @@ And what the window does without a job:
 | "기기 추가" (code, QR, countdown) | `pair_offer`, `pair_cancel`, events `pair_*` |
 | device list (names, roles, connection, who added whom) | `devices`, `rename_device` |
 | sync settings dialog, "open automatically on this Windows account", language, tray switches | `settings`, `set_settings` |
-| sync line, tray status, local-only badges, transfers | `sync_status`, event `sync`, `item.local_only` |
+| sync line, tray status, transfers | `sync_status`, event `sync` |
 | disconnect, reconnect, "not me", wipe this device's data | `disconnect`, `repair`, `keep_branch`, `contest_answer`, `wipe`, `members`, `member_state` |
 | 이 PC에서 Gleanash 지우기 (settings) | `erase_info`, `erase` |
 | sidebar counts, filter menus, tag page, inspector totals | `counts`, `list` |
