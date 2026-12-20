@@ -1422,10 +1422,11 @@ function moveFolderAsk(id) {
 function openSortMenu(anchor) {
   if (DK.menu && DK.menu.anchor === anchor) return closeMenu();
   const r = anchor.getBoundingClientRect();
-  const sorts = sortOptions(); // 3-sheets.js
   const mark = (on) => (on ? "check" : "");
   showMenu(r.right, r.bottom + 6, [
-    ...sorts.map(([k, l]) => [l, mark(S.sort === k), () => { S.sort = k; localStorage.setItem("sort", k); refresh(); }]),
+    ...sortOptions().map(([k, l]) => [l, mark(S.sort === k), () => { setSort(k, S.desc); refresh(); }]), // 3-sheets.js
+    "-",
+    ...sortDirOptions().map(([d, l]) => [l, mark(S.desc === d), () => { setSort(S.sort, d); refresh(); }]),
     "-",
     { title: t("썸네일 크기"), chips: [t("작게"), t("보통"), t("크게")], current: S.size, onChip: (i) => { S.size = i; localStorage.setItem("size", i); layoutGrid(); } },
     "-",
