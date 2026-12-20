@@ -175,7 +175,7 @@ function toItem(v) {
   return {
     id: v.id, name: v.name, ext: f.link || pending ? "url" : f.ext || "", mime: f.mime || "", size: f.size || 0, width: f.width || 0, height: f.height || 0,
     tags: v.tags, folders: v.folders, annotation: v.annotation || "", url: v.url || "", star: v.star || 0, palette: f.palette || [], palette_w: f.palette_w || [],
-    added: f.added > 0 ? f.added : v.modified, modified: v.modified, deleted: v.deleted > 0, has_thumb: !!f.has_thumb, fk: f.fk || "", file: !!f.fk && !f.clip && !f.link && !f.board, clip: f.clip || null, link: !!f.link, board: v.board || null,
+    added: f.added > 0 ? f.added : v.modified, modified: v.modified, taken: f.taken || 0, taken_off: f.taken_off ?? null, deleted: v.deleted > 0, has_thumb: !!f.has_thumb, fk: f.fk || "", file: !!f.fk && !f.clip && !f.link && !f.board, clip: f.clip || null, link: !!f.link, board: v.board || null,
     vault: v.vault || null, siblings: v.siblings, pending, ch: f.ch || "", members: v.members || [],
   };
 }

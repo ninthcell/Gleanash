@@ -2227,6 +2227,8 @@ fn item_of(v: &merge::ItemView) -> Item {
         palette_w: f.palette_w.clone(),
         added: if f.added > 0 { f.added } else { v.modified as i64 },
         modified: v.modified as i64,
+        taken: f.taken,
+        taken_off: f.taken_off,
         deleted: v.deleted > 0,
         has_thumb: f.has_thumb,
         fk: f.fk.clone(),
