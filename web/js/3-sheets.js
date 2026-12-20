@@ -334,16 +334,17 @@ function infoOrigRefresh() {
   }
 }
 
-/** The date taken as its wall clock (UTC getters) and, when its known offset differs from this device's, "(UTC+09:00)". */
+/**
+ * The date taken as markup: its wall clock (UTC getters) and, when its known offset differs from this device's,
+ * " (UTC+09:00)": each a span of its own, which `.row .v.taken` stacks when the offset is there (the value column is narrow).
+ */
 function fmtTaken(it) {
   const ms = it.taken, d = new Date(ms), p = (x) => String(x).padStart(2, "0");
-  let s = `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+  const s = `${d.getUTCFullYear()}/${p(d.getUTCMonth() + 1)}/${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
   const off = it.taken_off;
-  if (off != null && off !== takenLocalOffset(ms)) {
-    const a = Math.abs(off);
-    s += ` (UTC${off < 0 ? "-" : "+"}${p(Math.floor(a / 60))}:${p(a % 60)})`;
-  }
-  return s;
+  if (off == null || off === takenLocalOffset(ms)) return `<span>${esc(s)}</span>`;
+  const a = Math.abs(off);
+  return `<span>${esc(s)}</span> <span>(UTC${off < 0 ? "-" : "+"}${p(Math.floor(a / 60))}:${p(a % 60)})</span>`;
 }
 
 /**
@@ -382,7 +383,7 @@ function infoHtml(it, desk = false) {
       ${it.width ? `<div class="row"><span>${t("크기")}</span><span class="v">${it.width} × ${it.height}</span></div>` : ""}
       ${it.clip ? `<div class="row"><span>${t("길이")}</span><span class="v">${fmtClock((it.clip.b - it.clip.a) / 1000)}</span></div>` : `<div class="row"><span>${t("파일 크기")}</span><span class="v">${fmtSize(it.size)}</span></div>`}
       <div class="row"><span>${t("형식")}</span><span class="v">${esc((it.ext || "-").toUpperCase())}</span></div>
-      ${it.taken ? `<div class="row"><span>${t("찍은 날짜")}</span><span class="v">${esc(fmtTaken(it))}</span></div>` : ""}
+      ${it.taken ? `<div class="row"><span>${t("찍은 날짜")}</span><span class="v taken">${fmtTaken(it)}</span></div>` : ""}
       <div class="row"><span>${t("추가한 날짜")}</span><span class="v">${fmtDate(it.added)}</span></div>
       <div class="row"><span>${t("수정한 날짜")}</span><span class="v">${fmtDate(it.modified)}</span></div>
     </div>`;
