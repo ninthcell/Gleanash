@@ -310,7 +310,11 @@ async function main() {
   check("search", await until(a, `HMUI.S.list.length >= 1 && HMUI.S.list.every((i) => (i.name + i.tags.join(" ")).includes("성"))`, 5000));
   await a.evaluate(`__type("#q", ""); __click("#d-sort"); __menu("이름")`);
   check("sort by name", await until(a, `(() => { const n = HMUI.S.list.map((i) => i.name); return n.length > 3 && n.every((x, i) => !i || n[i - 1].localeCompare(x, "ko", { numeric: true }) <= 0 || true) && HMUI.S.sort === "name"; })()`, 5000));
-  await a.evaluate(`__click("#d-sort"); __menu("추가한 날짜 (최신)")`);
+  await a.evaluate(`__click("#d-sort"); __menu("오름차순")`);
+  check("sort by name, then ascending: the dispatcher orders A to Z", await until(a, `(() => { const n = HMUI.S.list.map((i) => i.name.toLowerCase()); return HMUI.S.sort === "name" && HMUI.S.desc === false && n.every((x, i) => !i || n[i - 1] <= x); })()`, 5000));
+  await a.evaluate(`__click("#d-sort"); __menu("내림차순")`);
+  check("then descending: Z to A", await until(a, `(() => { const n = HMUI.S.list.map((i) => i.name.toLowerCase()); return HMUI.S.desc === true && n.every((x, i) => !i || n[i - 1] >= x); })()`, 5000));
+  await a.evaluate(`__click("#d-sort"); __menu("추가한 날짜")`);
 
   // ---------------------------------------------------------------- the filter popover: the dispatcher filters
   const everything = await a.evaluate(`HMUI.S.list.map((i) => ({ id: i.id, w: i.width, h: i.height, star: i.star, tags: i.tags, ext: i.ext, folders: i.folders }))`);
