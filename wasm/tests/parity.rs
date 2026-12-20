@@ -129,6 +129,33 @@ fn desktop_writes() {
     brd.elements.get_mut("txt1").unwrap().rest.insert("future".into(), json!({ "b": [1, "둘"], "a": -0.5 }));
     let board_got = board::content(pre.view(), "brd", &brd).unwrap();
     // a link item, written as `Session::set_link` writes it: a key for the page's preview only
+    // paper metadata: an item field with its own stamp; author literal, blank
+    // fields and an abstract over the 3,000-character limit
+    let mut ct = ItemDoc::new("paper title", FileInfo { added: now as i64, ..Default::default() }, &mut c, now);
+    ct.set_cite(
+        Some(gleanash_core::cite::Cite {
+            r#type: "article-journal".into(),
+            title: "Attention Is All You Need".into(),
+            author: vec![
+                gleanash_core::cite::Name { family: "Vaswani".into(), given: "Ashish".into(), literal: String::new() },
+                gleanash_core::cite::Name { literal: "OpenAI".into(), ..Default::default() },
+            ],
+            more: 3,
+            issued: "2017-06-12".into(),
+            container: "Advances in Neural Information Processing Systems".into(),
+            issue: String::new(),
+            volume: String::new(),
+            doi: "10.5555/3295222.3295349".into(),
+            arxiv: "1706.03762v7".into(),
+            pmcid: String::new(),
+            r#abstract: "abstract text ".repeat(300),
+            pdf: "https://arxiv.org/pdf/1706.03762v7".into(),
+            src: "doi".into(),
+            ..Default::default()
+        }),
+        &mut c,
+        now,
+    );
     let link_key: Key = crypto::random();
     let link_fk = crypto::b64e(&link_key);
     let page = gleanash_core::link::NewLink { url: "https://youtu.be/dQw4w9WgXcQ", name: "", title: "a video page", fk: &link_fk, preview: Some(gleanash_core::clip::Preview { width: 1280, height: 720, palette: vec![[4, 5, 6]], palette_w: vec![100] }), now };
@@ -146,6 +173,7 @@ fn desktop_writes() {
         put(&keys, Some(&kid), kind::ITEM, "x", &x),
         put(&keys, None, kind::ITEM, "y", &y),
         put(&keys, None, kind::ITEM, "z", &z),
+        put(&keys, None, kind::ITEM, "ct", &ct),
         put(&keys, None, kind::ITEM, "d1", &d1),
         put(&keys, None, kind::ITEM, "d2", &d2),
     ])
@@ -182,7 +210,7 @@ fn desktop_writes() {
             "y/original": crypto::b64e(&crypto::seal_file(&fk, "y", "original", &original)),
             "lnk/thumb": crypto::b64e(&crypto::seal_file(&link_key, "lnk", "thumb", b"thumbnail of a page")),
         },
-        "expect": { "y_plain": serde_json::to_string(&y).unwrap(), "pc_plain": serde_json::to_string(&pc).unwrap(), "pc_temp": now + 1, "relay": "wss://relay.example.com", "relay_old": [{ "url": "wss://old.example.com", "until": now + 90 * 24 * 3600 * 1000 }], "y_original": crypto::b64e(&original), "y_thumb": crypto::b64e(&thumb), "dup_bytes": crypto::b64e(DUP), "dup_hash": ch, "dup_name": "dup two", "dup_tags": ["from-one", "from-two"], "vid_ch": vch, "clip_ch": gleanash_core::clip::clip_hash(&vch, 12_000, 18_400), "aud_ch": ach, "aclip_ch": gleanash_core::clip::clip_hash(&ach, 5_000, 9_300), "board": board_got },
+        "expect": { "y_plain": serde_json::to_string(&y).unwrap(), "pc_plain": serde_json::to_string(&pc).unwrap(), "pc_temp": now + 1, "relay": "wss://relay.example.com", "relay_old": [{ "url": "wss://old.example.com", "until": now + 90 * 24 * 3600 * 1000 }], "y_original": crypto::b64e(&original), "y_thumb": crypto::b64e(&thumb), "dup_bytes": crypto::b64e(DUP), "dup_hash": ch, "dup_name": "dup two", "dup_tags": ["from-one", "from-two"], "vid_ch": vch, "clip_ch": gleanash_core::clip::clip_hash(&vch, 12_000, 18_400), "aud_ch": ach, "aclip_ch": gleanash_core::clip::clip_hash(&ach, 5_000, 9_300), "board": board_got, "ct_cite": serde_json::to_value(ct.cite.as_ref().unwrap()).unwrap() },
         "vectors": {
             "key": crypto::b64e(&vk), "nonce": "nonce-12byte",
             "record": vec_record, "folder": vec_folder, "vault": vec_vault, "meta": vec_meta, "device": vec_device,
@@ -193,8 +221,9 @@ fn desktop_writes() {
 
     // and this side reads it back with the merge rules (sanity)
     let v = read_library(&rep.snapshot(), &bundle_of(&fixture), LIB_PW, &[(kid.as_str(), FOLDER_PW)]);
-    assert_eq!(v.items.len(), 11);
-    assert_eq!(v.entries().count(), 10, "d1 and d2 shown as one entry");
+    assert_eq!(v.items.len(), 12);
+    assert_eq!(v.entries().count(), 11, "d1 and d2 shown as one entry");
+    assert_eq!(v.entry("ct").and_then(|e| e.cite.as_ref()).map(|c| (c.title.as_str(), c.author.len(), c.more, c.r#abstract.chars().count())), Some(("Attention Is All You Need", 2, 3, 3_000)));
     assert!(v.entry("brd").is_some_and(|e| e.board.as_ref().is_some_and(|b| b.n == 2) && !e.file.has_original() && !e.file.has_preview()));
     assert!(v.entry("lnk").is_some_and(|e| e.file.link && !e.file.has_original() && e.file.has_preview() && e.file.ext == "url"));
     assert!(v.entry("clp").is_some_and(|e| e.file.clip.is_some() && !e.file.has_original() && e.file.has_preview()));
@@ -328,6 +357,10 @@ fn check_web_file(name: &str) {
                 let st = crypto::b64d(f["blobs"][format!("{id}/thumb")].as_str().unwrap()).unwrap();
                 assert!(crypto::open_file(&it.file.fk, id, "thumb", &st).is_some(), "{name}: {id} preview opens with the clip's own key");
             }
+        }
+        if let Some(cite) = want.get("cite") {
+            let got = it.cite.as_ref().unwrap_or_else(|| panic!("{name}: {id} cite missing"));
+            assert_eq!(serde_json::to_value(got).unwrap(), *cite, "{name}: {id} cite");
         }
         if let Some(w) = want.get("palette_w") {
             // The shares of a record the web wrote, and its sealed plaintext: byte for byte what the desktop writes for it.

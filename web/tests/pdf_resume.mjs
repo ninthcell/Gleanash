@@ -2,7 +2,7 @@
 // and never kept for an item in a locked folder. Gleanash Go in headless Edge with a real library;
 // the PDFs are built in memory at run time (nothing is written to disk).
 //
-// Checks: going to page 40 with an offset and zoom is written 1 s later, closing and reopening resumes
+// Checks: going to page 40 with an offset and a zoom below 100% is written 1 s later, closing and reopening resumes
 // there, a reload (new session) still resumes, a different content hash starts on page 1, page 1 at
 // offset 0 removes the entry, an item in a locked folder leaves nothing and locking its folder removes
 // an existing entry, emptying the trash removes the entry, and above 200 entries the oldest by `at` is
@@ -122,15 +122,15 @@ try {
   // ---------------------------------------------------------------- 1. write after 1 s, close/reopen resumes
   console.log("1: page 40, offset and zoom, close and reopen");
   await openOn(mainId, 60);
-  await t.js(`S.viewerPdf.goto({ page: 40, offset: 0.4, zoom: 1.75 })`);
-  check(await atPos(40, 0.4, 1.75), "goto page 40 with offset 0.4 and zoom 1.75");
+  await t.js(`S.viewerPdf.goto({ page: 40, offset: 0.4, zoom: 0.5 })`);
+  check(await atPos(40, 0.4, 0.5), "goto page 40 with offset 0.4 and zoom 0.5");
   await wait(1300);
   const e1 = await stored(mainId);
-  check(e1 && e1.page === 40 && Math.abs(e1.offset - 0.4) < 0.03 && Math.abs(e1.zoom - 1.75) < 0.01 && e1.ch === mainCh && typeof e1.at === "number",
+  check(e1 && e1.page === 40 && Math.abs(e1.offset - 0.4) < 0.03 && Math.abs(e1.zoom - 0.5) < 0.01 && e1.ch === mainCh && typeof e1.at === "number",
     "1 s after the move the position is stored with the content hash", e1);
   await closeViewer();
   await openOn(mainId, 60);
-  check(await atPos(40, 0.4, 1.75), "reopening resumes page 40, offset and zoom", await t.js(`S.viewerPdf.get()`));
+  check(await atPos(40, 0.4, 0.5), "reopening resumes page 40, offset and zoom 0.5", await t.js(`S.viewerPdf.get()`));
 
   // ---------------------------------------------------------------- 2. reload (a new session) still resumes
   console.log("2: reload");
@@ -139,7 +139,7 @@ try {
   check(await t.until(`!!document.querySelector("#fab") && !!S.lib`, 30000), "the library opens after a reload");
   check(await t.until(`!!S.list && S.list.some((x) => x.id === ${J(mainId)})`, 10000), "the PDF is in the list after reload");
   await openOn(mainId, 60);
-  check(await atPos(40, 0.4, 1.75), "after a reload the PDF still resumes page 40, offset and zoom", await t.js(`S.viewerPdf.get()`));
+  check(await atPos(40, 0.4, 0.5), "after a reload the PDF still resumes page 40, offset and zoom 0.5", await t.js(`S.viewerPdf.get()`));
 
   // page hidden / pagehide writes before the 1 s debounce: go somewhere and reload at once
   console.log("2b: pagehide writes at once");

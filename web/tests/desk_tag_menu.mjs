@@ -209,12 +209,15 @@ try {
   await press("#d-sort");
   check((await menus()) === 1 && (await menuItems()).includes("이름"), "and back to the view menu", await menuItems());
 
-  // 7. the view menu has the sections of the phone's sheet: the orders, the titled size chips, the two card options.
+  // 7. the view menu has the sections of the phone's sheet: the order's field, its direction, the titled size chips, the two card options.
   const names = await t.js(`(() => { const b = document.querySelector("#d-sort"); return [b.title, b.getAttribute("aria-label")]; })()`);
   check(names[0] === "보기" && names[1] === "보기", "the button is called 보기", names);
   const shape = await t.js(`[...document.querySelector(".d-menu").children].map((c) => c.matches(".sep") ? "-" : c.matches(".mchips") ? [...c.children].map((b) => (b.classList.contains("on") ? "*" : "") + b.textContent).join("|") : c.textContent)`);
-  const want = ["추가한 날짜 (최신)", "추가한 날짜 (오래된)", "이름", "파일 크기", "별점", "수정한 날짜", "해상도", "-", "썸네일 크기", "작게|*보통|크게", "-", "이름 표시", "별점과 상태 표시"];
-  check(JSON.stringify(shape) === JSON.stringify(want), "orders, then the titled size row, then the card options", shape);
+  const want = ["추가한 날짜", "이름", "파일 크기", "별점", "수정한 날짜", "해상도", "-", "오름차순", "내림차순", "-", "썸네일 크기", "작게|*보통|크게", "-", "이름 표시", "별점과 상태 표시"];
+  check(JSON.stringify(shape) === JSON.stringify(want), "fields, then the direction, then the titled size row, then the card options", shape);
+  const marked = await t.js(`[...document.querySelectorAll(".d-menu > .mi")].filter((c) => c.querySelector("svg")).map((c) => c.textContent)`);
+  const fieldLabel = await t.js(`sortOptions().find(([k]) => k === S.sort)[1]`), dirLabel = await t.js(`S.desc ? "내림차순" : "오름차순"`);
+  check(JSON.stringify(marked) === JSON.stringify([fieldLabel, dirLabel]), "one field and one direction are marked: the current ones", marked);
   const tops = await t.js(`[...document.querySelectorAll(".d-menu .chip")].map((b) => Math.round(b.getBoundingClientRect().top))`);
   check(tops.length === 3 && new Set(tops).size === 1, "the three sizes sit side by side", tops);
   await press(".d-menu .chip:last-child");
@@ -231,7 +234,7 @@ try {
     walk.push(await t.js(`document.activeElement.textContent`));
   };
   await press("#d-sort");
-  await step("ArrowDown", 40, 7);
+  await step("ArrowDown", 40, 8);
   await step("ArrowRight", 39);
   await step("ArrowLeft", 37);
   await step("ArrowDown", 40, 3);

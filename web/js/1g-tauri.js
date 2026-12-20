@@ -67,7 +67,7 @@ function makeTauriSource(tr) {
   function norm(x) {
     const it = {
       id: x.id, name: x.name || "", ext: x.ext || "", mime: x.mime || "", size: x.size || 0, width: x.width || 0, height: x.height || 0,
-      tags: x.tags || [], folders: x.folders || [], annotation: x.annotation || "", url: x.url || "", star: x.star || 0, palette: x.palette || [], palette_w: x.palette_w || [],
+      tags: x.tags || [], folders: x.folders || [], annotation: x.annotation || "", cite: x.cite || null, url: x.url || "", star: x.star || 0, palette: x.palette || [], palette_w: x.palette_w || [],
       added: x.added || 0, modified: x.modified || 0, deleted: !!x.deleted, has_thumb: !!x.has_thumb, members: x.members || [],
       file: !!x.file, clip: x.clip || null, board: x.board || null, link: !!x.link, ch: x.ch || "", pending: !!x.pending, vault: x.vault || null, local_only: !!x.local_only, siblings: x.siblings || 0,
     };
@@ -96,8 +96,8 @@ function makeTauriSource(tr) {
       const date = dateBounds(f.date);
       if (date) out.filters.date = date;
     }
-    const s = { added: ["Added", true], old: ["Added", false], name: ["Name", false], size: ["Size", true], star: ["Star", true], modified: ["Modified", true], pixels: ["Pixels", true] }[q.sort] || ["Added", true];
-    out.sort = s[0]; out.desc = s[1];
+    out.sort = { added: "Added", name: "Name", size: "Size", star: "Star", modified: "Modified", pixels: "Pixels" }[sortField(q.sort)];
+    out.desc = typeof q.desc === "boolean" ? q.desc : sortDesc(q.sort);
     return out;
   }
   // ---- keeping the snapshots: counts, devices and membership after changes (coalesced)

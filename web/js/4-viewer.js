@@ -5,6 +5,8 @@
 // synced (the records do not change), and an item in a locked folder (or under one) leaves no
 // entry here, so what was read and how far does not stay in plain storage. Only the 200 most
 // recent entries are kept; page 1 at offset 0 is nothing read yet, so no entry is kept for it.
+/** Smallest zoom of the picture and PDF viewer: 10% of the fitted picture or page width. */
+const VIEWER_ZOOM_MIN = 0.1;
 const PDF_POS_KEY = "pdfPos", PDF_POS_MAX = 200;
 function pdfPosAll() {
   try {
@@ -26,7 +28,7 @@ function pdfPosRemove(id) {
 const pdfPosNum = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
 /** A stored entry of the expected shape (an old or broken value is dropped). */
 const pdfPosOk = (v) => !!v && typeof v === "object" && Number.isInteger(v.page) && v.page >= 1 && v.page <= 100000 &&
-  pdfPosNum(v.offset, 0, 1) && pdfPosNum(v.zoom, 1, 8) && pdfPosNum(v.at, 0, 1e15) && typeof v.ch === "string";
+  pdfPosNum(v.offset, 0, 1) && pdfPosNum(v.zoom, VIEWER_ZOOM_MIN, 8) && pdfPosNum(v.at, 0, 1e15) && typeof v.ch === "string";
 /** Is the item in a locked folder, or in a folder inside one? (Opened or closed: any lock counts.) */
 function pdfPosLocked(it) {
   if (!it) return false;
@@ -57,7 +59,7 @@ function pdfPosStore(it, st, ch) {
   if (!it || !st) return;
   const id = it.id;
   if (pdfPosLocked(it) || (st.page === 1 && st.offset === 0)) { pdfPosRemove(id); return; }
-  if (!Number.isInteger(st.page) || st.page < 1 || st.page > 100000 || !pdfPosNum(st.offset, 0, 1) || !pdfPosNum(st.zoom, 1, 8)) return;
+  if (!Number.isInteger(st.page) || st.page < 1 || st.page > 100000 || !pdfPosNum(st.offset, 0, 1) || !pdfPosNum(st.zoom, VIEWER_ZOOM_MIN, 8)) return;
   const all = pdfPosAll();
   all[id] = { page: st.page, offset: st.offset, zoom: st.zoom, at: Date.now(), ch: ch || it.ch || "" };
   const ids = Object.keys(all);
@@ -340,7 +342,7 @@ function openViewer(index, opts = {}) {
       if (document.activeElement !== pdfPageIn) pdfPageIn.value = String(st.page || 1);
     }
     if (pdfZoomEl) pdfZoomEl.textContent = Math.round((st.zoom || 1) * 100) + "%";
-    if (pdfOut) pdfOut.disabled = (st.zoom || 1) <= 1.001;
+    if (pdfOut) pdfOut.disabled = (st.zoom || 1) <= VIEWER_ZOOM_MIN + 0.001;
     if (pdfIn) pdfIn.disabled = (st.zoom || 1) >= 7.999;
   };
   const pdfShowError = (slide, it, code) => {
@@ -646,7 +648,7 @@ function openViewer(index, opts = {}) {
       if (e.key === "Enter") { e.preventDefault(); commitPage(); pdfPageIn.blur(); }
     });
   }
-  if (pdfOut) pdfOut.onclick = () => { if (pdf && pdfState) pdf.setZoom(Math.max(1, pdfState.zoom / 1.25)).catch(() => {}); };
+  if (pdfOut) pdfOut.onclick = () => { if (pdf && pdfState) pdf.setZoom(Math.max(VIEWER_ZOOM_MIN, pdfState.zoom / 1.25)).catch(() => {}); };
   if (pdfIn) pdfIn.onclick = () => { if (pdf && pdfState) pdf.setZoom(Math.min(8, pdfState.zoom * 1.25)).catch(() => {}); };
   if (pdfZoomEl) pdfZoomEl.onclick = () => { if (pdf) pdf.setZoom(1).catch(() => {}); };
   if (pdfFindBtn) pdfFindBtn.onclick = () => { if (pdfFindOpen) { if (pdfFindIn) { pdfFindIn.focus(); pdfFindIn.select(); } } else openPdfFind(); };
@@ -1039,7 +1041,7 @@ function openViewer(index, opts = {}) {
     if (pdfHere && (e.key === "+" || e.key === "=" || e.key === "-" || e.key === "0")) {
       e.preventDefault(); e.stopPropagation();
       const s = pdfState ? pdfState.zoom : 1;
-      pdf.setZoom(e.key === "0" ? 1 : s * (e.key === "-" ? 0.8 : 1.25)).catch(() => {});
+      pdf.setZoom(e.key === "0" ? 1 : Math.min(8, Math.max(VIEWER_ZOOM_MIN, s * (e.key === "-" ? 0.8 : 1.25)))).catch(() => {});
       return;
     }
     if (pdfHere && e.key === " " && !e.repeat) { e.preventDefault(); e.stopPropagation(); pdf.key(e.shiftKey ? "PageUp" : "PageDown"); return; }
@@ -1125,14 +1127,14 @@ function openViewer(index, opts = {}) {
   const zoomAt = (s, cx, cy) => {
     const im = curImg(); if (!im) return;
     if (!base) base = measure(im);
-    s = Math.min(16, Math.max(1, s));
+    s = Math.min(16, Math.max(VIEWER_ZOOM_MIN, s));
     const px = (cx - base.left - z.x) / z.s, py = (cy - base.top - z.y) / z.s;
     z = s === 1 ? { s: 1, x: 0, y: 0 } : { s, x: cx - base.left - px * s, y: cy - base.top - py * s };
     applyZoom();
   };
   if (DESK()) {
     stage.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(z.s * Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
-    stage.addEventListener("dblclick", (e) => { if (!e.target.closest("video, audio, a, button, .vbar")) zoomAt(z.s > 1.01 ? 1 : 2.5, e.clientX, e.clientY); });
+    stage.addEventListener("dblclick", (e) => { if (!e.target.closest("video, audio, a, button, .vbar")) zoomAt(Math.abs(z.s - 1) > 0.01 ? 1 : 2.5, e.clientX, e.clientY); });
   }
   // gestures
   const pts = new Map();
@@ -1160,7 +1162,7 @@ function openViewer(index, opts = {}) {
     if (g.kind === "pinch" && pts.size >= 2 && base) {
       const [a, b] = [...pts.values()];
       const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      const s = Math.min(8, Math.max(1, g.s * d / g.d));
+      const s = Math.min(8, Math.max(VIEWER_ZOOM_MIN, g.s * d / g.d));
       const px = (g.mx - base.left - g.zx) / g.s, py = (g.my - base.top - g.zy) / g.s;
       z = { s, x: mx - base.left - px * s, y: my - base.top - py * s };
       applyZoom();
@@ -1184,7 +1186,7 @@ function openViewer(index, opts = {}) {
     if (!g) return;
     if (DESK() && g.kind === "one") { if (g.moved) DRAG_OUT.quiet = true; g = null; return; } // mouse: drag pans a zoomed picture or takes it out; no swipes or taps
     if (g.kind === "pinch") {
-      if (pts.size === 0) { if (z.s < 1.05) { z = { s: 1, x: 0, y: 0 }; applyZoom(); } g = null; }
+      if (pts.size === 0) { if (Math.abs(z.s - 1) < 0.05) { z = { s: 1, x: 0, y: 0 }; applyZoom(); } g = null; }
       else { const [a] = [...pts.values()]; g = { kind: "one", sx: a.x, sy: a.y, zx: z.x, zy: z.y, t: Date.now(), moved: true }; }
       return;
     }
@@ -1200,7 +1202,7 @@ function openViewer(index, opts = {}) {
       const now = Date.now();
       if (now - lastTap < 280) {
         clearTimeout(tapTimer); lastTap = 0;
-        if (z.s > 1.01) z = { s: 1, x: 0, y: 0 };
+        if (Math.abs(z.s - 1) > 0.01) z = { s: 1, x: 0, y: 0 };
         else if (base) { const s = 2.5, px = e.clientX - base.left, py = e.clientY - base.top; z = { s, x: px - px * s, y: py - py * s }; }
         const im = curImg();
         if (im) {

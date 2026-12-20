@@ -161,6 +161,17 @@ try {
   await doubleTap(box0.cx, box0.cy); await wait(500);
   const dbl = await a.js(`(() => { const i = ${VIMG}; const r = i.getBoundingClientRect(); return { w: r.width, m: getComputedStyle(i).transform }; })()`);
   check(Math.abs(dbl.w / box0.w - 2.5) < 0.05 && /^matrix\(1, 0, 0, 1,/.test(dbl.m), "a double tap zooms to 2.5 times, again without a scale transform", { box0, dbl });
+  await doubleTap(box0.cx, box0.cy); await wait(500);
+  check(await a.js(`(() => { const i = ${VIMG}; const r = i.getBoundingClientRect(); return Math.abs(r.width - ${box0.w}) < 1 && !i.style.width; })()`), "a double tap on the 2.5× picture returns to the fit");
+  const pOut0 = 120, pOut1 = 60;
+  await touch("touchStart", [[box0.cx - pOut0 / 2, box0.cy], [box0.cx + pOut0 / 2, box0.cy]]);
+  for (let k = 1; k <= 8; k++) { const d = pOut0 + (pOut1 - pOut0) * k / 8; await touch("touchMove", [[box0.cx - d / 2, box0.cy], [box0.cx + d / 2, box0.cy]]); await wait(20); }
+  await touch("touchEnd", []);
+  await wait(300);
+  const outZoom = await a.js(`(() => { const i = ${VIMG}; const r = i.getBoundingClientRect(); return { w: r.width, h: r.height, inline: i.style.width }; })()`);
+  check(outZoom.w < box0.w * 0.62 && outZoom.w > box0.w * 0.38 && Math.abs(outZoom.h / outZoom.w - box0.h / box0.w) < 0.01 && !!outZoom.inline, "a pinch in makes the picture smaller than the fit, same shape", { box0, outZoom });
+  await doubleTap(box0.cx, box0.cy); await wait(500);
+  check(await a.js(`(() => { const i = ${VIMG}; const r = i.getBoundingClientRect(); return Math.abs(r.width - ${box0.w}) < 1 && !i.style.width; })()`), "a double tap on the zoomed-out picture returns to the fit");
   await a.s("Emulation.setTouchEmulationEnabled", { enabled: false });
   await a.js(`closeAll()`); await wait(300);
 

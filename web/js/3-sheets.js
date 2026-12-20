@@ -121,21 +121,34 @@ function askText({ title, body = "", value = "", placeholder = "", password = fa
   });
 }
 
-/** The sort orders of the toolbar's view button (the phone's sheet and the desktop's menu). */
-const sortOptions = () => [["added", t("추가한 날짜 (최신)")], ["old", t("추가한 날짜 (오래된)")], ["name", t("이름")], ["size", t("파일 크기")], ["star", t("별점")], ["modified", t("수정한 날짜")], ["pixels", t("해상도")]];
+/**
+ * The order of the toolbar's view button (the phone's sheet and the desktop's menu): the field and,
+ * apart from it, the direction. A new field keeps the chosen direction.
+ */
+const sortOptions = () => [["added", t("추가한 날짜")], ["name", t("이름")], ["size", t("파일 크기")], ["star", t("별점")], ["modified", t("수정한 날짜")], ["pixels", t("해상도")]];
+const sortDirOptions = () => [[false, t("오름차순")], [true, t("내림차순")]];
+/** Set the list's order and remember it on this device (the caller refreshes the list). */
+function setSort(field, desc) {
+  S.sort = sortField(field);
+  S.desc = !!desc;
+  localStorage.setItem("sort", S.sort);
+  localStorage.setItem("sortDir", S.desc ? "desc" : "asc");
+}
 
 /**
- * The view button (phone toolbar): what the desktop's menu offers (7-desktop.js openSortMenu), as one sheet: the orders,
- * the thumbnail size, names and the card marks. As in that menu, a pick applies at once and closes it.
+ * The view button (phone toolbar): what the desktop's menu offers (7-desktop.js openSortMenu), as one sheet: the order's
+ * field and direction, the thumbnail size, names and the card marks. As in that menu, a pick applies at once and closes it.
  */
 function openViewSheet() {
   const row = (attr, on, label) => `<button class="nav st ${on ? "on" : ""}" ${attr} aria-pressed="${on}">${on ? ico("check") : '<span class="ic"></span>'}<span class="lbl">${esc(label)}</span></button>`;
   const sh = openSheet(`<h3>${t("보기")}</h3>
     <div class="list">${sortOptions().map(([k, l]) => row(`data-sort="${k}"`, S.sort === k, l)).join("")}</div>
+    <div class="list">${sortDirOptions().map(([d, l]) => row(`data-dir="${d ? "desc" : "asc"}"`, S.desc === d, l)).join("")}</div>
     <div class="field"><label>${t("썸네일 크기")}</label><div class="chips wrap">${[t("작게"), t("보통"), t("크게")].map((l, i) => `<button class="chip st ${S.size === i ? "on" : ""}" data-size="${i}" aria-pressed="${S.size === i}">${l}</button>`).join("")}</div></div>
     <div class="list">${row("data-names", S.names, t("이름 표시"))}${row("data-badges", S.badges, t("별점과 상태 표시"))}</div>`, null, { label: t("보기") });
   const pick = (sel, set) => sh.querySelectorAll(sel).forEach((b) => (b.onclick = () => { set(b.dataset); closeTop(); refresh(); }));
-  pick("[data-sort]", (d) => { S.sort = d.sort; localStorage.setItem("sort", S.sort); });
+  pick("[data-sort]", (d) => setSort(d.sort, S.desc));
+  pick("[data-dir]", (d) => setSort(S.sort, d.dir === "desc"));
   pick("[data-size]", (d) => { S.size = +d.size; localStorage.setItem("size", S.size); });
   pick("[data-names]", () => { S.names = !S.names; localStorage.setItem("names", S.names ? "1" : "0"); });
   pick("[data-badges]", () => { S.badges = !S.badges; localStorage.setItem("badges", S.badges ? "1" : "0"); });

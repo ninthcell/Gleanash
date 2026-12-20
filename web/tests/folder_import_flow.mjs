@@ -4,7 +4,7 @@
 // same tree below it, items named after the files and dated by their file
 // time; dot-files, Thumbs.db, *.part and empty files stay out; other files
 // only on request; importing the same folder again adds nothing (equal
-// content merged, no new item). The "more" sheet has the entry.
+// content merged, no new item). The add (+) sheet's entry: add_button.mjs.
 //   node web/tests/folder_import_flow.mjs [browser.exe] [--port N]
 import fs from "node:fs";
 import os from "node:os";
@@ -66,13 +66,12 @@ try {
   check(await t.until(`!!L.store && !!S.lib`), "library created");
   await t.js(`localStore.set("temporaryAddOk", "1")`);
 
-  // The entry in the "more" sheet opens the folder picker.
-  await t.js(`openMoreSheet()`);
-  check(await t.until(`!!document.querySelector("#d-folderimp")`), "the more sheet has 폴더 가져오기");
-  check(await t.js(`document.querySelector("#dir-picker").webkitdirectory === true`), "the picker takes a folder");
-  check(await t.js(`document.querySelector("#picker").accept.includes("application/pdf")`), "the file picker takes PDFs");
-  await t.js(`closeTop()`);
-  await t.until(`!document.querySelector(".sheet")`);
+  await t.js(`enterLibrary()`);
+  check(await t.until(`!!document.querySelector("#dir-picker")`, 20000), "the phone shell is up");
+
+  // The folder picker (the add sheet's entry opens it: add_button.mjs).
+  check((await t.js(`document.querySelector("#dir-picker").webkitdirectory`)) === true, "the picker takes a folder");
+  check((await t.js(`document.querySelector("#picker").accept.includes("application/pdf")`)) === true, "the file picker takes PDFs");
 
   const run = async (all) => {
     // The screen settled (no sheet, no history step of a closing one still to come).

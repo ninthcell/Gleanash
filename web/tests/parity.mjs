@@ -33,6 +33,7 @@ fs.rmSync(path.join(DIR, "desktop.json"), { force: true });
 fs.rmSync(path.join(DIR, "browser.json"), { force: true });
 check(cargo("desktop_writes") !== null, "desktop (src/crypto.rs) wrote a library");
 const D = JSON.parse(fs.readFileSync(path.join(DIR, "desktop.json"), "utf8"));
+const canonC = (v) => (Array.isArray(v) ? v.map(canonC) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canonC(v[k])])) : v);
 
 // fixed vectors
 const V = D.vectors, vk = await HCrypto.aesKey(HCrypto.b64d(V.key)), nonce = te.encode(V.nonce);
@@ -113,6 +114,10 @@ check(y && JSON.stringify(y.file.palette_w) === "[70,30]" && JSON.stringify(y.fi
 check(D.expect.y_plain.includes('"palette":[[200,10,10],[10,10,200]],"palette_w":[70,30],"added":') && JSON.stringify(JSON.parse(D.expect.y_plain).palette_w) === "[70,30]", "…in the record right after the palette", D.expect.y_plain);
 check(x && !("palette_w" in x.file), "a record without shares has no field (as before)", x && x.file);
 check(z && z.url === "https://example.com/a.jpg" && !z.file.fk, "address-only item", z);
+// a paper the desktop wrote: `cite` with author literal, blank fields left out and a long abstract cut to 3,000
+const ct = v.items.find((i) => i.id === "ct");
+check(ct && JSON.stringify(canonC(ct.cite)) === JSON.stringify(canonC(D.expect.ct_cite)), "the desktop's paper: cite (authors, identifiers, abstract cut to 3,000)", ct && ct.cite);
+check(ct && ct.cite.author.length === 2 && ct.cite.author[0].family === "Vaswani" && ct.cite.author[1].literal === "OpenAI" && !("family" in ct.cite.author[1]) && ct.cite.abstract.length === 3000 && !("issue" in ct.cite) && !("volume" in ct.cite) && !("pmcid" in ct.cite), "…literal author and blank fields", ct && ct.cite);
 // a link item the desktop wrote: `link`, a preview under its own key, no original
 const linkHash = (canonical) => HCore.call("merge.content_hash", { b64: HCrypto.b64e(te.encode(`gleanash:link:${canonical}`)) });
 const lnk = v.items.find((i) => i.id === "lnk");
@@ -191,6 +196,29 @@ const blobs = { "b/original": HCrypto.b64e(await HCrypto.sealFile(fk, "b", "orig
 await W.write(() => HCore.call("merge.new_item", { h: wh, clock: W.clock, now, id: "a", name: "in locked", file: { ext: "jpg", added: now }, folders: ["L"], tags: ["비밀"] }));
 await W.write(() => HCore.call("merge.new_item", { h: wh, clock: W.clock, now, id: "b", name: "with files", file: { ext: "png", mime: "image/png", size: bOrig.length, palette: [[9, 8, 7], [1, 2, 3]], palette_w: [64, 36], added: now, fk, has_thumb: true }, folders: ["O"], tags: ["a", "b"] }));
 await W.write(() => HCore.call("merge.new_item", { h: wh, clock: W.clock, now, id: "c", name: "a.jpg", file: { added: now }, url: "https://example.com/a.jpg" }));
+// A record with `cite`, written raw (no edit command sets it): author literal, blank
+// fields and an abstract over 3,000 characters.
+const webLongAbstract = "paper abstract ".repeat(300);
+const webCiteStamp = HCore.call("clock.tick", { h: W.clock, now });
+const webCiteRaw = {
+  type: "paper-conference", title: "A web paper",
+  author: [{ family: "Lee", given: "Jia" }, { literal: "OpenAI", family: "", given: "" }],
+  more: 0, issued: "2024-05-01", container: "WebConf", issue: "", volume: "", page: "",
+  doi: "10.1234/web.paper", arxiv: "2405.00001v2", pmcid: "", abstract: webLongAbstract,
+  pdf: "https://example.com/paper.pdf", src: "page",
+};
+const webCiteShown = {
+  type: "paper-conference", title: "A web paper",
+  author: [{ family: "Lee", given: "Jia" }, { literal: "OpenAI" }],
+  issued: "2024-05-01", container: "WebConf",
+  doi: "10.1234/web.paper", arxiv: "2405.00001v2",
+  abstract: webLongAbstract.trim().slice(0, 3000).trimEnd(),
+  pdf: "https://example.com/paper.pdf", src: "page",
+};
+await W.write(() => ({ id: "wct", kind: "i", doc: JSON.stringify({
+  name: "web paper", file: { added: now }, cite: webCiteRaw,
+  _h: { name: webCiteStamp, file: webCiteStamp, cite: webCiteStamp },
+}) }));
 await W.write(() => HCore.call("merge.edit_items", { h: wh, clock: W.clock, now: now + 1, ids: ["b"], patch: { star: 3 } }));
 // two records with equal content, hashed with crypto.subtle
 const eBytes = te.encode("same picture from the web — 같은 사진");
@@ -261,7 +289,9 @@ const wka = wv.items.find((i) => i.id === "ka");
 check(wka && wka.name === "web song 0:05–0:09" && wka.file.mime === "audio/mpeg" && wka.file.ch === clipHash(ach, 5000, 9300) && JSON.stringify(wka.file.clip) === JSON.stringify({ a: 5000, b: 9300, sch: ach, src: "wa" }) && !wka.file.has_thumb && !wka.file.size, "web library: the audio clip (name, hash, span, no preview)", wka);
 const wl = wv.items.find((i) => i.id === "lw");
 check(wl && wl.name === "web link" && wl.file.title === "web link" && wl.url === lurl && wl.file.link && wl.file.ext === "url" && wl.file.fk === lfk && wl.file.has_thumb && !wl.file.size && wl.file.ch === linkHash("youtube:dQw4w9WgXcQ"), "web library: the link item (title, address, hash of the canonical address, own preview key)", wl);
-check(wv.items.length === 10 && wv.items.find((i) => i.id === "a").vault === "L" && JSON.stringify(wv.items.find((i) => i.id === "e1").members) === '["e1","e2"]', "web library as the web sees it (e1 and e2 one entry)");
+const wct = wv.items.find((i) => i.id === "wct");
+check(wct && JSON.stringify(canonC(wct.cite)) === JSON.stringify(canonC(webCiteShown)), "web library: the paper's cite (author literal, blank fields left out, long abstract cut to 3,000)", wct && wct.cite);
+check(wv.items.length === 11 && wv.items.find((i) => i.id === "a").vault === "L" && JSON.stringify(wv.items.find((i) => i.id === "e1").members) === '["e1","e2"]', "web library as the web sees it (e1 and e2 one entry)", wv.items.length);
 fs.writeFileSync(path.join(DIR, "web.json"), JSON.stringify({
   password: PW, folder_passwords: { [kid]: FPW }, bundle, bk: HCrypto.b64e(wbk), snapshot: JSON.parse(HCore.callText("replica.snapshot", JSON.stringify({ h: wh }))), blobs,
   expect: {
@@ -273,6 +303,7 @@ fs.writeFileSync(path.join(DIR, "web.json"), JSON.stringify({
       lw: { name: "web link", url: lurl, link: linkHash("youtube:dQw4w9WgXcQ"), title: "web link" },
       kw: { name: "web video 0:12–0:18", tags: ["video"], clip: { src: "vw", sch: vch, a: 12000, b: 18400 }, palette_w: [100] },
       ka: { name: "web song 0:05–0:09", clip: { src: "wa", sch: ach, a: 5000, b: 9300 }, preview: false },
+      wct: { name: "web paper", cite: webCiteShown },
     },
     boards: { wbrd: webBoard },
     dups: [{ members: ["e1", "e2"], tags: ["w1", "w2"], bytes: HCrypto.b64e(eBytes), ch: ech }],
@@ -284,7 +315,7 @@ fs.writeFileSync(path.join(DIR, "web.json"), JSON.stringify({
   },
 }));
 const out = cargo("web_reads", { PARITY_REQUIRE: "web.json" });
-check(out !== null && /web\.json: 11 items opened with the desktop's code/.test(out), "desktop code opens the web's library: bundle, records, vault/lock check, folder-key item, files", out && out.trim().split("\n").slice(-3));
+check(out !== null && /web\.json: 12 items opened with the desktop's code/.test(out), "desktop code opens the web's library: bundle, records, vault/lock check, folder-key item, files", out && out.trim().split("\n").slice(-3));
 
 // ---------------------------------------------------------------- §13: identities and key epochs (format v4)
 console.log("§13 vectors (ident/tests/vectors.json)");

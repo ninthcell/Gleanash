@@ -181,7 +181,7 @@ Every version of a record is `base64(seal(key, "gleanash:<word>:<id>", JSON))`:
 
 | Record kind | `<word>` | Key | Plaintext |
 |---|---|---|---|
-| `i` item | `item` | DK, or the key of the folder password it is sealed under (`k` names it) | name, star, annotation, url, trash time, file group (`ext, mime, size, width, height, palette, palette_w, added, fk, has_thumb, ch`, `clip` on a clip of a video, and `link`, `title` on a link item, and `board` on a mood board), `_h` stamps, `_tags`, `_folders`, and a board's elements `_board` (§5) |
+| `i` item | `item` | DK, or the key of the folder password it is sealed under (`k` names it) | name, star, annotation, `cite` (a paper's metadata: title, authors, issued, container, identifiers, abstract and source `src`; its own stamp `_h.cite`, §5), url, trash time, file group (`ext, mime, size, width, height, palette, palette_w, added, fk, has_thumb, ch`, `clip` on a clip of a video, and `link`, `title` on a link item, and `board` on a mood board), `_h` stamps, `_tags`, `_folders`, and a board's elements `_board` (§5) |
 | `f` folder | `folder` | DK | name, parent, colour, created, `lock` (current vault record), `_h` |
 | `v` vault | `vault` | DK | one folder password as set: `{folder, salt, iter, check, created}` |
 | `n` meta (id `library`) | `meta` | DK | `name`, `keys` (the key bundle), `relay` (the relay the library follows; it wins over every device's stored copy), `relay_old` (`[{url, until}]`, the relays it left within the last 90 days, at most 4), `_h` |
@@ -309,7 +309,8 @@ Merging happens on the decrypted siblings when the library is shown; the result 
 
 | Field | Rule |
 |---|---|
-| `name`, `star`, `annotation`, `url`, `deleted` (in the trash since ms, 0 = not) | the sibling with the larger stamp in `_h` wins, per field |
+| `name`, `star`, `annotation`, `cite`, `url`, `deleted` (in the trash since ms, 0 = not) | the sibling with the larger stamp in `_h` wins, per field (`cite` as a whole: `_h.cite`; empty fields are left out of the JSON) |
+| `cite` limits and formats (`core/src/cite.rs`) | `Cite::tidy` on write and `Cite::shown` on the view: control characters removed, whitespace one line, title 500, name parts 200, abstract 3,000, other strings 300 characters, authors 100 (`more` counts the rest), `type` known or `article`, `issued` `YYYY`/`YYYY-MM`/`YYYY-MM-DD`, `doi` lower-case `10.…`, `pdf` `http(s)` without credentials, `src` one of `doi`/`page`/`arxiv`/`pdf` |
 | tags (`_tags`), folder membership (`_folders`) | per element `[add stamp, remove stamp]`; present iff add ≥ remove (a tie keeps it); elements merge independently |
 | `_board` (a mood board's elements) | per element id the version with the larger stamp, as a whole, removals (tombstones) included; equal stamps by content |
 | unknown fields (written by a newer app; `ItemDoc::rest`, `Element::rest`) | kept as they are and written back after the known ones whenever this app rewrites the record. An unknown item field with a stamp of its own name in `_h` merges as its own field (larger stamp); one without belongs to the file group. An unknown field of a board element stays with the element: in its merge (after the known fields, a version with unknown fields beats the same version without: an older app's rewrite that dropped them), in `board_get`, in the summary's `rev`, and when this app moves the element (same kind, a picture of the same item); a put never takes them from its input. A board element's `crop` (a picture's shown part) is compared after the other known fields together with the unknown ones as one JSON object with its keys sorted, empty smallest: the order an older app that kept `crop` in `rest` uses. An app that adds a field must order it the same way (`board::Element`'s `Ord`) |
@@ -345,6 +346,7 @@ The store keeps every record; the view groups the **shown** items (in `View::ite
 |---|---|
 | representative | the smallest member record id; it names the entry in the window, selections and blob requests |
 | `name`, `star`, `annotation`, `url` | larger stamp across the members' merged documents, ties to the smaller record id |
+| `cite` | the representative's (with its `_h.cite` stamp) |
 | tags, folders | per element across members, as siblings (both sides' tags and folders show) |
 | file group | the representative's (each record keeps its own file key and blobs) |
 | trash | in the trash iff every member is, or was out of it only before the latest **covering** trash of a member: a trash written after the record's hash was known (`_h.deleted > _h.file`, `ch` set), i.e. a trash of the entry. A trash older than the hash (one of two old duplicates thrown away) covers only its record. So merging alone never moves an entry into the trash, and a copy added or restored after the trash brings it back |
@@ -370,6 +372,7 @@ A member of the library can seal any string into a record, and the record id tra
 | `mime` | `[a-z0-9.+-]+/[a-z0-9.+-]+` (`safe_mime`) | empty |
 | clip source `clip.src` | as a record id | empty (the original is then looked for by content hash) |
 | folder `color` | `#rrggbb` (`safe_color`) | empty |
+| item `cite` | filtered by `Cite::shown`: lengths and formats as `Cite::tidy` (title 500, name parts 200, abstract 3,000, others 300; at most 100 authors and `more`; control characters removed; invalid `issued`/`doi`/`pdf` empty; unknown `type` is `article`) | each field as `Cite::shown` leaves it (empty fields left out of the JSON) |
 
 The page escapes ids when it builds markup and checks the colour again (`web/tests/html_escape.mjs`).
 
