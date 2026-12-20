@@ -175,7 +175,7 @@ function toItem(v) {
   return {
     id: v.id, name: v.name, ext: f.link || pending ? "url" : f.ext || "", mime: f.mime || "", size: f.size || 0, width: f.width || 0, height: f.height || 0,
     tags: v.tags, folders: v.folders, annotation: v.annotation || "", url: v.url || "", star: v.star || 0, palette: f.palette || [], palette_w: f.palette_w || [],
-    added: f.added > 0 ? f.added : v.modified, modified: v.modified, deleted: v.deleted > 0, has_thumb: !!f.has_thumb, fk: f.fk || "", file: !!f.fk && !f.clip && !f.link && !f.board, clip: f.clip || null, link: !!f.link, board: v.board || null,
+    added: f.added > 0 ? f.added : v.modified, modified: v.modified, taken: f.taken || 0, taken_off: f.taken_off ?? null, deleted: v.deleted > 0, has_thumb: !!f.has_thumb, fk: f.fk || "", file: !!f.fk && !f.clip && !f.link && !f.board, clip: f.clip || null, link: !!f.link, board: v.board || null,
     vault: v.vault || null, siblings: v.siblings, pending, ch: f.ch || "", members: v.members || [],
   };
 }
@@ -579,6 +579,39 @@ async function setDeviceName(name) {
 // ------------------------------------------------------------------ items
 /** Files up to this size are read into memory to be hashed; larger ones (videos) are hashed while they are sealed. */
 const INLINE_ADD = 64 * 1024 * 1024;
+
+/** The device's UTC offset in minutes east of UTC at `utcMs` (the core explorer asks for it for an mp4 `mvhd`). */
+function takenLocalOffset(utcMs) { return -new Date(utcMs).getTimezoneOffset(); }
+
+/**
+ * The date a file's own metadata records (EXIF, MP4), read by the core
+ * explorer through `taken.probe`: the prefix (64 KiB) and each `need` come
+ * from `file.slice`, never the whole file; each `need_offset` is answered
+ * with `localOffset(utcMs)`. Returns `{taken, taken_off?}` or null.
+ */
+async function probeTaken(file, now, localOffset = takenLocalOffset) {
+  const len = file.size || 0;
+  if (!len) return null;
+  const prefixLen = Math.min(len, 64 << 10);
+  const b64 = HCrypto.b64e(new Uint8Array(await file.slice(0, prefixLen).arrayBuffer()));
+  const reads = [];
+  let offset;
+  for (let steps = 0; steps < 64; steps++) {
+    const args = { len, now, b64, reads };
+    if (offset !== undefined) args.offset = offset;
+    const r = HCore.call("taken.probe", args);
+    if (r.need) {
+      const at = r.need.offset, n = r.need.len;
+      const bytes = new Uint8Array(await file.slice(at, at + n).arrayBuffer());
+      reads.push({ offset: at, b64: HCrypto.b64e(bytes) });
+      continue;
+    }
+    if (r.need_offset != null) { offset = localOffset(r.need_offset); continue; }
+    return r.done || null;
+  }
+  return null;
+}
+
 /** Seal and store one file (preview and original first, §6), then commit its item. */
 async function addLocalFile(file, meta, prev) {
   const big = file.size > INLINE_ADD;
@@ -627,6 +660,15 @@ async function addLocalFile(file, meta, prev) {
   if (ext === "jpeg") ext = "jpg";
   // `meta.added`: when it was added elsewhere (a folder's file time).
   const info = { ext, mime: fileType(file) || "application/octet-stream", size: file.size, added: meta.added > 0 ? meta.added : now, fk, ch };
+  // The date taken from the file's own metadata, in the same commit. A probe
+  // that fails leaves the item without a date; it never stops the add.
+  try {
+    const tk = await probeTaken(file, now);
+    if (tk) {
+      info.taken = tk.taken;
+      if (tk.taken_off != null) info.taken_off = tk.taken_off;
+    }
+  } catch (e) { console.warn("taken probe", e); }
   if (prev) {
     Object.assign(info, { width: prev.width, height: prev.height, palette: prev.palette, palette_w: prev.palette_w, has_thumb: true });
     await L.store.blobs.put(id, "thumb", await HCrypto.sealFile(fk, id, "thumb", new Uint8Array(await prev.thumb.arrayBuffer())));

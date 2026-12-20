@@ -130,6 +130,8 @@ function tierSuites(t) {
     "rel:sync/member": rel("sync/member", { MSYNC_SEEDS: fast ? "20" : "300" }, { timeout: 60 }),
     // Node, no browser.
     "node:core_unit": nodeT("web/tests/core_unit.mjs"),
+    // The date-taken explorer in core.wasm and the page's File.slice loop over core/tests/fixtures/taken_vectors.json.
+    "node:taken_probe": nodeT("web/tests/taken_probe.mjs"),
     "node:member_unit": nodeT("web/tests/member_unit.mjs"),
     "node:qr_unit": nodeT("web/tests/qr_unit.mjs"),
     // The MV-HEVC mask of a video's bytes (web/js/4d-lhvc.js), also of one still arriving.

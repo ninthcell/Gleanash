@@ -173,6 +173,24 @@ fn desktop_writes() {
     left.set_epoch(1, fps.clone(), cuts.clone());
     left.rotate(gleanash_core::epoch_device_id("frozendev", 1, "abcdefgh")).unwrap();
 
+    // The date taken from the shared fixture by the desktop's explorer, for the web's
+    // `taken.probe` (and its addFile path) to match (invariant 8: same value both sides).
+    let taken_fx: Value = serde_json::from_str(include_str!("../../core/tests/fixtures/taken_vectors.json")).unwrap();
+    let tv = taken_fx["vectors"].as_array().unwrap().iter().find(|v| v["name"] == "jpeg-exif-original-offset-subsec").unwrap();
+    let tdata = crypto::b64d(tv["b64"].as_str().unwrap()).unwrap();
+    let tnow = taken_fx["now_ms"].as_i64().unwrap();
+    let mut ex = gleanash_core::taken::Explorer::new(&tdata[..tdata.len().min(64 << 10)], tdata.len() as u64, tnow);
+    let desktop_taken = loop {
+        match ex.step() {
+            gleanash_core::taken::Step::Need { offset, len } => ex.feed(&tdata[offset as usize..(offset + len as u64) as usize]),
+            gleanash_core::taken::Step::NeedOffset { utc_ms } => {
+                let _ = utc_ms;
+                ex.feed_offset(tv["offset_min"].as_i64().unwrap_or(0) as i16);
+            }
+            gleanash_core::taken::Step::Done(t) => break t.unwrap(),
+        }
+    };
+
     let fixture = json!({
         "frozen": left.freeze().unwrap(), "frozen_from": { "snapshot": left.snapshot(), "cuts": cuts, "fps": fps },
         "password": LIB_PW, "folder_password": FOLDER_PW, "kid": kid, "device": dev,
@@ -182,7 +200,8 @@ fn desktop_writes() {
             "y/original": crypto::b64e(&crypto::seal_file(&fk, "y", "original", &original)),
             "lnk/thumb": crypto::b64e(&crypto::seal_file(&link_key, "lnk", "thumb", b"thumbnail of a page")),
         },
-        "expect": { "y_plain": serde_json::to_string(&y).unwrap(), "pc_plain": serde_json::to_string(&pc).unwrap(), "pc_temp": now + 1, "relay": "wss://relay.example.com", "relay_old": [{ "url": "wss://old.example.com", "until": now + 90 * 24 * 3600 * 1000 }], "y_original": crypto::b64e(&original), "y_thumb": crypto::b64e(&thumb), "dup_bytes": crypto::b64e(DUP), "dup_hash": ch, "dup_name": "dup two", "dup_tags": ["from-one", "from-two"], "vid_ch": vch, "clip_ch": gleanash_core::clip::clip_hash(&vch, 12_000, 18_400), "aud_ch": ach, "aclip_ch": gleanash_core::clip::clip_hash(&ach, 5_000, 9_300), "board": board_got },
+        "expect": { "y_plain": serde_json::to_string(&y).unwrap(), "pc_plain": serde_json::to_string(&pc).unwrap(), "pc_temp": now + 1, "relay": "wss://relay.example.com", "relay_old": [{ "url": "wss://old.example.com", "until": now + 90 * 24 * 3600 * 1000 }], "y_original": crypto::b64e(&original), "y_thumb": crypto::b64e(&thumb), "dup_bytes": crypto::b64e(DUP), "dup_hash": ch, "dup_name": "dup two", "dup_tags": ["from-one", "from-two"], "vid_ch": vch, "clip_ch": gleanash_core::clip::clip_hash(&vch, 12_000, 18_400), "aud_ch": ach, "aclip_ch": gleanash_core::clip::clip_hash(&ach, 5_000, 9_300), "board": board_got,
+            "taken": { "name": tv["name"], "b64": tv["b64"], "now": tnow, "offset_min": tv["offset_min"].as_i64().unwrap_or(0), "taken": desktop_taken.taken, "taken_off": desktop_taken.taken_off } },
         "vectors": {
             "key": crypto::b64e(&vk), "nonce": "nonce-12byte",
             "record": vec_record, "folder": vec_folder, "vault": vec_vault, "meta": vec_meta, "device": vec_device,
@@ -338,6 +357,14 @@ fn check_web_file(name: &str) {
             let doc: ItemDoc = serde_json::from_str(&plain).unwrap();
             assert_eq!(serde_json::to_string(&doc).unwrap(), plain, "{name}: {id} serialized as the desktop serializes it");
             assert!(plain.contains(&format!("\"palette_w\":{w},\"added\":")), "{name}: {id}: {plain}");
+        }
+        if let Some(t) = want.get("taken") {
+            // The date taken an item added on the web carries: the same value the desktop's
+            // explorer gives for that file (written by parity.mjs from `taken.probe`).
+            let want_taken = t.as_i64().unwrap_or_else(|| panic!("{name}: {id}: taken expectation {t}"));
+            assert_eq!(it.file.taken, want_taken, "{name}: {id} taken");
+            let off = want.get("taken_off").and_then(|x| x.as_i64()).map(|x| x as i16);
+            assert_eq!(it.file.taken_off, off, "{name}: {id} taken_off");
         }
         if let Some(b64) = want.get("original") {
             let sealed = crypto::b64d(f["blobs"][format!("{id}/original")].as_str().unwrap()).unwrap();

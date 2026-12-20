@@ -172,6 +172,15 @@ pub struct FileInfo {
     /// file fields it is stored with.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub ch: String,
+    /// The date taken from the file's own metadata ([`crate::taken`]): the
+    /// wall clock where it was taken, written as if it were UTC, in
+    /// milliseconds. 0 = not known. Part of the file group.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub taken: i64,
+    /// The UTC offset in minutes east of UTC where it was taken, when known.
+    /// Part of the file group; recorded only with `taken`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken_off: Option<i16>,
     /// A clip of a video: the span of another item's original this item
     /// shows ([`crate::clip`]). Written once with
     /// the rest of the file group; `fk` then seals only the clip's own preview,
@@ -365,6 +374,19 @@ impl ItemDoc {
     /// and a write of the file group made since, on a device not seen yet, wins.
     pub fn set_palette_w(&mut self, weights: Vec<u8>, c: &Clock) {
         self.file.palette_w = weights;
+        let s = crate::hlc::just_after(self.h.get("file").map_or("", String::as_str), c.device());
+        self.h.insert("file".into(), s);
+    }
+    /// Record the date taken read from the file held (back-fill): the file
+    /// group is written again, as by [`Self::set_ch`], but stamped just after
+    /// the one it was read from, not "now". Nothing the user did changed, so
+    /// the item's modified time stays, a trash that covers the content still
+    /// does ([`crate::dedupe::covers`]), and a write of the file group made
+    /// since, on a device not seen yet, wins. `taken_off` is recorded only
+    /// with a date (`taken` 0 clears it).
+    pub fn set_taken(&mut self, taken: i64, taken_off: Option<i16>, c: &Clock) {
+        self.file.taken = taken;
+        self.file.taken_off = if taken == 0 { None } else { taken_off };
         let s = crate::hlc::just_after(self.h.get("file").map_or("", String::as_str), c.device());
         self.h.insert("file".into(), s);
     }

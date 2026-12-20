@@ -685,3 +685,219 @@ fn tidy_is_replayed_as_an_intent_by_a_follower() {
     b.detach();
     c.detach();
 }
+
+
+// ------------------------------------------------------------ date taken back-fill
+
+const TAKEN_EXIF_MS: i64 = 1_714_606_200_000;
+
+/// A little-endian TIFF/EXIF blob with Exif IFD `DateTimeOriginal` and optional `OffsetTimeOriginal`.
+fn exif_tiff_le(date: &str, offset: Option<&str>) -> Vec<u8> {
+    assert_eq!(date.len(), 19);
+    let mut entries: Vec<(u16, Vec<u8>)> = vec![(0x9003, [date.as_bytes(), &[0]].concat())];
+    if let Some(o) = offset {
+        assert_eq!(o.len(), 6);
+        entries.push((0x9011, [o.as_bytes(), &[0]].concat()));
+    }
+    let ifd0_off = 8u32;
+    let exif_off = ifd0_off + 2 + 12 + 4;
+    let exif_len = 2 + (entries.len() as u32) * 12 + 4;
+    let mut data_off = exif_off + exif_len;
+    let mut tiff = Vec::new();
+    tiff.extend_from_slice(b"II*\0");
+    tiff.extend_from_slice(&ifd0_off.to_le_bytes());
+    tiff.extend_from_slice(&1u16.to_le_bytes());
+    tiff.extend_from_slice(&0x8769u16.to_le_bytes());
+    tiff.extend_from_slice(&4u16.to_le_bytes());
+    tiff.extend_from_slice(&1u32.to_le_bytes());
+    tiff.extend_from_slice(&exif_off.to_le_bytes());
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(&(entries.len() as u16).to_le_bytes());
+    let mut data = Vec::new();
+    for (tag, bytes) in &entries {
+        tiff.extend_from_slice(&tag.to_le_bytes());
+        tiff.extend_from_slice(&2u16.to_le_bytes());
+        tiff.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        tiff.extend_from_slice(&data_off.to_le_bytes());
+        data.extend_from_slice(bytes);
+        data_off += bytes.len() as u32;
+    }
+    tiff.extend_from_slice(&0u32.to_le_bytes());
+    tiff.extend_from_slice(&data);
+    tiff
+}
+
+fn exif_jpeg(date: &str, offset: Option<&str>) -> Vec<u8> {
+    let tiff = exif_tiff_le(date, offset);
+    let mut app1 = Vec::new();
+    app1.extend_from_slice(b"Exif\0\0");
+    app1.extend_from_slice(&tiff);
+    let mut out = vec![0xff, 0xd8, 0xff, 0xe1];
+    out.extend_from_slice(&((app1.len() + 2) as u16).to_be_bytes());
+    out.extend_from_slice(&app1);
+    out.extend_from_slice(&[0xff, 0xda, 0x00, 0x02, 0xff, 0xd9]);
+    out
+}
+
+/// An item as an older app wrote it: the file fields are there, the date taken was not read.
+fn untaken(s: &Session, bytes: &[u8], name: &str) -> String {
+    let id = gleanash_store::new_id();
+    let (n, mut f) = s.store_blobs(&id, bytes, name).unwrap();
+    f.taken = 0;
+    f.taken_off = None;
+    s.commit_new_file(&id, n, f, None, "").unwrap();
+    id
+}
+
+fn taken_date(sec: u32) -> Vec<u8> {
+    exif_jpeg(&format!("2024:05:01 23:30:{sec:02}"), Some("+09:00"))
+}
+
+#[test]
+fn taken_back_fill_in_batches_across_restarts() {
+    let t = Tmp::new("taken");
+    let a = Session::create(&t.lib("a"), &t.app(), "L", "password1").unwrap();
+    let ids: Vec<String> = (0..4).map(|i| untaken(&a, &taken_date(i), "old.jpg")).collect();
+    let before: Vec<ItemDoc> = ids.iter().map(|id| doc(&a, id)).collect();
+    let rows = a.library().items;
+    let log = a.store().log().len();
+    assert_eq!(a.backfill_taken(2), Some(2));
+    // Stopped and opened again: the rest only.
+    let dir = a.dir();
+    drop(a);
+    let a = reopen(&dir, &t.app());
+    let c = counter(&a);
+    assert_eq!(a.backfill_taken(2), Some(2));
+    assert_eq!(a.backfill_taken(2), None, "nothing left: the job stops");
+    assert_eq!(counter(&a) - c, 2, "the records already filled are not written again");
+    for (i, (id, was)) in ids.iter().zip(&before).enumerate() {
+        let d = doc(&a, id);
+        let mut want = was.file.clone();
+        want.taken = TAKEN_EXIF_MS + i as i64 * 1000;
+        want.taken_off = Some(540);
+        assert_eq!(d.file, want, "the date and nothing else: the same file key, hash and palette");
+        assert!(d.h["file"] > was.h["file"]);
+    }
+    for (x, y) in a.library().items.iter().zip(&rows) {
+        assert_eq!((x.id.as_str(), x.modified), (y.id.as_str(), y.modified), "not an edit: the modified time stays");
+    }
+    assert_eq!(a.store().log().len(), log, "nothing in the own-edit log");
+}
+
+#[test]
+fn taken_back_fill_lists_a_file_without_a_date_and_does_not_read_it_again() {
+    let t = Tmp::new("takenplain");
+    let a = Session::create(&t.lib("a"), &t.app(), "L", "password1").unwrap();
+    let id = untaken(&a, &png(71), "plain.png");
+    let plain = doc(&a, &id);
+    let c = counter(&a);
+    assert_eq!(a.backfill_taken(TAKEN_BATCH), Some(0), "looked at, nothing written");
+    assert_eq!(counter(&a), c, "no record written for a file without a date");
+    assert_eq!(doc(&a, &id).file, plain.file);
+    // A second run does not read the original: even a file with a date
+    // sealed under the same key is not looked at again.
+    let fk = crypto::b64d(&plain.file.fk).and_then(|b| crypto::key_from(&b)).unwrap();
+    let jpg = exif_jpeg("2024:05:01 23:30:00", Some("+09:00"));
+    a.seal_original_from(&id, &fk, &mut &jpg[..]).unwrap();
+    assert_eq!(a.backfill_taken(TAKEN_BATCH), None, "on the checked list: not read again");
+    assert_eq!(doc(&a, &id).file.taken, 0);
+    let checked_path = a.app.join("taken").join(format!("{}.json", crate::dpapi::path_hash(&a.dir())));
+    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&checked_path).unwrap()).unwrap();
+    assert_eq!(v["version"].as_u64(), Some(gleanash_core::taken::RULES_VERSION as u64));
+    assert!(v["ch"].as_array().unwrap().iter().any(|x| x == plain.file.ch.as_str()), "{v}");
+    // A list written under older reading rules is cleared: every file is read again.
+    std::fs::write(&checked_path, serde_json::to_vec(&serde_json::json!({"version": 0, "ch": [plain.file.ch]})).unwrap()).unwrap();
+    let dir = a.dir();
+    drop(a);
+    let a = reopen(&dir, &t.app());
+    assert_eq!(a.backfill_taken(TAKEN_BATCH), Some(1));
+    assert_eq!((doc(&a, &id).file.taken, doc(&a, &id).file.taken_off), (TAKEN_EXIF_MS, Some(540)));
+}
+
+#[test]
+fn two_archives_back_fill_taken_at_once_and_converge() {
+    let t = Tmp::new("takentwo");
+    let (a, b) = pair(&t);
+    let ids: Vec<String> = (0..3).map(|i| untaken(&a, &taken_date(i), "old.jpg")).collect();
+    sync2(&a, &b);
+    for id in &ids {
+        copy_original(&a, &b, id);
+    }
+    // Both fill the dates before seeing each other's.
+    assert_eq!(a.backfill_taken(TAKEN_BATCH), Some(3));
+    assert_eq!(b.backfill_taken(TAKEN_BATCH), Some(3));
+    sync2(&a, &b);
+    assert_eq!(a.store().hello().digest, b.store().hello().digest);
+    let (ca, cb) = (counter(&a), counter(&b));
+    for s in [&a, &b] {
+        assert_eq!(s.backfill_taken(TAKEN_BATCH), None, "neither writes again");
+        for (i, id) in ids.iter().enumerate() {
+            let f = doc(s, id).file;
+            assert_eq!((f.taken, f.taken_off), (TAKEN_EXIF_MS + i as i64 * 1000, Some(540)));
+        }
+    }
+    sync2(&a, &b);
+    assert_eq!((counter(&a), counter(&b)), (ca, cb));
+    assert_eq!(a.library().items, b.library().items);
+    // Both wrote the same value; the two versions of one write join at the next edit.
+    for id in &ids {
+        assert_eq!(versions(&a, id), 2);
+        a.patch(id, &ItemPatch { star: Some(1), ..Default::default() }).unwrap();
+    }
+    sync2(&a, &b);
+    for s in [&a, &b] {
+        assert!(ids.iter().all(|id| versions(s, id) == 1 && doc(s, id).file.taken > 0));
+        assert!(s.info().siblings.is_empty());
+    }
+}
+
+/// A write of the file group by another device wins over the back-fill, and
+/// the date is filled again on top of it.
+#[test]
+fn taken_back_fill_loses_to_a_concurrent_file_group_write_and_runs_again() {
+    let t = Tmp::new("takenhash");
+    let (a, b) = pair(&t);
+    let x = gleanash_store::new_id();
+    let (n, mut f) = a.store_blobs(&x, &exif_jpeg("2024:05:01 23:30:00", Some("+09:00")), "x.jpg").unwrap();
+    f.taken = 0;
+    f.taken_off = None;
+    f.ch.clear();
+    a.commit_new_file(&x, n, f, None, "").unwrap();
+    sync2(&a, &b);
+    copy_original(&a, &b, &x);
+    // B writes the file group (the content hash) later; A, not having seen
+    // it, fills the date on the file stamp it read.
+    std::thread::sleep(std::time::Duration::from_millis(10));
+    assert_eq!(b.backfill_hashes(BACKFILL_BATCH), 1);
+    assert_eq!(a.backfill_taken(TAKEN_BATCH), Some(1));
+    sync2(&a, &b);
+    let d = doc(&a, &x);
+    assert!(!d.file.ch.is_empty() && d.file.taken == 0, "the other device's write wins");
+    // The date is filled again on top of the winning file group.
+    assert_eq!(a.backfill_taken(TAKEN_BATCH), Some(1));
+    sync2(&a, &b);
+    for s in [&a, &b] {
+        let d = doc(s, &x);
+        assert!(!d.file.ch.is_empty() && d.file.taken == TAKEN_EXIF_MS && d.file.taken_off == Some(540));
+        assert_eq!(versions(s, &x), 1);
+    }
+}
+
+/// The app's wiring: opening the library fills dates in the background.
+#[test]
+fn attaching_an_opened_library_fills_taken() {
+    let t = Tmp::new("takenbg");
+    let a = Session::create(&t.lib("a"), &t.app(), "L", "password1").unwrap();
+    let x = untaken(&a, &exif_jpeg("2024:05:01 23:30:00", Some("+09:00")), "x.jpg");
+    let dir = a.dir();
+    drop(a);
+    let a = reopen(&dir, &t.app());
+    crate::backend::attach_session(&a, Arc::new(|_| ()), None);
+    let t0 = std::time::Instant::now();
+    while doc(&a, &x).file.taken == 0 {
+        assert!(t0.elapsed().as_secs() < 30, "not filled");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(doc(&a, &x).file.taken_off, Some(540));
+    a.detach();
+}

@@ -328,11 +328,17 @@ impl Session {
 
     /// Seal the original of new item `id` from a file on disk while it is
     /// read (never whole in memory; no preview), hashing it in the same pass.
-    /// Returns the name (the file's stem) and the file fields (`added` = now).
+    /// Returns the name (the file's stem) and the file fields (`added` = now;
+    /// the date taken is read from the file's metadata).
     pub(crate) fn seal_path_streaming(&self, id: &str, path: &Path) -> Res<(String, FileInfo)> {
         let name = path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         let f = std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        self.seal_stream(id, &name, Box::new(f))
+        let (name, mut file) = self.seal_stream(id, &name, Box::new(f))?;
+        if let Some(t) = super::taken_of_path(path, now_ms() as i64) {
+            file.taken = t.taken;
+            file.taken_off = t.taken_off;
+        }
+        Ok((name, file))
     }
 
     /// [`Session::seal_path_streaming`] from any stream (an archive's

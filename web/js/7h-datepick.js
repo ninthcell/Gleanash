@@ -1,10 +1,12 @@
 // The date filter's calendar section of the filter panel (7-desktop.js `filterPanelHtml`; the desktop popover and the
-// phone's filter sheet share it): the [date added | date modified] mode chips, the two date fields, the year and month
-// navigation rows, the 7×6 calendar and the summary line (only for a chosen range, a preview or an error; no hint text).
+// phone's filter sheet share it): the [date taken | date added | date modified] mode chips, the two date fields, the
+// year and month navigation rows, the 7×6 calendar and the summary line (only for a chosen range, a preview or an
+// error, and in the date-taken mode how many items have no date taken; no hint text).
 //
-// State: S.filters.date = {by: "added"|"modified", from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""} | null (local calendar
-// days, "" an open end; listing::DateFilter and the phone's select get [from 00:00, day after to 00:00) in ms). The
-// mode is remembered in localStorage.dateBy while no date filter is on (a date filter carries its own mode).
+// State: S.filters.date = {by: "added"|"modified"|"taken", from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""} | null
+// (local calendar days for added/modified, UTC days for taken; "" an open end; listing::DateFilter and the phone's
+// select get [from 00:00, day after to 00:00) in ms). The mode is remembered in localStorage.dateBy while no date
+// filter is on (a date filter carries its own mode); without one it is added.
 //
 // A click on a day filters that day at once and remembers its start (`st.anchor`); a second click closes the range;
 // a click on a complete range starts a new pick. On the desktop the day under the pointer previews the range from the
@@ -53,7 +55,7 @@ function dpIntl() {
 const dpKey = (y, m, d) => `${String(y).padStart(4, "0")}-${dpPad2(m + 1)}-${dpPad2(d)}`;
 const dpMonthOf = (key) => { const p = parseDay(key); return { y: p.y, m: p.m - 1 }; };
 const dpDateAt = (key) => { const p = parseDay(key); return new Date(p.y, p.m - 1, p.d); };
-const dpAddDays = (key, n) => { const p = parseDay(key); return dayKey(dayStart({ y: p.y, m: p.m, d: p.d + n })); };
+const dpAddDays = (key, n, by = DP.by) => { const p = parseDay(key); return dayKey(dayStart({ y: p.y, m: p.m, d: p.d + n }, by), by); };
 function dpAddMonths(y, m, n) {
   const t = y * 12 + m + n;
   return [Math.floor(t / 12), ((t % 12) + 12) % 12];
@@ -89,7 +91,7 @@ function dpHistPrepare(raw) {
   const pos = days.filter((n) => n > 0).sort((a, b) => a - b);
   let base = 0;
   if (pos.length) base = pos.length < 20 ? pos[pos.length - 1] : pos[Math.floor(0.95 * (pos.length - 1))];
-  return { from: (raw && raw.from) || "", to: (raw && raw.to) || "", days, pref, base: Math.max(1, base) };
+  return { from: (raw && raw.from) || "", to: (raw && raw.to) || "", days, pref, base: Math.max(1, base), none: Math.max(0, Number(raw && raw.none) || 0) };
 }
 function dpCount(st, key) {
   const h = st.h;
@@ -118,6 +120,7 @@ function buildDateSection(sec, p) {
   const m0 = at ? dpMonthOf(at) : { y: now.getFullYear(), m: now.getMonth() };
   sec.innerHTML = `<div class="fp-cap">${t("날짜")}</div>
     <div class="chips dp-mode" role="radiogroup" aria-label="${esc(t("기준 날짜"))}">
+      <button class="chip sm st" type="button" role="radio" data-by="taken">${t("찍은 날짜")}</button>
       <button class="chip sm st" type="button" role="radio" data-by="added">${t("추가한 날짜")}</button>
       <button class="chip sm st" type="button" role="radio" data-by="modified">${t("수정한 날짜")}</button>
     </div>
@@ -278,8 +281,11 @@ function paintDateSummary(sec) {
     st.sum.innerHTML = `<span class="dp-err">${esc(t("날짜를 알아볼 수 없습니다 · 예: {0}", "2026-12-03"))}</span>`;
     return;
   }
+  // In the date-taken mode: how many items have no date taken (left out of the calendar and the filter).
+  const none = DP.by === "taken" && st.h && st.h.none > 0
+    ? `<span class="dp-none">${esc(t("찍은 날짜가 없는 항목 {0}개는 빠집니다", Number(st.h.none).toLocaleString()))}</span>` : "";
   if (!d) {
-    st.sum.innerHTML = "";
+    st.sum.innerHTML = none;
     return;
   }
   const count = (n) => esc(t("{0}개 항목", Number(n).toLocaleString()));
@@ -294,7 +300,7 @@ function paintDateSummary(sec) {
   else if (from && to) text = `<b>${day(from)} – ${day(to)}</b>`;
   else if (from) text = `<b>${day(from)} –</b>`;
   else text = `<b>– ${day(to)}</b>`;
-  st.sum.innerHTML = `${text} · ${count(n)}`;
+  st.sum.innerHTML = `${text} · ${count(n)}${none}`;
 }
 
 /** Draw the 42 day cells (6 weeks): circles, range band, rings, today, the tooltip and the keyboard focus. */
@@ -304,7 +310,7 @@ function paintDateGrid(sec) {
   const start = dpWeekStart(), wds = dpWeekdayNames(start);
   const first = new Date(st.y, st.m, 1);
   const offset = (first.getDay() - start + 7) % 7;
-  const today = dayKey(Date.now()), f = dpIntl();
+  const today = dayKey(Date.now()), f = dpIntl(); // today is the local wall-clock day (also in taken mode)
   const d = S.filters.date || null;
   const pv = st.anchor && st.hover && st.hover !== st.anchor
     ? { lo: st.anchor < st.hover ? st.anchor : st.hover, hi: st.anchor < st.hover ? st.hover : st.anchor } : null;
@@ -321,7 +327,7 @@ function paintDateGrid(sec) {
   const cells = [];
   for (let i = 0; i < 42; i++) {
     const dt = new Date(st.y, st.m, 1 - offset + i);
-    cells.push({ dt, key: dayKey(dt.getTime()), inMonth: dt.getMonth() === st.m && dt.getFullYear() === st.y });
+    cells.push({ dt, key: dpKey(dt.getFullYear(), dt.getMonth(), dt.getDate()), inMonth: dt.getMonth() === st.m && dt.getFullYear() === st.y });
   }
   const tabKey = (() => {
     if (st.focusKey && cells.some((c) => c.key === st.focusKey)) return st.focusKey;
