@@ -239,6 +239,11 @@ try {
   check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "in a wide window 100% fits the page height");
   const wide = await fev(sid, wideExpr);
   check(wide && wide.ph <= wide.vh - 176 + 1 && wide.ph >= wide.vh - 176 - 2 && wide.pw < wide.vw && Math.abs(wide.left - (wide.vw - wide.pw) / 2) <= 2, "…narrower than the frame and centred", wide);
+  // A desktop window resized shorter only: the height fit follows the new height.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 760, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "a height-only desktop resize refits the page height");
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 860, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "…and back to the taller window again");
   await t.s("Emulation.setDeviceMetricsOverride", { width: 430, height: 860, deviceScaleFactor: 1, mobile: false });
   check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.width - s.clientWidth) <= 1; })()`, 8000), "a narrow portrait window fits the width instead");
   await wait(300);
@@ -310,6 +315,36 @@ try {
     return true;
   })()`);
   check(await t.until(`(async () => Math.abs((await S.viewerPdf.get()).zoom - 1) < 0.001)()`, 8000), "a double click resets the pinch zoom");
+
+  // Zoomed in, touch scrolling is the browser's own pan on both axes (touch-action: pan-x pan-y):
+  // a diagonal drag moves the page both ways and does not move to another item. At 100 % the
+  // frame keeps horizontal swipes for moving between items (touch-action: pan-y).
+  console.log("2b: zoomed touch panning on both axes");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await wait(200);
+  const fitCss = await fev(sid, `(() => { const s = document.getElementById("scroll"); return { ta: getComputedStyle(s).touchAction, zo: s.classList.contains("zoomed") }; })()`);
+  check(fitCss.ta === "pan-y" && !fitCss.zo, "at 100% the frame allows only the vertical browser pan (horizontal swipes stay the frame's)", fitCss);
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 2 })`);
+  await wait(300);
+  const zoomCss = await fev(sid, `(() => { const s = document.getElementById("scroll"); const c = getComputedStyle(s); return { ta: c.touchAction, ox: c.overflowX, zo: s.classList.contains("zoomed"), sw: s.scrollWidth, cw: s.clientWidth }; })()`);
+  check(zoomCss.ta === "pan-x pan-y" && zoomCss.zo && zoomCss.sw > zoomCss.cw && (zoomCss.ox === "auto" || zoomCss.ox === "scroll"), "zoomed in, the browser pans both axes (touch-action: pan-x pan-y, horizontal overflow)", zoomCss);
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await fev(sid, `(() => { const s = document.getElementById("scroll"); s.scrollTop = 0; s.scrollLeft = 0; return true; })()`);
+  const touch = (type, x, y) => t.s("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  const drag = async (x0, y0, dx, dy) => {
+    await fev(sid, `(() => { const s = document.getElementById("scroll"); s.scrollTop = 0; s.scrollLeft = 0; return true; })()`);
+    await touch("touchStart", x0, y0);
+    for (let i = 1; i <= 12; i++) { await touch("touchMove", x0 + (dx * i) / 12, y0 + (dy * i) / 12); await wait(16); }
+    await touch("touchEnd");
+    await wait(700);
+    return await fev(sid, `(() => { const s = document.getElementById("scroll"); return { sl: Math.round(s.scrollLeft), st: Math.round(s.scrollTop) }; })()`);
+  };
+  const panH = await drag(380, 400, -180, 0);
+  check(panH.sl > 60 && panH.st === 0, "a horizontal touch drag pans the zoomed page (native horizontal scrolling)", panH);
+  const pan = await drag(360, 560, -120, -120);
+  check(pan.sl > 40 && pan.st > 40, "a diagonal touch drag pans the zoomed page horizontally and vertically", pan);
+  check(await t.js(`document.querySelector(".viewer").dataset.id === ${J(bigId)}`), "…without moving to another item");
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: false });
   await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
   await wait(200);
 
@@ -540,6 +575,33 @@ try {
   await closeViewer();
   await t.js(`closeAll(); true`);
   await t.until(`!BOARD`, 5000);
+
+  // ---------------------------------------------------------------- 9. a touch browser: the browser bar coming back
+  console.log("9: a touch browser (bars come and go with the scroll)");
+  await closeViewer();
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  check(await t.until(`matchMedia("(pointer: coarse)").matches`, 5000), "the page is touch-first while the next viewer opens");
+  await openOn(bigId);
+  const tsid = await attachViewerFrame();
+  check(await t.until(`!document.querySelector("#v-pdf").hidden && document.querySelector("#v-pdf-total").textContent === "300"`, 30000), "the PDF opens in the viewer again");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 860, deviceScaleFactor: 1, mobile: false });
+  const shotPage = `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return { pw: r.width, ph: r.height, vh: s.clientHeight, vw: s.clientWidth }; })()`;
+  check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "in a wide touch window 100% fits the page height");
+  const touchFit = await fev(tsid, shotPage);
+  // The browser's own bar returns while reading (on iOS, the bounce past the last page counts as scrolling
+  // up): the frame is 100 px shorter at the same width. The pages must keep their size.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 760, deviceScaleFactor: 1, mobile: false });
+  await wait(600);
+  const afterBar = await fev(tsid, shotPage);
+  check(afterBar.vh <= 761 && Math.abs(afterBar.pw - touchFit.pw) <= 1 && Math.abs(afterBar.ph - touchFit.ph) <= 2, "a height-only shrink (the bar returning) leaves the pages the size they were", { before: touchFit, after: afterBar });
+  // A turn of the device changes the width: the height fit follows the new window.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 700, height: 760, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); const want = Math.min(s.clientWidth, Math.floor((s.clientHeight - 176) / (792 / 612))); return Math.abs(r.width - want) <= 1; })()`, 8000), "a width change (a turn) refits the height fit");
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 430, height: 860, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.width - s.clientWidth) <= 1; })()`, 8000), "a narrow portrait touch window fits the width instead");
+  await closeViewer();
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: false });
 
   const violations = await t.js(`JSON.stringify(__csp)`);
   check(violations === "[]", "no CSP violation in the page", violations);

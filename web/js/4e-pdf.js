@@ -3,7 +3,7 @@
 // script bug cannot reach the library's keys, IndexedDB, this page's DOM or storage; it sees the one PDF
 // passed to `open` and replies only through validated postMessage objects (contract: web/README.md "PDF").
 //
-//   const h = pdfOpen(bytes, { onLink, onPassword, onError, onView, onNav, onClose, onFindKey, onCopy, onTap, onScrolled, onPointer, parent, title, viewer });
+//   const h = pdfOpen(bytes, { onLink, onPassword, onError, onView, onNav, onClose, onFindKey, onCopy, onTap, onScrolled, onPointer, parent, title, viewer, touch });
 //   const ready = await h.ready;        // { pages }
 //   const thumb = await h.thumb(320);   // Blob (image/png, first page)
 //   const info = await h.render(1, 600); // { page, width, height, pixelWidth, pixelHeight }
@@ -330,6 +330,7 @@
           const bytes = data.buf;
           const openMsg = { gl: GL, t: "open", bytes };
           if (opts.viewer) openMsg.viewer = true;
+          if (opts.touch === true) openMsg.touch = true;
           post(openMsg, [bytes]);
         }).catch((err) => settleReady(false, err));
       }, { once: true });

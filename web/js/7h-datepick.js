@@ -150,7 +150,7 @@ function buildDateSection(sec, p) {
     x: q(".dp-x"), prev: q('[data-nav="-1"]'), next: q('[data-nav="1"]'),
     prevY: q('[data-ynav="-1"]'), nextY: q('[data-ynav="1"]'), modes: [...sec.querySelectorAll("[data-by]")],
     seen: JSON.stringify(d), h: null, hgen: 0, timer: 0, blurTimer: 0,
-    anchor: null, hover: null, err: null, focusKey: null, focusWanted: null, dirty: {}, pointerDown: null,
+    anchor: null, hover: null, err: null, focusKey: null, focusWanted: null, dirty: {}, pointerDown: null, touch: null,
   };
   sec._dp = st;
   if (d) { st.inputs.from.value = d.from || ""; st.inputs.to.value = d.to || ""; }
@@ -189,16 +189,39 @@ function buildDateSection(sec, p) {
     });
   }
 
-  // A press on a day goes before the blur of a field (so a typed value cannot redraw the grid out from under the
-  // click); keyboard and programmatic clicks (`detail` 0) take the click handler.
+  // A mouse press on a day goes before the blur of a field (so a typed value cannot redraw the grid out from under the
+  // click); keyboard and programmatic clicks (`detail` 0) take the click handler. A touch or pen press is picked only
+  // when it lifts without moving: dragging a day scrolls the sheet and must not pick that day.
+  const guardClick = (key) => {
+    st.pointerDown = key;
+    setTimeout(() => { if (st.pointerDown === key) st.pointerDown = null; }, 1000);
+  };
   st.grid.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "mouse" && e.button !== 0) return;
+    if (e.pointerType === "mouse" ? e.button !== 0 : !e.isPrimary) return;
     const c = e.target.closest("[data-day]");
     if (!c || !st.grid.contains(c)) return;
-    st.pointerDown = c.dataset.day;
-    setTimeout(() => { if (st.pointerDown === c.dataset.day) st.pointerDown = null; }, 1000);
-    selectDateDay(sec, c.dataset.day, true);
+    const key = c.dataset.day;
+    guardClick(key);
+    if (e.pointerType === "mouse") { selectDateDay(sec, key, true); return; }
+    st.touch = { key, id: e.pointerId, x: e.clientX, y: e.clientY };
+    try { st.grid.setPointerCapture(e.pointerId); } catch (_) { /* the pointer is already gone */ }
   });
+  st.grid.addEventListener("pointermove", (e) => {
+    const p = st.touch;
+    if (!p || p.id !== e.pointerId) return;
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) st.touch = null;
+  });
+  st.grid.addEventListener("pointerup", (e) => {
+    const p = st.touch;
+    if (!p || p.id !== e.pointerId) return;
+    st.touch = null;
+    if (Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) return;
+    guardClick(p.key); // the click after this pointerup must not pick the day again
+    selectDateDay(sec, p.key, true);
+  });
+  const cancelTouch = (e) => { if (st.touch && st.touch.id === e.pointerId) st.touch = null; };
+  st.grid.addEventListener("pointercancel", cancelTouch);
+  st.grid.addEventListener("lostpointercapture", cancelTouch);
   st.grid.addEventListener("click", (e) => {
     if (e.detail !== 0 && st.pointerDown) { st.pointerDown = null; return; }
     const c = e.target.closest("[data-day]");

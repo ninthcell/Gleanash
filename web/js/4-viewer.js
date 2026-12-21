@@ -550,6 +550,9 @@ function openViewer(index, opts = {}) {
       let h;
       h = pdfOpen(bytes, {
         viewer: true, parent: box, title: it.name,
+        // A phone or tablet browser (the desktop shell and a mouse do not count): the frame keeps its
+        // height fit when the browser's own bars come and go (web/pdf-frame.js resizeViewer).
+        touch: !DESK() && !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
         onView: (st) => {
           if (!alive() || h !== pdf) return;
           updatePdfUi(st);

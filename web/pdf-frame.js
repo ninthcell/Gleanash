@@ -270,6 +270,7 @@
     if (!isAB(m.bytes, MAX_PDF)) throw new FrameError("shape");
     if (m.password !== undefined && (typeof m.password !== "string" || m.password.length > 1024)) throw new FrameError("shape");
     if (m.viewer !== undefined && typeof m.viewer !== "boolean") throw new FrameError("shape");
+    if (m.touch !== undefined && typeof m.touch !== "boolean") throw new FrameError("shape");
     await destroyDoc();
     let pdfWorker = null;
     try {
@@ -325,7 +326,7 @@
     doc = d;
     pendingPassword = null;
     clearLinks();
-    if (m.viewer) await startViewer();
+    if (m.viewer) await startViewer(m.touch === true);
     const outline = m.viewer ? await loadOutline() : [];
     send({ gl: GL, t: "outline", items: outline });
     send({ gl: GL, t: "ready", pages: d.numPages });
@@ -497,7 +498,7 @@
     }
   }
 
-  async function startViewer() {
+  async function startViewer(touch) {
     stopViewer();
     const stage = document.getElementById("stage");
     const viewEl = document.getElementById("view");
@@ -529,10 +530,10 @@
       scroll, pagesEl, n,
       pages: [], ratios: new Array(n).fill(ratio), tops: new Array(n).fill(0), heights: new Array(n).fill(0),
       baseW: 1, zoom: 1, total: 0, jobs: [], active: 0, needFrom: 0, needTo: -1,
-      scrollRaf: 0, pinching: false, lastSent: "", pts: new Map(), g: null, lastTap: 0, tapTimer: 0,
+      scrollRaf: 0, pinching: false, lastSent: "", pts: new Map(), g: null, lastTap: 0, tapTimer: 0, touch: !!touch,
       inputAt: -Infinity, touching: 0, scrollSent: false, ptrRaf: 0, ptr: null,
       onScroll: null, onTouch: null, onPointer: null,
-      meters: { v: meterV, h: meterH, timer: 0, drag: null, travelV: 0, travelH: 0 }, onKey: null, onResize: null, onSelection: null, ro: null, lastH: 0,
+      meters: { v: meterV, h: meterH, timer: 0, drag: null, travelV: 0, travelH: 0 }, onKey: null, onResize: null, onSelection: null, ro: null, lastH: 0, lastW: 0,
       find: { q: "", matches: [], byPage: null, index: -1, token: 0, id: 0 },
     };
     for (let i = 0; i < n; i++) {
@@ -545,6 +546,7 @@
       pagesEl.appendChild(el);
     }
     v.baseW = fitBaseW(scroll, v.ratios);
+    v.lastW = viewWidth(scroll);
     v.lastH = scroll.clientHeight;
     layoutViewer(v);
     bindViewerInput(v);
@@ -580,8 +582,12 @@
 
   // 100 % is the height fit: the first page fills the view between the top and bottom pads, but never
   // grows wider than the viewport (a narrow portrait screen still fits the width).
+  function viewWidth(scroll) {
+    return Math.max(1, Math.round(scroll.clientWidth || window.innerWidth || 300));
+  }
+
   function fitBaseW(scroll, ratios) {
-    const w = Math.max(1, Math.round(scroll.clientWidth || window.innerWidth || 300));
+    const w = viewWidth(scroll);
     const h = Math.max(1, Math.round(scroll.clientHeight || window.innerHeight || 400));
     const ratio = ratios && ratios[0] > 0 ? ratios[0] : 1;
     const availH = Math.max(1, h - VIEW_PAD_TOP - VIEW_PAD_BOTTOM);
@@ -639,12 +645,20 @@
 
   function resizeViewer(v) {
     if (viewer !== v) return;
-    const baseW = fitBaseW(v.scroll, v.ratios);
+    const w = viewWidth(v.scroll);
     const h = v.scroll.clientHeight;
-    if (Math.abs(baseW - v.baseW) < 1 && Math.abs(h - v.lastH) < 1) return;
+    // In a touch-first browser (a phone or a tablet) the browser's bars and the on-screen keyboard
+    // come and go with the scroll and change only the height of the frame. Refitting to that would
+    // shrink the pages every time the bars return (on iOS the bounce past the last page counts as
+    // scrolling up), so there the base width refits only when the width changes (a turn of the
+    // device). The desktop still refits for a height-only resize.
+    if (v.touch && Math.abs(w - v.lastW) < 1) { v.lastH = h; return; }
+    const baseW = fitBaseW(v.scroll, v.ratios);
+    if (Math.abs(baseW - v.baseW) < 1 && Math.abs(h - v.lastH) < 1 && Math.abs(w - v.lastW) < 1) return;
     const pos = viewPos(v);
     v.baseW = baseW;
     v.lastH = h;
+    v.lastW = w;
     layoutViewer(v);
     restoreViewerPos(v, pos);
     updateViewVisible(v, true);
@@ -1165,11 +1179,11 @@
       const dx = e.clientX - v.g.sx, dy = e.clientY - v.g.sy;
       if (Math.hypot(dx, dy) > 8) v.g.moved = true;
       if (v.zoom > 1.01) {
+        // Zoomed in: a mouse drag pans both axes here. Touch panning is native (touch-action: pan-x
+        // pan-y on #scroll.zoomed) so both axes keep their momentum and a diagonal drag pans both.
         if (v.g.pointerType === "mouse") {
           scroll.scrollLeft = v.g.sl - dx;
           scroll.scrollTop = v.g.st - dy;
-        } else if (v.g.dir !== "v") {
-          scroll.scrollLeft = v.g.sl - dx;
         }
         return;
       }
@@ -1259,6 +1273,7 @@
       case "open": {
         if (!isAB(m.bytes, MAX_PDF)) return;
         if (m.password !== undefined && (typeof m.password !== "string" || m.password.length > 1024)) return;
+        if (m.touch !== undefined && typeof m.touch !== "boolean") return;
         enqueue(undefined, "open", () => handleOpen(m));
         break;
       }

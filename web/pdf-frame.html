@@ -14,7 +14,7 @@ html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
 #view.on { display: block; }
 #scroll { position: absolute; inset: 0; overflow-y: scroll; overflow-x: hidden; background: #202124; overscroll-behavior: contain; touch-action: pan-y; outline: none; -webkit-overflow-scrolling: touch; user-select: text; -webkit-user-select: text; }
 #pages .pg:not(.loaded), #pages .pg:not(.loaded) * { user-select: none; -webkit-user-select: none; }
-#scroll.zoomed { overflow-x: auto; }
+#scroll.zoomed { overflow-x: auto; touch-action: pan-x pan-y; }
 /* No native scrollbar: the app's own thumb (web/style.css .scroll-meter): 4 px, grey, over the pages, shown while
  * scrolling and fading 650 ms after; a mouse can drag it. A zoomed page that is wider than the frame gets one along the bottom too. */
 #scroll { scrollbar-width: none; }
