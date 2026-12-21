@@ -942,7 +942,8 @@ fn read_tail_while_arriving(base: &FsPath, ws: &str) {
     // The download goes on and ends as before; the ranges are gone with it.
     wait_until("original placed", Duration::from_secs(60), || sb.has_blob(id, BlobKind::Original));
     assert_eq!(sb.read_blob(id, BlobKind::Original, 0, sealed.len() + 1).unwrap(), sealed);
-    assert_eq!(share.range_stats().slots, 0, "released when the download ended");
+    // (The file is put in place first and the publication retired after it, on the driver's thread: a moment later.)
+    wait_until("ranges released when the download ended", Duration::from_secs(30), || share.range_stats().slots == 0);
     assert!(!b.diverged() && !a.diverged());
     eprintln!("[10] the last 1000 bytes of a 6 MB original read {:.2} s after the start, {} bytes came ahead (window {len}), whole file placed at {:.1} s", tail_at.as_secs_f64(), c.range_bytes_in, t0.elapsed().as_secs_f64());
     drop(b);
