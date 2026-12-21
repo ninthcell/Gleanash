@@ -1063,11 +1063,11 @@
       const dx = e.clientX - v.g.sx, dy = e.clientY - v.g.sy;
       if (Math.hypot(dx, dy) > 8) v.g.moved = true;
       if (v.zoom > 1.01) {
+        // Zoomed in: a mouse drag pans both axes here. Touch panning is native (touch-action: pan-x
+        // pan-y on #scroll.zoomed) so both axes keep their momentum and a diagonal drag pans both.
         if (v.g.pointerType === "mouse") {
           scroll.scrollLeft = v.g.sl - dx;
           scroll.scrollTop = v.g.st - dy;
-        } else if (v.g.dir !== "v") {
-          scroll.scrollLeft = v.g.sl - dx;
         }
         return;
       }

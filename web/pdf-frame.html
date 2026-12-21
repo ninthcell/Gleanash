@@ -14,7 +14,7 @@ html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
 #view.on { display: block; }
 #scroll { position: absolute; inset: 0; overflow-y: scroll; overflow-x: hidden; background: #202124; overscroll-behavior: contain; touch-action: pan-y; outline: none; -webkit-overflow-scrolling: touch; user-select: text; -webkit-user-select: text; }
 #pages .pg:not(.loaded), #pages .pg:not(.loaded) * { user-select: none; -webkit-user-select: none; }
-#scroll.zoomed { overflow-x: auto; }
+#scroll.zoomed { overflow-x: auto; touch-action: pan-x pan-y; }
 #pages { position: relative; margin: 0 auto; width: 100%; box-sizing: border-box; padding: 88px 0 88px; }
 #pages .pg { position: relative; width: 100%; margin: 0 auto 8px; background: #f1f2f4; overflow: hidden; }
 #pages .pg:last-child { margin-bottom: 0; }
