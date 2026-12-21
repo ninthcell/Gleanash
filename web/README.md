@@ -216,7 +216,10 @@ library keys.
   vertical scroll and the PDF's zoom gestures (pinch, ctrl+wheel, double click/tap;
   its own scroll keys), reports `view{page, offset, zoom, pages}` as it moves, and
   sends `nav`/`close` when a horizontal swipe or Left/Right/Escape happens inside it
-  (while zoomed in, horizontal drags pan the page instead of changing items). Its
+  (while zoomed in, horizontal drags pan the page instead of changing items). It shows no
+  native scroll bar: the app's own 4 px thumbs (as the `scroll-meter` of the app's panes)
+  appear while it scrolls, fade 650 ms after, and a mouse can drag them; a zoomed page
+  wider than the frame gets one along the bottom as well. Its
   `goto` scrolls to `page + offset × pageHeight` (offset 0..1); `state` answers the
   current position.
 - **API.** `pdfOpen(bytes, {parent, title, viewer, onLink, onPassword, onError, onView,

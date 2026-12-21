@@ -426,6 +426,7 @@
     if (v.scrollRaf) cancelAnimationFrame(v.scrollRaf);
     if (v.ptrRaf) cancelAnimationFrame(v.ptrRaf);
     clearTimeout(v.tapTimer);
+    clearTimeout(v.meters.timer);
     try { v.scroll.removeEventListener("scroll", v.onScroll); } catch (_) { /* gone */ }
     try {
       window.removeEventListener("touchstart", v.onTouch, true); window.removeEventListener("touchend", v.onTouch, true); window.removeEventListener("touchcancel", v.onTouch, true);
@@ -448,6 +449,54 @@
     v.pagesEl && v.pagesEl.replaceChildren();
   }
 
+  // The scroll thumbs, the app's own (web/js/2-main.js scroll meters): placed from the scroll position on each
+  // scroll, faded METER_FADE_MS after the last one; a mouse drags them (the scroll follows the thumb).
+  const METER_FADE_MS = 650;
+  const METER_INSET = 6;
+  const METER_MIN = 20;
+  function showMeters(v) {
+    const m = v.meters, s = v.scroll;
+    const place = (el, client, size, pos, along) => {
+      const range = size - client;
+      const track = along - 2 * METER_INSET;
+      if (range <= 0 || track <= 0) { el.classList.remove("on"); return 0; }
+      const len = Math.min(track, Math.max(METER_MIN, track * client / size));
+      const travel = track - len;
+      const at = METER_INSET + travel * clamp(pos / range, 0, 1);
+      if (el === m.v) { el.style.height = len + "px"; el.style.transform = `translateY(${at}px)`; }
+      else { el.style.width = len + "px"; el.style.transform = `translateX(${at}px)`; }
+      el.classList.add("on");
+      return travel;
+    };
+    m.travelV = place(m.v, s.clientHeight, s.scrollHeight, s.scrollTop, s.clientHeight);
+    // (the horizontal one stops short of the vertical one's corner)
+    m.travelH = place(m.h, s.clientWidth, s.scrollWidth, s.scrollLeft, s.clientWidth - 10);
+    clearTimeout(m.timer);
+    if (!m.drag) m.timer = setTimeout(() => { m.v.classList.remove("on"); m.h.classList.remove("on"); }, METER_FADE_MS);
+  }
+  function bindMeters(v) {
+    const m = v.meters, s = v.scroll;
+    for (const el of [m.v, m.h]) {
+      const vert = el === m.v;
+      el.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || e.pointerType !== "mouse" || (vert ? m.travelV : m.travelH) <= 0) return;
+        e.preventDefault(); e.stopPropagation();
+        m.drag = { vert, at: vert ? e.clientY : e.clientX, from: vert ? s.scrollTop : s.scrollLeft };
+        try { el.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ }
+        clearTimeout(m.timer);
+      });
+      el.addEventListener("pointermove", (e) => {
+        if (!m.drag || m.drag.vert !== vert) return;
+        const d = (vert ? e.clientY : e.clientX) - m.drag.at;
+        if (vert) s.scrollTop = m.drag.from + d * (s.scrollHeight - s.clientHeight) / (m.travelV || 1);
+        else s.scrollLeft = m.drag.from + d * (s.scrollWidth - s.clientWidth) / (m.travelH || 1);
+      });
+      const end = () => { if (m.drag && m.drag.vert === vert) { m.drag = null; showMeters(v); } };
+      el.addEventListener("lostpointercapture", end);
+      el.addEventListener("pointerup", end);
+    }
+  }
+
   async function startViewer() {
     stopViewer();
     const stage = document.getElementById("stage");
@@ -463,7 +512,10 @@
     pagesEl.style.paddingTop = VIEW_PAD_TOP + "px";
     pagesEl.style.paddingBottom = VIEW_PAD_BOTTOM + "px";
     scroll.appendChild(pagesEl);
-    viewEl.replaceChildren(scroll);
+    const meterV = document.createElement("div"), meterH = document.createElement("div");
+    meterV.className = "meter v"; meterH.className = "meter h";
+    meterV.setAttribute("aria-hidden", "true"); meterH.setAttribute("aria-hidden", "true");
+    viewEl.replaceChildren(scroll, meterV, meterH);
     const n = doc.numPages;
     let ratio = 792 / 612;
     if (n > 0) {
@@ -479,7 +531,8 @@
       baseW: 1, zoom: 1, total: 0, jobs: [], active: 0, needFrom: 0, needTo: -1,
       scrollRaf: 0, pinching: false, lastSent: "", pts: new Map(), g: null, lastTap: 0, tapTimer: 0,
       inputAt: -Infinity, touching: 0, scrollSent: false, ptrRaf: 0, ptr: null,
-      onScroll: null, onTouch: null, onPointer: null, onKey: null, onResize: null, onSelection: null, ro: null, lastH: 0,
+      onScroll: null, onTouch: null, onPointer: null,
+      meters: { v: meterV, h: meterH, timer: 0, drag: null, travelV: 0, travelH: 0 }, onKey: null, onResize: null, onSelection: null, ro: null, lastH: 0,
       find: { q: "", matches: [], byPage: null, index: -1, token: 0, id: 0 },
     };
     for (let i = 0; i < n; i++) {
@@ -503,6 +556,7 @@
         v.scrollSent = true;
         send({ gl: GL, t: "scrolled" });
       }
+      showMeters(v);
       if (v.scrollRaf) return;
       v.scrollRaf = requestAnimationFrame(() => {
         v.scrollRaf = 0;
@@ -512,6 +566,7 @@
       });
     };
     scroll.addEventListener("scroll", v.onScroll, { passive: true });
+    bindMeters(v);
     v.onResize = () => resizeViewer(v);
     window.addEventListener("resize", v.onResize);
     if (window.ResizeObserver) {

@@ -414,6 +414,16 @@ try {
   check(!(await t.js(chromeOff)), "a scroll the app makes (goto) does not hide them");
   await fev(frameSid, `(() => { const s = document.getElementById("scroll"); s.dispatchEvent(new WheelEvent("wheel", { deltaY: 300, bubbles: true, cancelable: true })); s.scrollTop += 300; return true; })()`);
   check(await t.until(chromeOff, 3000), "scrolling to read hides them");
+  // The scroll bar is the app's thumb, not the browser's.
+  const sb = await fev(frameSid, `(() => { const s = document.getElementById("scroll"); return { gutter: s.offsetWidth - s.clientWidth, sw: getComputedStyle(s).scrollbarWidth }; })()`);
+  check(sb.gutter === 0 && sb.sw === "none", "the PDF has no native scroll bar", sb);
+  check(await funtil(frameSid, `(() => { const m = document.querySelector(".meter.v"); if (!m || !m.classList.contains("on")) return false; const r = m.getBoundingClientRect(); return r.width === 4 && r.height >= 20 && getComputedStyle(m).borderTopLeftRadius !== "0px"; })()`, 2000), "scrolling shows the app's 4 px thumb");
+  check(await funtil(frameSid, `!document.querySelector(".meter.v").classList.contains("on")`, 3000), "…which fades after the scroll");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0.1, zoom: 3 })`);
+  await fev(frameSid, `(() => { const s = document.getElementById("scroll"); s.scrollLeft += 40; return true; })()`);
+  check(await funtil(frameSid, `document.querySelector(".meter.h").classList.contains("on") && document.getElementById("scroll").offsetHeight === document.getElementById("scroll").clientHeight`, 2000), "a zoomed page gets the thumb along the bottom too, no native one");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await wait(300);
   await t.js(`document.querySelector("#v-pdf-find").click(); true`);
   check(await t.until(`!${chromeOff} && !document.querySelector("#v-pdf-findbar").hidden`, 3000), "opening find shows them with the find bar");
   await fev(frameSid, `(() => { const s = document.getElementById("scroll"); s.dispatchEvent(new WheelEvent("wheel", { deltaY: 300, bubbles: true, cancelable: true })); s.scrollTop += 300; return true; })()`);
