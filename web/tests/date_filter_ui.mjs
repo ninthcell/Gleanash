@@ -2,7 +2,8 @@
 // navigation rows, the 7×6 calendar with its circles and range band, the summary line, and how it reaches the list.
 // Part 1 is the phone's filter sheet over a real library (touch input); part 2 is the desktop popover with a fake
 // `window.__TAURI__` that answers `list` and `date_hist` (mouse input; checks what the page asks).
-//   - a click filters one day at once, a second closes the range, a third starts a new pick
+//   - a click filters one day at once, a second closes the range, a third starts a new pick; a touch drag on a day
+//     scrolls the sheet and picks nothing
 //   - the desktop previews the range under the pointer while the start is picked; the phone has no hover
 //   - direct input: several formats, bad values show an error and keep the filter and list, one side is an open range,
 //     from > to is swapped, Enter or leaving the fields applies
@@ -150,6 +151,17 @@ const tapCell = async (tab, keyName) => {
   const p = await centreOf(tab, `#fp-date [data-day="${keyName}"]`);
   await touchAt(tab, p);
 };
+/** Drag a finger from a day cell: a scroll gesture, not a tap. */
+const dragCell = async (tab, keyName, dy) => {
+  const p = await centreOf(tab, `#fp-date [data-day="${keyName}"]`);
+  await tab.s("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: p[0], y: p[1], id: 0 }] });
+  for (let i = 1; i <= 8; i++) {
+    await tab.s("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: p[0], y: p[1] + (dy * i) / 8, id: 0 }] });
+    await wait(15);
+  }
+  await tab.s("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await wait(150);
+};
 const mouse = (tab, type, [x, y], extra = {}) => tab.s("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mousePressed" ? 1 : 0, clickCount: 1, ...extra });
 const moveToCell = async (tab, keyName) => {
   const p = await centreOf(tab, `#fp-date [data-day="${keyName}"]`);
@@ -296,6 +308,14 @@ try {
   check(fitPh <= 0.5, "no circle reaches outside its own cell (phone)", fitPh);
   const cellPh = await t.js(`(() => { const r = document.querySelector("#fp-date [data-day='${D(12)}']").getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })()`);
   check(cellPh[0] === 50 && cellPh[1] === 48, "phone cells are 50×48 px", cellPh);
+
+  // --- a drag on a day scrolls the sheet and picks nothing (touch scroll, not a tap)
+  await t.js(`document.querySelector("#fp-date").scrollIntoView({ block: "start" })`);
+  await wait(200);
+  const scroll0 = await t.js(`document.querySelector(".fsheet").scrollTop`);
+  await dragCell(t, D(14), -140);
+  const scroll1 = await t.js(`document.querySelector(".fsheet").scrollTop`);
+  check(scroll1 > scroll0 && await t.js(`S.filters.date === null && document.querySelector("#fp-date")._dp.anchor === null && !document.querySelector("#fp-date .dp-ring")`), "a touch drag on a day scrolls the sheet and does not pick that day", [scroll0, scroll1, await dt(t)]);
 
   // --- a tap picks one day at once; a second closes the range; a third starts again
   await t.js(`document.querySelector("#fp-date").scrollIntoView({ block: "start" })`);

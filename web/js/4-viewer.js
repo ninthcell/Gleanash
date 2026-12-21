@@ -141,23 +141,23 @@ function openViewer(index, opts = {}) {
     <button class="pill photo v-orig" id="v-orig" type="button" hidden></button>
     <div class="v-src" id="v-src"></div>
     <div class="v-pdf" id="v-pdf" hidden>
-      <label class="v-pdf-page"><input id="v-pdf-page" type="number" min="1" value="1" inputmode="numeric" aria-label="${t("쪽")}"><span aria-hidden="true">/</span><span id="v-pdf-total">0</span></label>
-      <span class="sp"></span>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-find" type="button" aria-label="${t("찾기")}" title="${t("찾기")}">${ico("search")}</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-toc" type="button" aria-label="${t("목차")}" title="${t("목차")}" hidden>${ico("toc")}</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-out" type="button" aria-label="${t("축소")}" title="${t("축소")}">${ico("minus")}</button>
-      <button class="pill photo v-pdf-pct" id="v-pdf-pct" type="button" aria-label="${t("맞추기")}" title="${t("맞추기")}">100%</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-in" type="button" aria-label="${t("확대")}" title="${t("확대")}">${ico("plus")}</button>
+      <label class="v-pdf-page"><input id="v-pdf-page" type="number" min="1" value="1" inputmode="numeric" aria-label="${t("쪽")}"><span class="v-pdf-of" aria-hidden="true">/</span><span id="v-pdf-total">0</span></label>
+      <button class="v-pdf-b st" id="v-pdf-find" type="button" aria-label="${t("찾기")}" title="${t("찾기")}">${ico("search")}</button>
+      <button class="v-pdf-b st" id="v-pdf-toc" type="button" aria-label="${t("목차")}" title="${t("목차")}" hidden>${ico("toc")}</button>
+      <span class="v-pdf-sep" aria-hidden="true"></span>
+      <button class="v-pdf-b st" id="v-pdf-out" type="button" aria-label="${t("축소")}" title="${t("축소")}">${ico("minus")}</button>
+      <button class="v-pdf-pct st" id="v-pdf-pct" type="button" aria-label="${t("맞추기")}" title="${t("맞추기")}">100%</button>
+      <button class="v-pdf-b st" id="v-pdf-in" type="button" aria-label="${t("확대")}" title="${t("확대")}">${ico("plus")}</button>
     </div>
     <div class="v-pdf-find" id="v-pdf-findbar" hidden>
       <input id="v-pdf-fq" type="text" maxlength="200" autocomplete="off" spellcheck="false" inputmode="search" placeholder="${t("찾을 내용")}" aria-label="${t("찾기")}">
       <span class="v-pdf-fcount" id="v-pdf-fcount" aria-live="polite"></span>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-fprev" type="button" aria-label="${t("이전")}" title="${t("이전")}">${ico("back")}</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-fnext" type="button" aria-label="${t("다음")}" title="${t("다음")}">${ico("chev")}</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-fclose" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button>
+      <button class="v-pdf-b st" id="v-pdf-fprev" type="button" aria-label="${t("이전")}" title="${t("이전")}">${ico("back")}</button>
+      <button class="v-pdf-b st" id="v-pdf-fnext" type="button" aria-label="${t("다음")}" title="${t("다음")}">${ico("chev")}</button>
+      <button class="v-pdf-b st" id="v-pdf-fclose" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button>
     </div>
     <aside class="v-pdf-toc" id="v-pdf-tocpanel" hidden aria-label="${t("목차")}">
-      <div class="v-pdf-toc-h"><b>${t("목차")}</b><button class="rbtn photo st v-pdf-b" id="v-pdf-toc-close" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button></div>
+      <div class="v-pdf-toc-h"><b>${t("목차")}</b><button class="v-pdf-b st" id="v-pdf-toc-close" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button></div>
       <div class="v-pdf-toc-list" id="v-pdf-toc-list"></div>
     </aside>
     ${DESK() ? `<button class="v-side prev" id="v-prev" aria-label="${t("이전")}">${ico("back")}</button><button class="v-side next" id="v-next" aria-label="${t("다음")}">${ico("chev")}</button><span class="pill photo v-zoom" id="v-zoom" hidden></span>` : ""}`;
@@ -252,6 +252,7 @@ function openViewer(index, opts = {}) {
     const box = $("#v-src", v);
     box.innerHTML = isLink(it) ? "" : sourceLink(it.url, "pill photo st");
     box.classList.toggle("over-bar", isMedia(it));
+    box.classList.toggle("over-pdf", isPdf(it)); // (above the PDF's bar, and hidden with it)
   };
   const slideHtml = (it) => {
     if (!it) return "";
@@ -385,8 +386,15 @@ function openViewer(index, opts = {}) {
     pdfFindButtons();
     if (pdf) pdf.find("", 0).catch(() => {});
   };
+  // The PDF's bars come and go with the rest of the viewer's controls (`chrome-off`, as over a picture or a
+  // video). A phone: one tap in the page shows or hides them, and scrolling to read hides them (the frame
+  // tells both: `onTap`, `onScrolled`). The desktop: deskViewerUi, the pointer at an edge of the window, also
+  // over the frame (`onPointer`). An open find bar or contents panel keeps them on screen.
+  const pdfHold = () => pdfFindOpen || pdfTocOpen;
+  const pdfChromeOn = () => { if (ui) ui.poke(); else v.classList.remove("chrome-off"); };
   const openPdfFind = () => {
     if (!pdf) return;
+    pdfChromeOn();
     pdfFindOpen = true;
     if (pdfFindBar) pdfFindBar.hidden = false;
     if (pdfTocPanel) pdfTocPanel.hidden = true;
@@ -478,6 +486,7 @@ function openViewer(index, opts = {}) {
     if (!pdf || !pdfOutline.length) return;
     if (pdfTocOpen) { closePdfToc(); return; }
     closePdfFind();
+    pdfChromeOn();
     pdfTocOpen = true;
     if (pdfTocPanel) pdfTocPanel.hidden = false;
     paintPdfToc();
@@ -541,6 +550,9 @@ function openViewer(index, opts = {}) {
       let h;
       h = pdfOpen(bytes, {
         viewer: true, parent: box, title: it.name,
+        // A phone or tablet browser (the desktop shell and a mouse do not count): the frame keeps its
+        // height fit when the browser's own bars come and go (web/pdf-frame.js resizeViewer).
+        touch: !DESK() && !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
         onView: (st) => {
           if (!alive() || h !== pdf) return;
           updatePdfUi(st);
@@ -554,6 +566,16 @@ function openViewer(index, opts = {}) {
           else closeTop();
         },
         onFindKey: () => { if (alive() && h === pdf) openPdfFind(); },
+        onTap: () => {
+          if (!alive() || h !== pdf || ui) return;
+          if (pdfTocOpen) return closePdfToc(); // (a tap beside the contents puts them away)
+          if (!pdfFindOpen) v.classList.toggle("chrome-off");
+        },
+        onScrolled: () => {
+          if (!alive() || h !== pdf || ui || pdfHold() || document.activeElement === pdfPageIn) return;
+          v.classList.add("chrome-off");
+        },
+        onPointer: (x, y) => { if (alive() && h === pdf && ui) ui.pointAt(x, y); },
         onLink: (u) => { if (alive() && h === pdf) confirmPdfLink(u, alive); },
         onPassword: () => { if (alive() && h === pdf) askPassword(h); },
         onError: (code) => { if (alive() && h === pdf) fail(code); },
@@ -1068,7 +1090,7 @@ function openViewer(index, opts = {}) {
     if (it && it.id === b) $("#v-title", v).textContent = it.name;
   };
   pushLayer(close, { el: v });
-  if (DESK()) ui = deskViewerUi(v, { player: () => player, covered: () => !!DK.menu || layers[layers.length - 1]?.close !== close });
+  if (DESK()) ui = deskViewerUi(v, { player: () => player, covered: () => !!DK.menu || layers[layers.length - 1]?.close !== close || pdfHold() });
   render();
 
   $("#v-back", v).onclick = () => closeTop();

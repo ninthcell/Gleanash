@@ -14,7 +14,17 @@ html, body { margin: 0; padding: 0; background: #fff; overflow: hidden; }
 #view.on { display: block; }
 #scroll { position: absolute; inset: 0; overflow-y: scroll; overflow-x: hidden; background: #202124; overscroll-behavior: contain; touch-action: pan-y; outline: none; -webkit-overflow-scrolling: touch; user-select: text; -webkit-user-select: text; }
 #pages .pg:not(.loaded), #pages .pg:not(.loaded) * { user-select: none; -webkit-user-select: none; }
-#scroll.zoomed { overflow-x: auto; }
+#scroll.zoomed { overflow-x: auto; touch-action: pan-x pan-y; }
+/* No native scrollbar: the app's own thumb (web/style.css .scroll-meter): 4 px, grey, over the pages, shown while
+ * scrolling and fading 650 ms after; a mouse can drag it. A zoomed page that is wider than the frame gets one along the bottom too. */
+#scroll { scrollbar-width: none; }
+#scroll::-webkit-scrollbar { display: none; }
+.meter { position: absolute; z-index: 5; border-radius: 999px; background: rgba(112, 112, 112, .64); opacity: 0; transition: opacity .18s ease-out; pointer-events: none; touch-action: none; }
+.meter.v { top: 0; right: 6px; width: 4px; }
+.meter.h { left: 0; bottom: 6px; height: 4px; }
+.meter.on { opacity: 1; transition: none; }
+@media (pointer: fine) { .meter.on { pointer-events: auto; cursor: grab; } .meter.on:active { cursor: grabbing; } }
+@media (prefers-reduced-motion: reduce) { .meter { transition: none; } }
 #pages { position: relative; margin: 0 auto; width: 100%; box-sizing: border-box; padding: 88px 0 88px; }
 #pages .pg { position: relative; width: 100%; margin: 0 auto 8px; background: #f1f2f4; overflow: hidden; }
 #pages .pg:last-child { margin-bottom: 0; }
