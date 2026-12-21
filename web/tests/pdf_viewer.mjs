@@ -308,6 +308,36 @@ try {
     return true;
   })()`);
   check(await t.until(`(async () => Math.abs((await S.viewerPdf.get()).zoom - 1) < 0.001)()`, 8000), "a double click resets the pinch zoom");
+
+  // Zoomed in, touch scrolling is the browser's own pan on both axes (touch-action: pan-x pan-y):
+  // a diagonal drag moves the page both ways and does not move to another item. At 100 % the
+  // frame keeps horizontal swipes for moving between items (touch-action: pan-y).
+  console.log("2b: zoomed touch panning on both axes");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await wait(200);
+  const fitCss = await fev(sid, `(() => { const s = document.getElementById("scroll"); return { ta: getComputedStyle(s).touchAction, zo: s.classList.contains("zoomed") }; })()`);
+  check(fitCss.ta === "pan-y" && !fitCss.zo, "at 100% the frame allows only the vertical browser pan (horizontal swipes stay the frame's)", fitCss);
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 2 })`);
+  await wait(300);
+  const zoomCss = await fev(sid, `(() => { const s = document.getElementById("scroll"); const c = getComputedStyle(s); return { ta: c.touchAction, ox: c.overflowX, zo: s.classList.contains("zoomed"), sw: s.scrollWidth, cw: s.clientWidth }; })()`);
+  check(zoomCss.ta === "pan-x pan-y" && zoomCss.zo && zoomCss.sw > zoomCss.cw && (zoomCss.ox === "auto" || zoomCss.ox === "scroll"), "zoomed in, the browser pans both axes (touch-action: pan-x pan-y, horizontal overflow)", zoomCss);
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await fev(sid, `(() => { const s = document.getElementById("scroll"); s.scrollTop = 0; s.scrollLeft = 0; return true; })()`);
+  const touch = (type, x, y) => t.s("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  const drag = async (x0, y0, dx, dy) => {
+    await fev(sid, `(() => { const s = document.getElementById("scroll"); s.scrollTop = 0; s.scrollLeft = 0; return true; })()`);
+    await touch("touchStart", x0, y0);
+    for (let i = 1; i <= 12; i++) { await touch("touchMove", x0 + (dx * i) / 12, y0 + (dy * i) / 12); await wait(16); }
+    await touch("touchEnd");
+    await wait(700);
+    return await fev(sid, `(() => { const s = document.getElementById("scroll"); return { sl: Math.round(s.scrollLeft), st: Math.round(s.scrollTop) }; })()`);
+  };
+  const panH = await drag(380, 400, -180, 0);
+  check(panH.sl > 60 && panH.st === 0, "a horizontal touch drag pans the zoomed page (native horizontal scrolling)", panH);
+  const pan = await drag(360, 560, -120, -120);
+  check(pan.sl > 40 && pan.st > 40, "a diagonal touch drag pans the zoomed page horizontally and vertically", pan);
+  check(await t.js(`document.querySelector(".viewer").dataset.id === ${J(bigId)}`), "…without moving to another item");
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: false });
   await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
   await wait(200);
 
