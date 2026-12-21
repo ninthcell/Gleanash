@@ -155,6 +155,24 @@ export async function browser({ exe = EDGE, profile, lang = "ko-KR", base, args 
       if (x && x.exceptionDetails) return "EXCEPTION " + (x.exceptionDetails.exception?.description || x.exceptionDetails.text);
       return x && x.result && x.result.value;
     };
+    /**
+     * A page script that may take longer than one call's 60 s (it writes a file piece by piece, every piece a durable
+     * transaction: seconds on a quiet machine, minutes while other tests flush the same drive): started in the page and
+     * asked for every 200 ms, for at most `ms`. Returns what `js` would: its value, or "EXCEPTION …".
+     */
+    let taskSeq = 0;
+    const long = async (expr, ms = 300000) => {
+      const name = `__task${++taskSeq}`;
+      const started = await js(`(() => { const t = window.${name} = { done: false }; Promise.resolve().then(() => (${expr})).then((v) => { t.value = v; t.done = true; }, (e) => { t.error = String((e && (e.stack || e.message)) || e); t.done = true; }); return true; })()`);
+      if (started !== true) return started;
+      for (const end = Date.now() + ms; ;) {
+        const t = await js(`window.${name}.done ? window.${name} : null`);
+        if (typeof t === "string" && t.startsWith("EXCEPTION")) return t;
+        if (t) { await js(`delete window.${name}`); return t.error !== undefined ? "EXCEPTION " + t.error : t.value; }
+        if (Date.now() > end) return `EXCEPTION timeout: the page script did not end in ${ms / 1000} s`;
+        await wait(200);
+      }
+    };
     const until = async (expr, ms = 15000) => { const end = Date.now() + ms; while (Date.now() < end) { const v = await js(expr); if (v && !(typeof v === "string" && v.startsWith("EXCEPTION"))) return true; await wait(100); } return false; };
     /**
      * For a state the page shows only for a moment (a scroll thumb that fades 650 ms after the last scroll, a toast): polling it
@@ -171,7 +189,7 @@ export async function browser({ exe = EDGE, profile, lang = "ko-KR", base, args 
     const go = async (url) => { await s("Page.navigate", { url: (base || "") + url }); await until(`document.readyState === "complete" && !document.querySelector(".boot")`, 20000); };
     const bind = async (name, fn) => { bindings.set(name, fn); await s("Runtime.addBinding", { name }); };
     const close = () => send("Target.closeTarget", { targetId });
-    return { s, js, until, latch, go, bind, close, errors, logs, paused, netFail, dialogs, targetId };
+    return { s, js, long, until, latch, go, bind, close, errors, logs, paused, netFail, dialogs, targetId };
   }
   return {
     proc, send, tab,
