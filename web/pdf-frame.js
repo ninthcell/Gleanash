@@ -398,6 +398,14 @@
   const VIEW_PRELOAD = 2;
   const VIEW_FREE = 4;
   const VIEW_KEYS = new Set(["PageUp", "PageDown", "Home", "End", "ArrowLeft", "ArrowRight", "Escape"]);
+  // The parent's controls follow the person's input in the frame (web/README.md "PDF"): `tap{}` is one touch tap
+  // that no second tap followed within TAP_MS (a double tap zooms instead); `scrolled{}` is the first scroll of
+  // a gesture (a scroll within INPUT_MS of a touch, the wheel or a scroll key); `pointer{x, y}` is where the
+  // mouse is in the frame (at most once a frame), for the desktop's show-at-the-edge rule.
+  const TAP_MS = 300;
+  const INPUT_MS = 400;
+  /** The person touched, turned the wheel or pressed a scroll key: the scrolls that follow are theirs. */
+  const markInput = (v) => { v.inputAt = performance.now(); v.scrollSent = false; };
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
   const clampZoom = (z) => clamp(z, VIEW_ZOOM_MIN, VIEW_ZOOM_MAX);
   const round4 = (x) => Math.round(x * 1e4) / 1e4;
@@ -416,7 +424,13 @@
     if (v.find) v.find.token++;
     if (v.raf) cancelAnimationFrame(v.raf);
     if (v.scrollRaf) cancelAnimationFrame(v.scrollRaf);
+    if (v.ptrRaf) cancelAnimationFrame(v.ptrRaf);
+    clearTimeout(v.tapTimer);
     try { v.scroll.removeEventListener("scroll", v.onScroll); } catch (_) { /* gone */ }
+    try {
+      window.removeEventListener("touchstart", v.onTouch, true); window.removeEventListener("touchend", v.onTouch, true); window.removeEventListener("touchcancel", v.onTouch, true);
+      window.removeEventListener("pointermove", v.onPointer, true); window.removeEventListener("pointerdown", v.onPointer, true);
+    } catch (_) { /* gone */ }
     try { window.removeEventListener("keydown", v.onKey); window.removeEventListener("resize", v.onResize); } catch (_) { /* gone */ }
     try { document.removeEventListener("selectionchange", v.onSelection); } catch (_) { /* gone */ }
     if (v.ro) { try { v.ro.disconnect(); } catch (_) { /* gone */ } }
@@ -463,8 +477,9 @@
       scroll, pagesEl, n,
       pages: [], ratios: new Array(n).fill(ratio), tops: new Array(n).fill(0), heights: new Array(n).fill(0),
       baseW: 1, zoom: 1, total: 0, jobs: [], active: 0, needFrom: 0, needTo: -1,
-      scrollRaf: 0, pinching: false, lastSent: "", pts: new Map(), g: null, lastTap: 0,
-      onScroll: null, onKey: null, onResize: null, onSelection: null, ro: null, lastH: 0,
+      scrollRaf: 0, pinching: false, lastSent: "", pts: new Map(), g: null, lastTap: 0, tapTimer: 0,
+      inputAt: -Infinity, touching: 0, scrollSent: false, ptrRaf: 0, ptr: null,
+      onScroll: null, onTouch: null, onPointer: null, onKey: null, onResize: null, onSelection: null, ro: null, lastH: 0,
       find: { q: "", matches: [], byPage: null, index: -1, token: 0, id: 0 },
     };
     for (let i = 0; i < n; i++) {
@@ -481,7 +496,14 @@
     layoutViewer(v);
     bindViewerInput(v);
     v.onScroll = () => {
-      if (viewer !== v || v.scrollRaf) return;
+      if (viewer !== v) return;
+      // A scroll the person makes (a drag, a fling, the wheel, a scroll key) is told once per gesture:
+      // the parent hides its controls while one reads. Scrolls the parent asks for (goto, find) are not.
+      if (!v.scrollSent && !v.pinching && (v.touching > 0 || performance.now() - v.inputAt < INPUT_MS)) {
+        v.scrollSent = true;
+        send({ gl: GL, t: "scrolled" });
+      }
+      if (v.scrollRaf) return;
       v.scrollRaf = requestAnimationFrame(() => {
         v.scrollRaf = 0;
         if (viewer !== v || v.pinching) return;
@@ -756,6 +778,7 @@
 
   function viewerKey(v, key) {
     if (!viewer || viewer !== v) return;
+    if (key === "PageDown" || key === "PageUp" || key === "Home" || key === "End") markInput(v);
     if (key === "PageDown") v.scroll.scrollTop += Math.max(40, Math.round(v.scroll.clientHeight * 0.9));
     else if (key === "PageUp") v.scroll.scrollTop -= Math.max(40, Math.round(v.scroll.clientHeight * 0.9));
     else if (key === "Home") v.scroll.scrollTop = 0;
@@ -994,6 +1017,7 @@
         return;
       }
       if (e.target && e.target.closest && e.target.closest("input, textarea")) return;
+      markInput(v); // (the arrow keys and Space scroll natively)
       if (VIEW_KEYS.has(k)) {
         e.preventDefault();
         viewerKey(v, k);
@@ -1010,8 +1034,30 @@
     };
     window.addEventListener("keydown", v.onKey);
 
+    v.onTouch = (e) => {
+      if (viewer !== v) return;
+      v.touching = e.touches ? e.touches.length : 0;
+      markInput(v); // (on the last finger's lift too: a fling scrolls on)
+    };
+    window.addEventListener("touchstart", v.onTouch, { capture: true, passive: true });
+    window.addEventListener("touchend", v.onTouch, { capture: true, passive: true });
+    window.addEventListener("touchcancel", v.onTouch, { capture: true, passive: true });
+    v.onPointer = (e) => {
+      if (viewer !== v || e.pointerType !== "mouse") return;
+      v.ptr = { x: Math.round(e.clientX), y: Math.round(e.clientY) };
+      if (e.type === "pointerdown") markInput(v); // (a drag of a zoomed page scrolls it)
+      if (v.ptrRaf) return;
+      v.ptrRaf = requestAnimationFrame(() => {
+        v.ptrRaf = 0;
+        if (viewer !== v || !v.ptr) return;
+        send({ gl: GL, t: "pointer", x: v.ptr.x, y: v.ptr.y });
+      });
+    };
+    window.addEventListener("pointermove", v.onPointer, true);
+    window.addEventListener("pointerdown", v.onPointer, true);
+
     scroll.addEventListener("wheel", (e) => {
-      if (!e.ctrlKey && !e.metaKey) return;
+      if (!e.ctrlKey && !e.metaKey) { markInput(v); return; }
       e.preventDefault();
       const rect = scroll.getBoundingClientRect();
       setViewerZoom(v, v.zoom * Math.exp(-e.deltaY * 0.0015), e.clientX - rect.left, e.clientY - rect.top);
@@ -1030,6 +1076,7 @@
       const sel = window.getSelection ? window.getSelection() : null;
       // Mouse dragging over the text layer selects text (native); touch uses a long press, and once a
       // selection exists it owns the pointer. The scroll gesture stays out of both.
+      clearTimeout(v.tapTimer); v.tapTimer = 0; // (a second touch: a double tap, a drag or a pinch, not a tap)
       if (onText && (e.pointerType === "mouse" || (sel && !sel.isCollapsed))) return;
       if (!onText) { try { scroll.setPointerCapture(e.pointerId); } catch (_) { /* synthetic */ } }
       v.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1087,10 +1134,19 @@
       const dx = e.clientX - v.g.sx, dy = e.clientY - v.g.sy, dt = Date.now() - v.g.t;
       if (e.type === "pointerup" && !v.g.moved && !v.g.link && v.g.pointerType !== "mouse") {
         const now = Date.now();
-        if (v.lastTap && now - v.lastTap.t < 300 && Math.hypot(e.clientX - v.lastTap.x, e.clientY - v.lastTap.y) < 32) {
+        if (v.lastTap && now - v.lastTap.t < TAP_MS && Math.hypot(e.clientX - v.lastTap.x, e.clientY - v.lastTap.y) < 32) {
           v.lastTap = 0;
           viewerToggleZoom(v, e.clientX, e.clientY);
-        } else v.lastTap = { t: now, x: e.clientX, y: e.clientY };
+        } else {
+          v.lastTap = { t: now, x: e.clientX, y: e.clientY };
+          // One tap shows or hides the parent's controls, once it is clear no second tap follows.
+          clearTimeout(v.tapTimer);
+          v.tapTimer = setTimeout(() => {
+            v.tapTimer = 0;
+            const sel = window.getSelection ? window.getSelection() : null;
+            if (viewer === v && (!sel || sel.isCollapsed)) send({ gl: GL, t: "tap" });
+          }, TAP_MS);
+        }
       } else if (e.type === "pointerup" && v.g.dir === "h" && v.zoom <= 1.01 && !v.g.link) {
         const w = scroll.clientWidth;
         const strong = Math.abs(dx) > Math.min(80, w * 0.22) || (Math.abs(dx) > 40 && dt < 250);

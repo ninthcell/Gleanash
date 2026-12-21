@@ -176,7 +176,11 @@ library keys.
     `view{page, offset, zoom, pages}`, `viewed{id, page, offset, zoom, pages}` (the
     answer to `goto`/`zoom`/`state`), `nav{dir}` (a horizontal swipe or Left/Right asks
     the parent to move to the previous/next item, `dir` -1/1), `close` (Escape),
-    `findKey` (Ctrl+F inside the frame), `outline{items}` (the document outline before
+    `findKey` (Ctrl+F inside the frame), `tap` (one touch tap on the page, not on a link,
+    sent 300 ms later when no second tap made it a double tap), `scrolled` (the first scroll
+    of a gesture the person makes: within 400 ms of a touch, the wheel or a scroll key; not the
+    scrolls of `goto`, `zoom` or find), `pointer{x, y}` (where the mouse is in the frame, at most
+    once an animation frame), `outline{items}` (the document outline before
     `ready`: nodes `{title, page?, url?, children?}`, page numbers resolved in the frame,
     external addresses only `http(s)`, at most 2,000 nodes and depth 16), `finding{id, page,
     pages}` (search progress per page), `found{id, index, total, page, offset}` (`index`
@@ -216,7 +220,8 @@ library keys.
   `goto` scrolls to `page + offset × pageHeight` (offset 0..1); `state` answers the
   current position.
 - **API.** `pdfOpen(bytes, {parent, title, viewer, onLink, onPassword, onError, onView,
-  onNav, onClose, onFindKey, onCopy})` returns a handle `{el, ready, render(page, width), thumb(width),
+  onNav, onClose, onFindKey, onCopy, onTap, onScrolled, onPointer})` (`onPointer(x, y)` gets
+  page coordinates) returns a handle `{el, ready, render(page, width), thumb(width),
   thumbSize(width), position(), goto({page, offset?, zoom?}), setZoom(scale), key(key),
   outline(), find(q, dir, onProgress), unlock(password), close()}`; `ready` is `{pages}`,
   `thumb` a PNG `Blob`, `thumbSize` `{blob, width, height}`, `position()` is `{page,
@@ -229,7 +234,11 @@ library keys.
   pill when the cache does not hold it) and handed to `pdfOpen(bytes, {viewer: true})`.
   The floating bar shows a go-to-page field and `n / m` pages, a find button, a
   contents button (only when the PDF has an outline), and zoom − / 100 % / + (10 %–800 %;
-  the percentage resets to fit width). Find opens
+  the percentage resets to fit width), in the video bar's style. The bars show and hide
+  with the viewer's other controls (`chrome-off`): on a phone one tap on the page shows or
+  hides them and scrolling to read hides them; on the desktop they follow the pointer at an
+  edge of the window (the frame's `pointer`) like over a picture or a video; an open find
+  bar or outline panel keeps them. Find opens
   a bar with an input, `k / N개`, previous/next and close; Ctrl+F (also inside the
   frame) opens it while a PDF is shown, Enter / Shift+Enter step, Escape closes it.
   The outline panel lists the nodes as text (hierarchy by indent); a node with a page

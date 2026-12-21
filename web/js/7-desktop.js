@@ -1796,7 +1796,7 @@ function deskViewerClosed(it) {
 
 /**
  * The viewer's controls hide like the board's bar: back / counter / more, previous / next, the clip's pill, the
- * source link, the player bar and the window buttons show at the opening and while the pointer is at an edge of the window
+ * source link, the player bar, a PDF's bar and the window buttons show at the opening and while the pointer is at an edge of the window
  * (or on one of them), and go BOARD_BAR_MS after it left. The keyboard's focus on one of them, or a menu or dialog over
  * the viewer (`covered()`), keeps them. `player()`: the bar of the video on screen or null; it also shows by itself for
  * a moment after what it does (4c-player.js). `chrome-off` on the viewer hides them (style.css).
@@ -1818,9 +1818,9 @@ function deskViewerUi(v, { player, covered }) {
   };
   const poke = () => { set(true); later(); };
   const away = () => { if (near) { near = false; later(); } };
+  const edge = (x, y) => x < BOARD_BAR_ZONE || y < BOARD_BAR_ZONE || x >= innerWidth - BOARD_BAR_ZONE || y >= innerHeight - BOARD_BAR_ZONE;
   const point = (e) => {
-    const edge = e.clientX < BOARD_BAR_ZONE || e.clientY < BOARD_BAR_ZONE || e.clientX >= innerWidth - BOARD_BAR_ZONE || e.clientY >= innerHeight - BOARD_BAR_ZONE;
-    if (!edge && !e.target.closest?.(".vtop, .v-orig, .v-src, .v-side, .vbar, .d-caption")) return away();
+    if (!edge(e.clientX, e.clientY) && !e.target.closest?.(".vtop, .v-orig, .v-src, .v-side, .vbar, .v-pdf, .v-pdf-find, .v-pdf-toc, .d-caption")) return away();
     near = true;
     poke();
   };
@@ -1837,6 +1837,14 @@ function deskViewerUi(v, { player, covered }) {
   later();
   return {
     shown: () => shown,
+    /** Show them now; they go BOARD_BAR_MS later as usual (a PDF's find bar or contents opened). */
+    poke,
+    /** The pointer is at (x, y) over a PDF's frame (whose events stay in the frame; 4e-pdf.js `onPointer`). */
+    pointAt(x, y) {
+      if (!edge(x, y)) return away();
+      near = true;
+      poke();
+    },
     destroy() {
       clearTimeout(timer);
       document.removeEventListener("pointermove", point, true);
