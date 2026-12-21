@@ -6,7 +6,9 @@
 // continuous scrolling renders only the visible pages plus a little and frees far canvases, with
 // placeholders keeping the scroll height; zoom re-renders at a higher resolution; buttons and keys
 // (PageUp/PageDown/Home/End) scroll inside the PDF without moving to another item, while left/right
-// (arrows and a horizontal swipe) still move between items; reading position get/goto; the fetch
+// (arrows and a horizontal swipe) still move between items; the bar's shape (the video bar's capsule) and
+// how it comes and goes with the viewer's controls (a tap, a scroll to read, find keeping it; the mouse
+// handed on for the desktop); reading position get/goto; the fetch
 // progress when the cache does not hold the original; a broken PDF's message and save button; a
 // password-protected PDF's prompt; a link inside a PDF asks first and then opens; and opening a PDF
 // from a mood board. `--shots=<dir>` saves a screenshot of the viewer.
@@ -411,6 +413,79 @@ try {
   check(await t.until(`document.querySelector(".viewer").dataset.id !== ${J(bigId)}`, 8000), "a horizontal swipe inside the PDF moves to the neighbouring item");
   await key(backKey);
   await t.until(`document.querySelector(".viewer").dataset.id === ${J(bigId)}`, 15000);
+
+  // ---------------------------------------------------------------- 4b. the bars come and go with the viewer's controls
+  console.log("4b: the PDF bar shows and hides with the viewer's controls (phone)");
+  await closeViewer();
+  await openOn(bigId);
+  frameSid = await attachViewerFrame();
+  await t.until(`document.querySelector("#v-pdf-total").textContent === "300"`, 10000);
+  await funtil(frameSid, `document.querySelectorAll("#pages .pg canvas").length > 0`);
+  const chromeOff = `document.querySelector(".viewer").classList.contains("chrome-off")`;
+  const barSeen = async () => t.js(`(() => { const b = getComputedStyle(document.querySelector("#v-pdf")); return b.opacity === "1" && b.pointerEvents !== "none"; })()`);
+  const tapAt = (x, y, id = 21) => fev(frameSid, `(() => {
+    const s = document.getElementById("scroll");
+    const mk = (type) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: ${id}, pointerType: "touch", isPrimary: true, clientX: ${x}, clientY: ${y} });
+    s.dispatchEvent(mk("pointerdown")); s.dispatchEvent(mk("pointerup"));
+    return true;
+  })()`);
+  const style = await t.js(`(() => { const b = document.querySelector("#v-pdf"), i = document.querySelector("#v-pdf-page"), f = document.querySelector("#v-pdf-find"), p = document.querySelector("#v-pdf-pct"), cs = (e) => getComputedStyle(e);
+    return { h: b.getBoundingClientRect().height, br: cs(b).borderTopLeftRadius, ir: cs(i).borderTopLeftRadius, ih: i.getBoundingClientRect().height, iborder: cs(i).borderTopWidth, fw: f.getBoundingClientRect().width, fbg: cs(f).backgroundColor, fborder: cs(f).borderTopWidth, pr: cs(p).borderTopLeftRadius, ph: p.getBoundingClientRect().height }; })()`);
+  check(style.h === 50 && style.ih === 36 && style.ir === "18px" && style.iborder === "0px" && style.fw === 44 && style.fbg === "rgba(0, 0, 0, 0)" && style.fborder === "0px" && style.pr === "22px" && style.ph === 44,
+    "the bar is the video bar's capsule: 44 px flat buttons, the page field and the percentage are capsules", style);
+  check(!(await t.js(chromeOff)) && await barSeen(), "at the opening the bar is shown");
+  await tapAt(200, 400);
+  check(await t.until(chromeOff, 3000), "one tap on the page hides the viewer's controls");
+  await wait(250);
+  check(!(await barSeen()) && (await t.js(`getComputedStyle(document.querySelector(".viewer .vtop")).opacity`)) === "0", "…the PDF bar with the top bar");
+  await tapAt(200, 400);
+  check(await t.until(`!${chromeOff}`, 3000), "another tap shows them again");
+  await tapAt(200, 400); await wait(80); await tapAt(200, 400, 22);
+  check(await t.until(`(async () => (await S.viewerPdf.get()).zoom > 1.5)()`, 4000), "a double tap zooms");
+  await wait(500);
+  check(!(await t.js(chromeOff)), "…and does not hide the controls");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await wait(500);
+  check(!(await t.js(chromeOff)), "a scroll the app makes (goto) does not hide them");
+  await fev(frameSid, `(() => { const s = document.getElementById("scroll"); s.dispatchEvent(new WheelEvent("wheel", { deltaY: 300, bubbles: true, cancelable: true })); s.scrollTop += 300; return true; })()`);
+  check(await t.until(chromeOff, 3000), "scrolling to read hides them");
+  // The scroll bar is the app's thumb, not the browser's.
+  const sb = await fev(frameSid, `(() => { const s = document.getElementById("scroll"); return { gutter: s.offsetWidth - s.clientWidth, sw: getComputedStyle(s).scrollbarWidth }; })()`);
+  check(sb.gutter === 0 && sb.sw === "none", "the PDF has no native scroll bar", sb);
+  check(await funtil(frameSid, `(() => { const m = document.querySelector(".meter.v"); if (!m || !m.classList.contains("on")) return false; const r = m.getBoundingClientRect(); return r.width === 4 && r.height >= 20 && getComputedStyle(m).borderTopLeftRadius !== "0px"; })()`, 2000), "scrolling shows the app's 4 px thumb");
+  check(await funtil(frameSid, `!document.querySelector(".meter.v").classList.contains("on")`, 3000), "…which fades after the scroll");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0.1, zoom: 3 })`);
+  await fev(frameSid, `(() => { const s = document.getElementById("scroll"); s.scrollLeft += 40; return true; })()`);
+  check(await funtil(frameSid, `document.querySelector(".meter.h").classList.contains("on") && document.getElementById("scroll").offsetHeight === document.getElementById("scroll").clientHeight`, 2000), "a zoomed page gets the thumb along the bottom too, no native one");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await wait(300);
+  await t.js(`document.querySelector("#v-pdf-find").click(); true`);
+  check(await t.until(`!${chromeOff} && !document.querySelector("#v-pdf-findbar").hidden`, 3000), "opening find shows them with the find bar");
+  await fev(frameSid, `(() => { const s = document.getElementById("scroll"); s.dispatchEvent(new WheelEvent("wheel", { deltaY: 300, bubbles: true, cancelable: true })); s.scrollTop += 300; return true; })()`);
+  await tapAt(200, 400);
+  await wait(600);
+  check(!(await t.js(chromeOff)), "while the find bar is open scrolling and tapping keep them");
+  await t.js(`document.querySelector("#v-pdf-fclose").click(); true`);
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  // The desktop's rule (the pointer at an edge) needs the mouse over the frame: pdfOpen hands it on in page coordinates.
+  await closeViewer();
+  await t.js(`(() => {
+    const box = document.createElement("div"); box.id = "ptr-box";
+    box.style.cssText = "position:fixed;left:30px;top:40px;width:300px;height:400px;z-index:99";
+    document.body.appendChild(box);
+    window.__ptr = null; window.__taps = 0;
+    const bytes = Uint8Array.from(atob(${J(B64.big)}), (c) => c.charCodeAt(0));
+    window.__ph = pdfOpen(bytes, { viewer: true, parent: box, onPointer: (x, y) => { window.__ptr = [x, y]; }, onTap: () => { window.__taps++; } });
+    return true;
+  })()`);
+  const psid = await attachViewerFrame();
+  await fev(psid, `(() => { window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: 100, clientY: 120 })); return true; })()`);
+  check(await t.until(`JSON.stringify(window.__ptr) === "[130,160]"`, 3000), "the mouse over the frame reaches the page in its coordinates (frame + offset)", await t.js(`window.__ptr`));
+  await fev(psid, `(() => { const s = document.getElementById("scroll"); const mk = (type) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 31, pointerType: "mouse", button: 0, clientX: 100, clientY: 120 }); s.dispatchEvent(mk("pointerdown")); s.dispatchEvent(mk("pointerup")); return true; })()`);
+  await wait(500);
+  check(await t.js(`window.__taps`) === 0, "a mouse click is no tap (the desktop's controls follow the pointer)");
+  await t.js(`window.__ph.close(); document.getElementById("ptr-box").remove(); true`);
+  frameSid = null;
 
   // ---------------------------------------------------------------- 5. fetch progress when the cache has no original
   console.log("5: original not on this device (progress)");

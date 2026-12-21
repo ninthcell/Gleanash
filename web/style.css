@@ -848,52 +848,69 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .viewer:has(.slide:nth-child(2) .vstate:not(.strip):not([data-state="nopicture"])) .v-src { bottom: calc(var(--safe-b) + 150px); }
 .viewer.chrome-off .v-src:not(.over-bar), html:not(.desk) .viewer.chrome-off .v-src, .viewer:has(.slide:nth-child(2) .vbar:not(.on)) .v-src.over-bar, .viewer:has(.slide:nth-child(2) .vbar.vb-hold) .v-src.over-bar { opacity: 0; visibility: hidden; } /* (vb-hold: the ruler is there) */
 .viewer.with-info .v-src { display: none; }
-/* PDF slide: the isolated frame fills the slide; the page/zoom bar floats above it */
+/* PDF slide: the isolated frame fills the slide. Its bars float over it in the video bar's style (4c-player.js): one dark
+ * capsule of 44 px round buttons with no fill of their own, and every shape inside a bar (the page and find fields, the
+ * percentage) a capsule whose radius is the bar's less the gap around it (25 − 7 = 18). They come and go with the
+ * viewer's other controls (`chrome-off`: a tap on a phone, the pointer at an edge on the desktop; 4-viewer.js). */
 .viewer .slide .pdf-view { position: absolute; inset: 0; background: #202124; }
 .viewer .slide .pdf-view iframe { display: block; width: 100%; height: 100%; border: 0; background: #202124; }
 .viewer .slide .pdf-err .pdf-msg { color: #f0d8d4; max-width: 420px; }
-.viewer .v-pdf {
-  position: absolute; left: 50%; bottom: calc(var(--safe-b) + 16px); transform: translateX(-50%); z-index: 2;
-  display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 6px 8px; border-radius: 999px;
-  background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .14); color: #f2f3f5;
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+.viewer .v-pdf, .viewer .v-pdf-find {
+  position: absolute; left: 50%; bottom: calc(var(--safe-b) + 14px); z-index: 2; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px; max-width: calc(100% - 24px); padding: 2px 6px; border-radius: 26px;
+  color: #f2f3f5; font-size: 13px; font-variant-numeric: tabular-nums;
+  background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .12); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  -webkit-user-select: none; user-select: none; transition: opacity .2s;
 }
-.viewer .v-pdf[hidden] { display: none; }
-.viewer .v-pdf .sp { flex: 1; min-width: 8px; }
-.viewer .v-pdf .v-pdf-page { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
-.viewer .v-pdf .v-pdf-page input { width: 3.4em; height: 32px; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .22); border-radius: 9px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; text-align: center; padding: 0 2px; -moz-appearance: textfield; }
-.viewer .v-pdf .v-pdf-page input::-webkit-outer-spin-button, .viewer .v-pdf .v-pdf-page input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.viewer .v-pdf .v-pdf-b { width: 36px; height: 36px; }
-.viewer .v-pdf .v-pdf-b:disabled, .viewer .v-pdf-find .v-pdf-b:disabled, .viewer .v-pdf-toc .v-pdf-b:disabled { opacity: .4; }
-.viewer .v-pdf .v-pdf-pct { height: 36px; min-width: 54px; justify-content: center; font-variant-numeric: tabular-nums; cursor: pointer; }
-.viewer .v-pdf .pill.photo, .viewer .v-pdf .rbtn.photo { background-color: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #f2f3f5; --state-rgb: 255, 255, 255; }
-.viewer .v-pdf-find {
-  position: absolute; left: 50%; bottom: calc(var(--safe-b) + 68px); transform: translateX(-50%); z-index: 2;
-  display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); padding: 6px 8px; border-radius: 999px;
-  background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .14); color: #f2f3f5;
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+.viewer .v-pdf-find { bottom: calc(var(--safe-b) + 72px); }
+.viewer .v-pdf[hidden], .viewer .v-pdf-find[hidden] { display: none; }
+.viewer.chrome-off .v-pdf, .viewer.chrome-off .v-pdf-find, .viewer.chrome-off .v-pdf-toc { opacity: 0; pointer-events: none; }
+.viewer .v-pdf-b { width: 44px; height: 44px; flex: none; display: grid; place-items: center; border-radius: 50%; color: inherit; --state-rgb: 255, 255, 255; }
+.viewer .v-pdf-b svg { width: 22px; height: 22px; }
+.viewer .v-pdf-sep { flex: none; width: 6px; }
+.viewer .v-pdf-pct { flex: none; height: 44px; min-width: 56px; padding: 0 8px; border-radius: 22px; color: inherit; font-size: 13px; font-variant-numeric: tabular-nums; --state-rgb: 255, 255, 255; }
+/* the fields: a lighter capsule, no border */
+.viewer .v-pdf-page { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 8px 0 0; color: #e6e8ec; white-space: nowrap; }
+.viewer .v-pdf-page input, .viewer .v-pdf-find input {
+  height: 36px; min-height: 0; border: 0; border-radius: 18px; background: rgba(255, 255, 255, .12); color: #f2f3f5; font: inherit; outline: none;
+  -webkit-user-select: text; user-select: text;
 }
-.viewer .v-pdf-find input { width: min(180px, 38vw); height: 32px; box-sizing: border-box; border: 1px solid rgba(255, 255, 255, .22); border-radius: 9px; background: rgba(255, 255, 255, .1); color: inherit; font: inherit; padding: 0 8px; outline: none; }
+.viewer .v-pdf-page input { width: 3.4em; padding: 0 6px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+.viewer .v-pdf-page input::-webkit-outer-spin-button, .viewer .v-pdf-page input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.viewer .v-pdf-find input { flex: 0 1 auto; width: min(200px, 42vw); min-width: 0; padding: 0 14px; }
+.viewer .v-pdf-page input:focus-visible, .viewer .v-pdf-find input:focus-visible { box-shadow: inset 0 0 0 2px rgba(255, 255, 255, .7); }
 .viewer .v-pdf-find input::placeholder { color: rgba(242, 243, 245, .55); }
-.viewer .v-pdf-find .v-pdf-fcount { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 42px; text-align: center; color: #d6d8dc; }
-.viewer .v-pdf-find .v-pdf-b { width: 32px; height: 32px; }
-.viewer .v-pdf-find .pill.photo, .viewer .v-pdf-find .rbtn.photo, .viewer .v-pdf-toc .pill.photo, .viewer .v-pdf-toc .rbtn.photo { background-color: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .18); color: #f2f3f5; --state-rgb: 255, 255, 255; }
+.viewer .v-pdf-find .v-pdf-fcount { flex: none; min-width: 44px; padding: 0 6px; text-align: center; font-size: 12px; white-space: nowrap; color: #e6e8ec; }
+.viewer .v-pdf-find .v-pdf-fcount:empty { min-width: 0; padding: 0; }
+/* the contents: a panel of the same dark glass above the bar; its close button sits 3 px in from the corner (22 + 3 = 25) */
 .viewer .v-pdf-toc {
-  position: absolute; right: 16px; top: calc(var(--safe-t) + var(--ios-top-blur) + 62px); bottom: calc(var(--safe-b) + 72px); z-index: 3;
-  width: min(320px, calc(100% - 32px)); display: flex; flex-direction: column; overflow: hidden;
-  background: rgba(20, 22, 26, .88); border: 1px solid rgba(255, 255, 255, .14); border-radius: 16px; color: #f2f3f5;
-  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+  position: absolute; right: 12px; top: calc(var(--safe-t) + var(--ios-top-blur) + 62px); bottom: calc(var(--safe-b) + 72px); z-index: 3;
+  width: min(320px, calc(100% - 24px)); display: flex; flex-direction: column; overflow: hidden;
+  background: rgba(20, 22, 26, .88); border: 1px solid rgba(255, 255, 255, .12); border-radius: 25px; color: #f2f3f5;
+  -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); transition: opacity .2s;
 }
-.viewer .v-pdf-toc-h { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 8px 8px 8px 14px; border-bottom: 1px solid rgba(255, 255, 255, .12); }
+.viewer .v-pdf-toc-h { display: flex; align-items: center; justify-content: space-between; flex: none; padding: 2px 2px 2px 18px; border-bottom: 1px solid rgba(255, 255, 255, .1); }
 .viewer .v-pdf-toc-h b { font-size: 14px; font-weight: 600; }
-.viewer .v-pdf-toc-list { flex: 1; overflow-y: auto; padding: 6px 0 8px; overscroll-behavior: contain; }
+.viewer .v-pdf-toc-list { flex: 1; overflow-y: auto; padding: 6px; overscroll-behavior: contain; }
 .viewer .v-pdf-toc-l { list-style: none; margin: 0; padding: 0; }
-.viewer .v-pdf-toc-item { display: block; width: 100%; box-sizing: border-box; border: 0; background: none; color: inherit; text-align: left; font: inherit; font-size: 13px; line-height: 1.35; padding: 7px 12px; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
+.viewer .v-pdf-toc-item { display: block; width: 100%; box-sizing: border-box; border: 0; border-radius: 18px; background: none; color: inherit; text-align: left; font: inherit; font-size: 13px; line-height: 1.35; padding: 9px 12px; cursor: pointer; white-space: normal; overflow-wrap: anywhere; }
 .viewer .v-pdf-toc-item:hover, .viewer .v-pdf-toc-item:focus-visible { background: rgba(255, 255, 255, .1); outline: none; }
 .viewer .v-pdf-toc-item:disabled { opacity: .5; cursor: default; }
+/* "원본 링크에서 보기" of a PDF: above the bar and gone with it; above nothing when the PDF did not open; out of the find bar's way */
+.viewer .v-src.over-pdf { bottom: calc(var(--safe-b) + 72px); }
+.viewer:has(#v-pdf[hidden]) .v-src.over-pdf { bottom: calc(var(--safe-b) + 20px); }
+.viewer:has(#v-pdf-findbar:not([hidden])) .v-src.over-pdf { opacity: 0; visibility: hidden; }
 .desk .viewer .v-pdf { bottom: 24px; }
-.desk .viewer .v-pdf-find { bottom: 76px; }
-.desk .viewer .v-pdf-toc { top: 92px; bottom: 76px; right: 20px; }
+.desk .viewer .v-pdf-find, .desk .viewer .v-src.over-pdf { bottom: 82px; }
+.desk .viewer:has(#v-pdf[hidden]) .v-src.over-pdf { bottom: 24px; }
+.desk .viewer .v-pdf-toc { top: 92px; bottom: 82px; right: 20px; }
+/* a narrow phone: the whole bar still fits one row */
+@media (max-width: 400px) {
+  .viewer .v-pdf { gap: 0; padding: 2px 4px; }
+  .viewer .v-pdf .v-pdf-b { width: 40px; }
+  .viewer .v-pdf .v-pdf-pct { min-width: 48px; padding: 0 4px; }
+  .viewer .v-pdf .v-pdf-sep { width: 2px; }
+}
 .viewer .vtop { position: absolute; left: 16px; right: 16px; top: calc(var(--safe-t) + var(--ios-top-blur) + 11px);z-index: 2; display: flex; align-items: center; gap: 8px; transition: opacity .2s; }
 .viewer .vtop .sp { flex: 1; }
 .viewer .vtop .rbtn svg { stroke-width: 2; }
