@@ -301,7 +301,8 @@ try {
     await a.js(`(async () => { await refreshLib(); ${askOriginal(id)} return true; })()`);
     const got = await stored(a, id);
     T[`${MB} MB original fetched`] = Date.now() - t0;
-    check(got, `the ${MB} MB original arrived (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    // (when it did not: is the peer still there, what did it say last, what does the tab's engine see)
+    check(got, `the ${MB} MB original arrived (${((Date.now() - t0) / 1000).toFixed(1)} s)`, got ? undefined : { peerExit: P.p.exitCode, peerSaid: P.errLog.slice(-3), sync: await syncSt(a) });
     const r = await a.js(`(async () => { const src = await L.store.blobs.source(${JSON.stringify(id)}, "original"); const m = await L.store.blobs.meta(${JSON.stringify(id)}, "original");
       const rd = await HCrypto.openFileReader(${JSON.stringify(fk)}, ${JSON.stringify(id)}, "original", src); const h = HCrypto.sha256(); const t = performance.now(); await rd.copyTo(async (p) => h.update(p));
       const b = await rd.readRange(${n - 5000}, 8); return { where: m.where, size: m.size, ch: HCrypto.b64e(h.digest()), ms: performance.now() - t, tail: Array.from(b) }; })()`);
