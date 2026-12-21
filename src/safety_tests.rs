@@ -363,6 +363,20 @@ fn named(s: &Session, id: &str, n: &str) {
     s.edit(&[id.to_string()], &ItemEdit { name: Some(n.into()), ..Default::default() }).unwrap();
 }
 
+/// A checkpoint of `s`'s vector as it is now, dated `t`: a time in the past, as
+/// `note_seen` would have taken it then. It goes into the list itself, in time
+/// order, not through `Seen::record`: that skips a vector equal to the last
+/// one noted, and the session's watcher notes the same vector a moment after
+/// a delta was applied, so whenever the watcher came first no old checkpoint
+/// was left and the follow carried nothing.
+fn checkpoint_at(s: &Session, t: u64) -> gleanash_core::vclock::VClock {
+    let v = s.store().with(|r| r.vector().clone());
+    let mut mf = s.member.file.lock().unwrap();
+    let i = mf.seen.0.partition_point(|(x, _)| *x <= t);
+    mf.seen.0.insert(i, (t, v.clone()));
+    v
+}
+
 /// The issuer of a disconnect: after it, nothing is left to replay, so it is
 /// not "following" (the sidebar's "키를 바꾸는 중" is `following`).
 #[test]
@@ -455,7 +469,6 @@ fn a_write_arriving_between_the_cut_and_the_epoch_switch_stays_out_of_the_base()
 /// it into the new epoch (B's checkpoint predates it).
 #[test]
 fn a_photo_synced_to_a_follower_but_not_to_the_issuer_is_carried() {
-    use gleanash_core::vclock::VClock;
     let t = Tmp::new("carry");
     let pw = "password1";
     let a = Session::create(&t.lib("a"), &t.app(), "L", pw).unwrap();
@@ -477,8 +490,7 @@ fn a_photo_synced_to_a_follower_but_not_to_the_issuer_is_carried() {
     // have taken it then). D's (taken by the session as remote changes
     // arrive) are all recent.
     let old = gleanash_store::now_ms() - 20 * 60 * 1000;
-    let v: VClock = b.store().with(|r| r.vector().clone());
-    b.member.file.lock().unwrap().seen.record(old, &v);
+    checkpoint_at(&b, old);
     assert!(d.member_file().seen.0.iter().all(|(t, _)| *t > old + 60 * 1000));
     // C disconnects A.
     c.disconnect(c.removal_targets(&a.member_file().me(), false)).unwrap();
@@ -525,7 +537,6 @@ fn a_photo_synced_to_a_follower_but_not_to_the_issuer_is_carried() {
 /// them. Before, it started from the log alone and the photo was gone.
 #[test]
 fn a_second_follow_before_the_base_keeps_what_the_first_carried() {
-    use gleanash_core::vclock::VClock;
     let t = Tmp::new("carry-twice");
     let pw = "password1";
     let a = Session::create(&t.lib("a"), &t.app(), "L", pw).unwrap();
@@ -543,8 +554,7 @@ fn a_second_follow_before_the_base_keeps_what_the_first_carried() {
     sync(&a, &b);
     assert!(live(&b, &p.id) && !live(&c, &p.id) && !live(&d, &p.id));
     let old = gleanash_store::now_ms() - 20 * 60 * 1000;
-    let v: VClock = b.store().with(|r| r.vector().clone());
-    b.member.file.lock().unwrap().seen.record(old, &v);
+    checkpoint_at(&b, old);
     // C disconnects A; D follows C and disconnects C.
     c.disconnect(c.removal_targets(&a.member_file().me(), false)).unwrap();
     let e1 = c.epoch_id();
@@ -603,7 +613,6 @@ fn the_issuer_holds_nothing_for_a_record_it_erased() {
 /// after the checkpoint is not carried (promise 35).
 #[test]
 fn a_version_revived_by_the_checksum_repair_after_the_checkpoint_is_not_carried() {
-    use gleanash_core::vclock::VClock;
     use gleanash_core::merge::kind;
     use gleanash_core::{ListEntry, Record};
     let t = Tmp::new("carry-revived");
@@ -628,8 +637,7 @@ fn a_version_revived_by_the_checksum_repair_after_the_checkpoint_is_not_carried(
     assert!(!live(&b, &p.id) && !live(&c, &p.id));
     // B's checkpoint, 20 minutes old, covers every dot of that.
     let old = gleanash_store::now_ms() - 20 * 60 * 1000;
-    let v: VClock = b.store().with(|r| r.vector().clone());
-    b.member.file.lock().unwrap().seen.record(old, &v);
+    let v = checkpoint_at(&b, old);
     assert!(first.iter().all(|x| v.covers(&x.dot)));
     // C disconnects A (its base lacks all of it).
     c.disconnect(c.removal_targets(&a.member_file().me(), false)).unwrap();
@@ -668,7 +676,6 @@ fn a_version_revived_by_the_checksum_repair_after_the_checkpoint_is_not_carried(
 /// first heard of the rekey 30 minutes back: only the difference counts.)
 #[test]
 fn a_fast_issuer_clock_does_not_carry_what_arrived_after_the_cut() {
-    use gleanash_core::vclock::VClock;
     let t = Tmp::new("carry-fast-clock");
     let pw = "password1";
     let a = Session::create(&t.lib("a"), &t.app(), "L", pw).unwrap();
@@ -683,16 +690,14 @@ fn a_fast_issuer_clock_does_not_carry_what_arrived_after_the_cut() {
     let p = a.add_file(&png(7), "p.png", None, "").unwrap();
     sync(&a, &b);
     let now = gleanash_store::now_ms();
-    let v: VClock = b.store().with(|r| r.vector().clone());
-    b.member.file.lock().unwrap().seen.record(now - 50 * 60 * 1000, &v);
+    checkpoint_at(&b, now - 50 * 60 * 1000);
     c.disconnect(c.removal_targets(&a.member_file().me(), false)).unwrap();
     let to = c.epoch_id();
     // A, cut off, writes on; B takes it in and checkpoints it (15 minutes "ago").
     let z = a.add_address("https://example.com/after-cut.png", None).unwrap();
     sync(&a, &b);
     assert!(live(&b, &z.id));
-    let v: VClock = b.store().with(|r| r.vector().clone());
-    b.member.file.lock().unwrap().seen.record(now - 15 * 60 * 1000, &v);
+    checkpoint_at(&b, now - 15 * 60 * 1000);
     // B first heard of the rekey 30 minutes before its `at` (a fast issuer clock).
     b.member.file.lock().unwrap().heard.insert(to.id.clone(), now - 30 * 60 * 1000);
     hear(&c, &b);
