@@ -237,6 +237,11 @@ try {
   check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "in a wide window 100% fits the page height");
   const wide = await fev(sid, wideExpr);
   check(wide && wide.ph <= wide.vh - 176 + 1 && wide.ph >= wide.vh - 176 - 2 && wide.pw < wide.vw && Math.abs(wide.left - (wide.vw - wide.pw) / 2) <= 2, "…narrower than the frame and centred", wide);
+  // A desktop window resized shorter only: the height fit follows the new height.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 760, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "a height-only desktop resize refits the page height");
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 860, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "…and back to the taller window again");
   await t.s("Emulation.setDeviceMetricsOverride", { width: 430, height: 860, deviceScaleFactor: 1, mobile: false });
   check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.width - s.clientWidth) <= 1; })()`, 8000), "a narrow portrait window fits the width instead");
   await wait(300);
@@ -465,6 +470,33 @@ try {
   await closeViewer();
   await t.js(`closeAll(); true`);
   await t.until(`!BOARD`, 5000);
+
+  // ---------------------------------------------------------------- 9. a touch browser: the browser bar coming back
+  console.log("9: a touch browser (bars come and go with the scroll)");
+  await closeViewer();
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  check(await t.until(`matchMedia("(pointer: coarse)").matches`, 5000), "the page is touch-first while the next viewer opens");
+  await openOn(bigId);
+  const tsid = await attachViewerFrame();
+  check(await t.until(`!document.querySelector("#v-pdf").hidden && document.querySelector("#v-pdf-total").textContent === "300"`, 30000), "the PDF opens in the viewer again");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 860, deviceScaleFactor: 1, mobile: false });
+  const shotPage = `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return { pw: r.width, ph: r.height, vh: s.clientHeight, vw: s.clientWidth }; })()`;
+  check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "in a wide touch window 100% fits the page height");
+  const touchFit = await fev(tsid, shotPage);
+  // The browser's own bar returns while reading (on iOS, the bounce past the last page counts as scrolling
+  // up): the frame is 100 px shorter at the same width. The pages must keep their size.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 760, deviceScaleFactor: 1, mobile: false });
+  await wait(600);
+  const afterBar = await fev(tsid, shotPage);
+  check(afterBar.vh <= 761 && Math.abs(afterBar.pw - touchFit.pw) <= 1 && Math.abs(afterBar.ph - touchFit.ph) <= 2, "a height-only shrink (the bar returning) leaves the pages the size they were", { before: touchFit, after: afterBar });
+  // A turn of the device changes the width: the height fit follows the new window.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 700, height: 760, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); const want = Math.min(s.clientWidth, Math.floor((s.clientHeight - 176) / (792 / 612))); return Math.abs(r.width - want) <= 1; })()`, 8000), "a width change (a turn) refits the height fit");
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 430, height: 860, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.width - s.clientWidth) <= 1; })()`, 8000), "a narrow portrait touch window fits the width instead");
+  await closeViewer();
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: false });
 
   const violations = await t.js(`JSON.stringify(__csp)`);
   check(violations === "[]", "no CSP violation in the page", violations);

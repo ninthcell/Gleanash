@@ -164,7 +164,7 @@ library keys.
 - **Messages** (both sides check source, origin and shape; fields are type- and
   range-checked, unknown or malformed messages are ignored):
   - parent → frame: `init{lib, worker}` (handshake once, transferring the two module
-    buffers), `open{bytes, password?, viewer?}`, `password{password}`, `render{id, page, width}`,
+    buffers), `open{bytes, password?, viewer?, touch?}`, `password{password}`, `render{id, page, width}`,
     `thumb{id, width}`, `goto{id, page, offset?, zoom?}`, `zoom{id, scale}`,
     `state{id}`, `key{key}` (the continuous viewer: `PageUp`, `PageDown`, `Home`, `End`,
     `ArrowLeft`, `ArrowRight`, `Escape`), `find{id, q, dir}` (search the document; `dir` 0
@@ -194,7 +194,14 @@ library keys.
 - **Viewer mode.** `open{viewer: true}` turns the frame into a continuous vertical
   column of page-sized slots. 100 % is the height fit: the first page fills the view
   between the top and bottom pads, never wider than the frame (a narrow portrait
-  screen fits the width instead). Only the visible pages plus two
+  screen fits the width instead). A touch-first browser (a phone or a tablet, from
+  `(pointer: coarse)`) is sent `touch: true` with `viewer: true`: the browser's own
+  bars and the on-screen keyboard come and go with the scroll and change only the
+  frame's height, so there the base width refits only when the width changes (a turn
+  of the device or a real resize) and a height-only change leaves the pages as they
+  are. Otherwise the toolbar returning (on iOS, the bounce past the last page counts
+  as scrolling up) would shrink the pages every time it appears. The desktop still
+  refits for a height-only resize. Only the visible pages plus two
   before and after get a canvas and a pdf.js text layer (`TextLayer`; Korean CMaps are
   asked through the parent as for rendering); canvases and text layers more than four
   pages away are freed and the slot stays as a page-sized placeholder. A canvas is drawn
