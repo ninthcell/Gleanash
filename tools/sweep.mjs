@@ -41,7 +41,10 @@
 // GLEANASH_APPDATA and its own block of 20 ports (RX_PORT_BASE or
 // --port-base, default 31000), a timeout, and its log. A suite on the
 // FLAKY list is tried once more if it fails; a pass on the second try is
-// reported as "flaky", never as a plain pass.
+// reported as "flaky", never as a plain pass. On Windows a suite also waits
+// to start while the machine's free memory is short (SWEEP_MIN_FREE_GB,
+// default 6; the rule is at the suite loop), so sweeps that run side by
+// side do not starve each other.
 //
 // Output: DIR (default target/sweep): sweep-result.json (suite, status,
 // seconds, retried, log), logs/<suite>.log, summary.txt (≤ 20 lines, also
@@ -335,7 +338,8 @@ function tierSuites(t) {
     "rs:*": { kind: "rust-all", profile: "debug" },
     "rel:store/identity_model:unclean": rel("store/identity_model", { IDENTITY_UNCLEAN: "1" }),
     "web:store_crash": browserT("web/tests/store_crash.mjs", [], { res: { browser: 3 }, timeout: 30 }),
-    "web:sync_flow": browserT("web/tests/sync_flow.mjs", ["--port", "@relay"], { timeout: 25 }),
+    // (5 to 6 minutes alone; 19 to 21 beside a second full sweep, when every durable write waits for the drive)
+    "web:sync_flow": browserT("web/tests/sync_flow.mjs", ["--port", "@relay"], { timeout: 40 }),
     // Gleanash Go follows the library record's relay, falls back and tells once (§3.9.3); builds syncpeer (release) like sync_flow.
     "web:relay_follow": browserT("web/tests/relay_follow.mjs", ["--port", "@relay"], { timeout: 15 }),
     // A relay the Go page lost because the official one died is brought back by the relay QR and by a link; the 7-day notice (U6). Ports @relay and @relay+1 (+2 stays closed).
@@ -384,10 +388,14 @@ function tierSuites(t) {
     // suite, warnings stay in its log. Own target dir: it must not hold the
     // build lock that parity.mjs / pwa_flow need.
     "lint:clippy": { kind: "cmd", argv: ["cargo", "clippy", "--workspace", "--all-targets"], weight: 8, env: { CARGO_TARGET_DIR: path.join(ROOT, "target", "clippy") }, timeout: 30 },
-    "lean:build": { kind: "cmd", argv: ["lake", "build"], cwd: "verify", weight: 8, timeout: 60 },
+    // tools/sweep-lean.mjs: `lake build` with as many threads as the free memory allows (a `lean` that imports much of
+    // Mathlib commits 4.5 GB and more), Mathlib's compiled files from its cache in a new work tree. alone: even so a build
+    // takes much of what is free for as long as it runs, and the suites beside it failed to allocate; with nothing to
+    // compile it takes seconds.
+    "lean:build": nodeT("tools/sweep-lean.mjs", [], { weight: 8, timeout: 60, alone: true }),
     "lean:no-sorry": { kind: "fn", fn: leanGrep, weight: 1, after: "lean:build" },
     // Segments is imported by SyncModel.lean now, so lean:build builds it too; this suite only names it (cheap once built).
-    "lean:segments": { kind: "cmd", argv: ["lake", "build", "SyncModel.Segments"], cwd: "verify", weight: 2, timeout: 20, after: "lean:build" },
+    "lean:segments": nodeT("tools/sweep-lean.mjs", ["SyncModel.Segments"], { weight: 2, timeout: 20, after: "lean:build", alone: true }),
     "gui:tauri_e2e": win(nodeT("desktop-tauri/tools/e2e.mjs", [], { weight: 2, gui: true, timeout: 15 })),
     // The "풀어 둔 원본" screen in the real shell (a copy, the line, the sheet, a file an app saved: discard / add / export, the sheet at the next start).
     "gui:plain_e2e": win(nodeT("desktop-tauri/tools/e2e-plain.mjs", [], { weight: 2, gui: true, timeout: 15 })),
@@ -824,6 +832,10 @@ const CAP = { browser: 3, parity: 1 };
 const expect = (n) => previous[n] ?? (family(n) !== n && previous[family(n)] !== undefined ? previous[family(n)] / SHARDS[family(n)].n : undefined);
 const share = (s) => Math.max(Math.min(s.weight || 1, JOBS) / JOBS, ((s.res && s.res.browser) || 0) / CAP.browser);
 if (todo.some(([n]) => expect(n) !== undefined)) todo.sort((a, b) => (expect(b[0]) ?? 60) * share(b[1]) - (expect(a[0]) ?? 60) * share(a[1]));
+// A suite marked `alone` runs with no other suite of this sweep beside it. Those go first, one after another, before the
+// rest starts; one that could not (its `after` was not done) waits until nothing else runs.
+todo.sort((a, b) => (b[1].alone ? 1 : 0) - (a[1].alone ? 1 : 0));
+let aloneRunning = 0;
 const used = { cpu: 0 };
 const fits = (s) => {
   if (used.cpu > 0 && used.cpu + Math.min(s.weight || 1, JOBS) > JOBS) return false;
@@ -832,15 +844,70 @@ const fits = (s) => {
 };
 const take = (s, sign) => { used.cpu += sign * Math.min(s.weight || 1, JOBS); for (const [k, n] of Object.entries(s.res || {})) used[k] = (used[k] || 0) + sign * n; };
 const running = new Set(), runningNames = new Set();
+// Free memory is a limit too. Several sweeps share one machine, and each only counts its own jobs: two `full` runs at once
+// took the machine's free memory to 0, and suites that pass alone failed (a page that did not answer for a minute, a
+// service worker that never took the page, a 30 s wait that ran out). Two numbers count on Windows, and "free" is the
+// smaller: the RAM still free (below it the machine swaps and everything slows down) and the commit charge still free
+// (RAM + page file not promised to a process yet; at 0 allocations fail: "memory allocation of N bytes failed" ends
+// a Rust suite, Lean says "failed to allocate", a browser closes). So:
+//  - with less than MIN_FREE_GB free, no suite starts while another of this sweep runs (one at a time always goes on);
+//  - with less than twice that, one suite starts per look (every 2 s): what has just started has not taken its memory yet.
+// The lowest of each seen, what ran then and how long starts were held back go into the summary and the result.
+// On by default on Windows only: there os.freemem() is what programs can still get, elsewhere it leaves out what the
+// system would give back. SWEEP_MIN_FREE_GB sets it (0: off).
+const MIN_FREE_GB = Math.max(0, +(process.env.SWEEP_MIN_FREE_GB ?? (WIN ? 6 : 0)) || 0);
+const MEM_LOOK_MS = 2000;
+// The commit charge is not in node's `os`: one PowerShell process prints it (kilobytes, with the free RAM) while the suites
+// run. Without it (not Windows, the guard off, no answer for 10 s) only the RAM counts.
+const memProbe = (() => {
+  let last = null, child = null;
+  if (WIN && MIN_FREE_GB > 0) {
+    const loop = "while ($true) { $o = Get-CimInstance Win32_OperatingSystem; [Console]::Out.WriteLine(\"$($o.FreePhysicalMemory) $($o.FreeVirtualMemory)\"); Start-Sleep -Milliseconds 1500 }";
+    try {
+      child = spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", loop], { stdio: ["ignore", "pipe", "ignore"], windowsHide: true });
+      child.on("error", () => { child = null; });
+      let buf = "";
+      child.stdout.on("data", (d) => {
+        buf += d;
+        const ls = buf.split(/\r?\n/);
+        buf = ls.pop();
+        for (const l of ls) { const m = /^(\d+) (\d+)$/.exec(l.trim()); if (m) last = { commit: m[2] / 2 ** 20, at: Date.now() }; }
+      });
+    } catch (_) { child = null; }
+  }
+  return {
+    read() { const ram = os.freemem() / 2 ** 30, commit = last && Date.now() - last.at < 10000 ? last.commit : Infinity; return { ram, commit, free: Math.min(ram, commit) }; },
+    stop() { if (child) killTree(child.pid); child = null; },
+  };
+})();
+const mem = { low: Infinity, lowRam: Infinity, lowCommit: Infinity, lowAt: 0, lowWith: [], heldMs: 0, heldSince: 0, holds: 0 };
+const lookMem = () => {
+  const m = memProbe.read();
+  mem.lowRam = Math.min(mem.lowRam, m.ram); mem.lowCommit = Math.min(mem.lowCommit, m.commit);
+  if (m.free < mem.low) { mem.low = m.free; mem.lowAt = Date.now(); mem.lowWith = [...runningNames]; }
+  return m;
+};
+const gb = (x) => (Number.isFinite(x) ? x.toFixed(1) : "?");
+const memWatch = setInterval(lookMem, MEM_LOOK_MS);
 await new Promise((done) => {
+  let memTimer = null;
   const pump = () => {
+    const m = lookMem(), free = m.free;
+    const tight = MIN_FREE_GB > 0 && free < MIN_FREE_GB, ramp = MIN_FREE_GB > 0 && free < 2 * MIN_FREE_GB;
+    let started = 0, held = false, wait = false;
     for (let i = 0; i < todo.length; i++) {
       const [name, spec] = todo[i];
       if (spec.after && todo.some(([n]) => n === spec.after) ) continue;
       if (spec.after && [...runningNames].includes(spec.after)) continue;
+      if (aloneRunning) break;
+      if (spec.alone && runningNames.size > 0) continue;
       if (!fits(spec)) continue;
+      if (tight && runningNames.size > 0) { held = wait = true; break; }
+      if (ramp && started > 0) { wait = true; break; }
+      started++;
       todo.splice(i--, 1);
       take(spec, +1);
+      if (spec.alone) aloneRunning++;
       runningNames.add(name);
       const p = (async () => {
         let r = await runSpec(name, spec);
@@ -859,16 +926,28 @@ await new Promise((done) => {
           if (f) cacheWritten.push(f);
         }
         take(spec, -1);
+        if (spec.alone) aloneRunning--;
         runningNames.delete(name);
         running.delete(p);
         pump();
       })();
       running.add(p);
     }
-    if (!todo.length && !running.size) done();
+    if (held && !mem.heldSince) {
+      mem.heldSince = Date.now(); mem.holds++;
+      console.log(`memory          ${gb(free)} GB free (RAM ${gb(m.ram)}, commit ${gb(m.commit)}) < ${MIN_FREE_GB} GB: no suite starts until there is more (${todo.length} to go; running: ${[...runningNames].join(", ")})`);
+    } else if (!tight && mem.heldSince) {
+      mem.heldMs += Date.now() - mem.heldSince; mem.heldSince = 0;
+      console.log(`memory          ${gb(free)} GB free (RAM ${gb(m.ram)}, commit ${gb(m.commit)}): suites start again`);
+    }
+    if (wait && !memTimer) memTimer = setTimeout(() => { memTimer = null; pump(); }, MEM_LOOK_MS);
+    if (!todo.length && !running.size) { clearTimeout(memTimer); done(); }
   };
   pump();
 });
+clearInterval(memWatch);
+memProbe.stop();
+if (mem.heldSince) { mem.heldMs += Date.now() - mem.heldSince; mem.heldSince = 0; }
 
 // ---------------------------------------------------------------- report
 const wall = (Date.now() - T0) / 1000;
@@ -906,7 +985,9 @@ try {
 } catch (e) { console.log(`sweep: the record of times ${TIMES} was not updated (${e.message})`); }
 const pruned = store ? store.prune() : 0;
 if (store) fs.writeFileSync(path.join(OUT, "cache.txt"), [`cache ${store.dir} (entries unused for ${KEEP_DAYS} days are removed; ${pruned} removed now); written by this run: ${cacheWritten.length}`, ...cacheNotes].join("\n") + "\n");
-const result = { tier, host: os.hostname(), started: new Date(T0).toISOString(), seconds: +wall.toFixed(1), jobs: JOBS, ...toolchain, failed: failed.length, flaky: flaky.length, selection: selection ? { ...selection, detail: undefined, line: undefined } : undefined, sccache: scTotal ? { total: scTotal, steps: sccacheRows } : undefined, suites: results };
+// Memory while the suites ran (nothing when none did).
+const memory = Number.isFinite(mem.low) ? { lowestFreeGB: +mem.low.toFixed(1), lowestRamGB: +mem.lowRam.toFixed(1), lowestCommitGB: Number.isFinite(mem.lowCommit) ? +mem.lowCommit.toFixed(1) : undefined, lowestAt: new Date(mem.lowAt).toISOString(), lowestWith: mem.lowWith, minFreeGB: MIN_FREE_GB, heldTimes: mem.holds, heldSeconds: Math.round(mem.heldMs / 1000) } : undefined;
+const result = { tier, host: os.hostname(), started: new Date(T0).toISOString(), seconds: +wall.toFixed(1), jobs: JOBS, ...toolchain, failed: failed.length, flaky: flaky.length, memory, selection: selection ? { ...selection, detail: undefined, line: undefined } : undefined, sccache: scTotal ? { total: scTotal, steps: sccacheRows } : undefined, suites: results };
 fs.writeFileSync(path.join(OUT, "sweep-result.json"), JSON.stringify(result, null, 1));
 const fmt = (s) => `${Math.floor(s / 60)}m${String(Math.round(s % 60)).padStart(2, "0")}s`;
 const buildS = results.filter((r) => r.phase === "build").reduce((a, r) => a + r.seconds, 0);
@@ -917,6 +998,8 @@ if (DARWIN) lines.push(`맥에서 건너뜀 ${results.filter((r) => r.skip === "
 if (store) { const c = results.filter((r) => r.status === "cached"); lines.push(`cache: ${c.length} suites reused (${Math.round(c.reduce((a, r) => a + (r.cached.seconds || 0), 0))} s of earlier test time not run), ${cacheWritten.length} passes kept; table in cache.txt`); }
 lines.push(`${toolchain.rustc}; node ${toolchain.node}; ${JOBS} jobs; result ${path.relative(ROOT, path.join(OUT, "sweep-result.json"))}`);
 if (scTotal && scTotal.requests > 0) lines.push(`sccache in builds: ${scTotal.hits} hits, ${scTotal.misses} misses of ${scTotal.requests} requests (${rate(scTotal)}); per step in sccache.txt`);
+// Said when memory got short: a failure next to this line may be the machine's, not the suite's.
+if (memory && (memory.heldTimes || memory.lowestFreeGB < 2 * (MIN_FREE_GB || 6))) lines.push(`memory: lowest ${memory.lowestFreeGB} GB free (RAM ${gb(mem.lowRam)}, commit ${gb(mem.lowCommit)}) at ${new Date(mem.lowAt).toTimeString().slice(0, 8)} (running: ${mem.lowWith.slice(0, 6).join(", ") || "-"}${mem.lowWith.length > 6 ? ", ..." : ""})` + (MIN_FREE_GB ? `; starts held back ${memory.heldTimes} times, ${memory.heldSeconds} s in all (below ${MIN_FREE_GB} GB)` : ""));
 for (const f of failed.slice(0, 8)) lines.push(`FAIL  ${f.suite} (${f.why}) ${f.log}`);
 if (failed.length > 8) lines.push(`... ${failed.length - 8} more failures in sweep-result.json`);
 for (const f of flaky.slice(0, 4)) lines.push(`FLAKY ${f.suite}: ${f.why}`);
