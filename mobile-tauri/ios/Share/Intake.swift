@@ -1,3 +1,4 @@
+import AVFoundation
 import UIKit
 import UniformTypeIdentifiers
 
@@ -96,10 +97,15 @@ final class Intake: ObservableObject {
   // MARK: one attachment
 
   /// The type under which `p` gives a file: a picture, a video, a sound or a PDF; any other type only when it is no text or
-  /// address, or comes from a file. An app lists its types from the best to the poorest.
+  /// address, or comes from a file. An app lists its types from the best to the poorest, but Photos puts a JPEG it makes before
+  /// the photo itself when that is a HEIC, a camera's raw file or the like.
   nonisolated private static func fileType(_ p: NSItemProvider) -> String? {
     let types = p.registeredTypeIdentifiers.compactMap { id in UTType(id).map { (id: id, type: $0) } }
-    if let media = types.first(where: { t in [.image, .audiovisualContent, .pdf].contains { t.type.conforms(to: $0) } }) { return media.id }
+    if let media = types.first(where: { t in [.image, .audiovisualContent, .pdf].contains { t.type.conforms(to: $0) } }) {
+      guard media.type == .jpeg else { return media.id }
+      let itself = types.first { $0.type.conforms(to: .image) && ![.jpeg, .png].contains($0.type) && $0.type.preferredFilenameExtension != nil }
+      return (itself ?? media).id
+    }
     let file = p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
     if !file, types.contains(where: { $0.type.conforms(to: .url) || $0.type.conforms(to: .text) }) { return nil }
     return types.first { $0.type.conforms(to: .data) && !$0.type.conforms(to: .url) }?.id ?? (file ? UTType.fileURL.identifier : nil)
@@ -108,6 +114,7 @@ final class Intake: ObservableObject {
   /// The file of `p`, put into `dir` under its own name. The system copies it; an app that gives the picture itself, its bytes
   /// or only the place of a file has it written here.
   nonisolated private static func file(_ p: NSItemProvider, _ type: String, in dir: URL) async -> URL? {
+    if let video = await video(p, in: dir) { return video }
     if type != UTType.fileURL.identifier {
       let copied: URL? = await withCheckedContinuation { done in
         // (the file is gone when the closure returns)
@@ -125,6 +132,15 @@ final class Intake: ObservableObject {
     case let data as Data: return write(data, p.suggestedName, ext, in: dir)
     case let image as UIImage: return image.pngData().flatMap { write($0, p.suggestedName, "png", in: dir) }
     default: return nil
+    }
+  }
+
+  /// A video as it is. Who asks Photos for the file of one in a newer format (HEVC) gets a small copy made for old devices; as an
+  /// asset it is read where it lies, for as long as the asset is there.
+  nonisolated private static func video(_ p: NSItemProvider, in dir: URL) async -> URL? {
+    guard p.canLoadObject(ofClass: AVURLAsset.self) else { return nil }
+    return await withCheckedContinuation { done in
+      _ = p.loadObject(ofClass: AVURLAsset.self) { asset, _ in done.resume(returning: (asset as? AVURLAsset).flatMap { place($0.url, in: dir) }) }
     }
   }
 

@@ -1,8 +1,9 @@
 import XCTest
 
-/// Sharing to Gleanash as a person does it, in the simulator: another app's share sheet, "Gleanash", a folder, a tag, a note,
-/// "Add"; then the app is opened and has it. mobile-tauri/tools/e2e-ios.mjs prepares the simulator and runs this.
-final class ShareTests: XCTestCase {
+/// What takes a finger, in the simulator. Sharing to Gleanash: another app's share sheet, "Gleanash", a folder, a tag, a note,
+/// "Add"; then the app is opened and has it. And a link that leaves the app. mobile-tauri/tools/e2e-ios.mjs prepares the
+/// simulator and runs this.
+final class AppTests: XCTestCase {
   private let app = XCUIApplication()
   private let password = "passw0rd!"
   /// A tag no earlier test made.
@@ -22,13 +23,11 @@ final class ShareTests: XCTestCase {
     try until("the scrapbook is on screen") { try Channel.js("typeof APPUI !== 'undefined' && APPUI.entered") as? Bool == true }
   }
 
-  /// Files from the Photos app, into a folder, with a tag that is new, and a note.
-  func testPicturesFromPhotos() throws {
+  /// A photo of the Photos app, into a folder, with a tag that is new, and a note. It comes as it is: a HEIC, not the JPEG that
+  /// Photos offers first.
+  func testPhotoFromPhotos() throws {
     let folder = try folderNamed("여행")
-    let before = try count()
-    let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
-    photos.launch()
-    openNewestPhoto(photos)
+    let photos = openNewest("사진", "Photo")
     share(in: photos)
 
     tap(photos.buttons["folder"].firstMatch, "the folder's row")
@@ -45,13 +44,28 @@ final class ShareTests: XCTestCase {
     shot("added")
 
     app.activate()
-    try until("the picture is in the scrapbook") { try self.count() == before + 1 }
-    let it = try newest()
-    XCTAssertEqual(it["folders"] as? [String], [folder])
-    XCTAssertEqual(it["tags"] as? [String], [tag])
+    // (found by its tag: a photo that was in the scrapbook already stays one entry)
+    try until("the photo is in the scrapbook") { try self.tagged() != nil }
+    let it = try XCTUnwrap(try tagged())
+    XCTAssert((it["folders"] as? [String] ?? []).contains(folder))
     XCTAssertEqual(it["annotation"] as? String, "from Photos")
+    XCTAssertEqual(it["ext"] as? String, "heic")
     XCTAssertGreaterThan(it["size"] as? Int ?? 0, 0)
     XCTAssertEqual(try waiting(), 0, "nothing stays in the inbox")
+  }
+
+  /// A video of the Photos app comes as it is too, not as the small copy that Photos makes of a HEVC.
+  func testVideoFromPhotos() throws {
+    guard let size = Int(ProcessInfo.processInfo.environment["GLEANASH_TEST_VIDEO"] ?? "") else { throw XCTSkip("no video was put into Photos") }
+    let photos = openNewest("비디오", "Video")
+    share(in: photos)
+    newTag(in: photos)
+    tap(photos.buttons["add"].firstMatch, "add")
+    app.activate()
+    try until("the video is in the scrapbook") { try self.tagged() != nil }
+    let it = try XCTUnwrap(try tagged())
+    XCTAssertEqual(it["ext"] as? String, "mov")
+    XCTAssertEqual(it["size"] as? Int, size)
   }
 
   /// A page from Safari: its address, and the picture the app finds there.
@@ -97,13 +111,35 @@ final class ShareTests: XCTestCase {
     XCTAssertEqual(try count(), before)
   }
 
+  /// The app's own picker: a photo of the library, through the webview's file input.
+  func testPickedPhoto() throws {
+    tap(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label IN {'추가', 'Add'}")).firstMatch, "the add button")
+    tap(app.webViews.buttons.matching(NSPredicate(format: "label IN {'사진·동영상 선택…', 'Choose photos and videos…'}")).firstMatch, "photos and videos")
+    tap(app.buttons.matching(NSPredicate(format: "label IN {'사진 보관함', 'Photo Library'}")).firstMatch, "the photo library")
+    let photo = app.images.matching(NSPredicate(format: "identifier CONTAINS 'PXGGridLayout'")).firstMatch
+    tap(photo, "a photo")
+    tap(app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'완료', '추가', 'Done', 'Add'}")).firstMatch, "done")
+    try until("the app says that it is saved") { try Channel.js("!!document.querySelector('.saved-h')") as? Bool == true }
+    XCTAssertGreaterThan(try count(), 0)
+  }
+
+  /// A link in the app opens in the browser; the page stays where it is.
+  func testALinkOpensInTheBrowser() throws {
+    let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
+    safari.terminate()
+    try Channel.js("closeAll(); document.querySelector('#b-more').click(); 1")
+    let link = app.webViews.links.matching(NSPredicate(format: "label IN {'개인정보처리방침', 'Privacy policy'}")).firstMatch
+    tap(link, "the link to the privacy policy")
+    XCTAssert(safari.wait(for: .runningForeground, timeout: 20), "the browser is in front")
+    app.activate()
+    XCTAssertEqual(try Channel.js("location.href") as? String, "tauri://localhost/")
+  }
+
   /// Without a scrapbook there is nothing to add to: the extension says what to do first.
   func testZWithoutAScrapbook() throws {
     _ = try Channel.call(["cmd": "forget"])
     try until("the extension's list is gone") { try self.names() == nil }
-    let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
-    photos.launch()
-    openNewestPhoto(photos)
+    let photos = openNewest("사진", "Photo")
     tap(photos.buttons.matching(Self.shareButton).firstMatch, "share")
     tapGleanash(in: photos)
     let close = photos.buttons["close"].firstMatch
@@ -117,20 +153,22 @@ final class ShareTests: XCTestCase {
 
   private static let shareButton = NSPredicate(format: "identifier CONTAINS[c] 'share' OR label IN {'공유', 'Share'}")
 
-  private func openNewestPhoto(_ photos: XCUIApplication) {
-    for _ in 0..<12 {
-      // It comes back to where it was: one photo, with its bars.
-      if photos.buttons.matching(Self.shareButton).firstMatch.exists { return }
-      // What it shows the first time it is opened.
+  /// The Photos app with the newest of its photos or videos open; `kind`, `english`: how the grid's labels begin.
+  private func openNewest(_ kind: String, _ english: String) -> XCUIApplication {
+    let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+    photos.launch()
+    let all = photos.images.matching(NSPredicate(format: "identifier CONTAINS 'PXGGridLayout' AND (label BEGINSWITH %@ OR label BEGINSWITH %@)", kind, english))
+    let middle = CGVector(dx: 0.5, dy: 0.5)
+    for _ in 0..<20 where !all.firstMatch.waitForExistence(timeout: 1.5) {
+      // What it says when it is opened first; else it came back to the one it showed last, with its bars or without.
       let next = photos.buttons.matching(NSPredicate(format: "label IN {'계속', '나중에', 'Continue', 'Not Now'}")).firstMatch
-      if next.exists { next.tap() }
-      Thread.sleep(forTimeInterval: 0.5)
-      if !next.exists && photos.images.count > 0 { break }
+      let back = photos.buttons["BackButton"].firstMatch
+      (next.exists ? next : back.exists ? back : photos).coordinate(withNormalizedOffset: middle).tap()
     }
-    if photos.buttons.matching(Self.shareButton).firstMatch.exists { return }
-    let grid = photos.images.matching(NSPredicate(format: "identifier CONTAINS 'PXGGridLayout' OR label CONTAINS '사진' OR label CONTAINS 'Photo'"))
-    XCTAssert(grid.firstMatch.waitForExistence(timeout: 20), photos.debugDescription)
-    grid.element(boundBy: grid.count - 1).tap()
+    XCTAssert(all.firstMatch.exists, photos.debugDescription)
+    all.element(boundBy: all.count - 1).tap()
+    if !photos.buttons.matching(Self.shareButton).firstMatch.waitForExistence(timeout: 5) { photos.coordinate(withNormalizedOffset: middle).tap() }
+    return photos
   }
 
   /// The share sheet of `other`, and Gleanash in it.
@@ -201,10 +239,22 @@ final class ShareTests: XCTestCase {
 
   private func count() throws -> Int { try Channel.call(["cmd": "counts"])["all"] as? Int ?? -1 }
 
+  private func list() throws -> [[String: Any]] {
+    try Channel.call(["cmd": "list", "query": ["view": "all", "sort": "Added"], "offset": 0, "limit": 500])["items"] as? [[String: Any]] ?? []
+  }
+
   private func newest() throws -> [String: Any] {
-    let list = try Channel.call(["cmd": "list", "query": ["view": "all", "sort": "Added"], "offset": 0, "limit": 500])["items"] as? [[String: Any]] ?? []
-    let id = list.max { ($0["added"] as? Double ?? 0) < ($1["added"] as? Double ?? 0) }?["id"] as? String ?? ""
+    let id = try list().max { ($0["added"] as? Double ?? 0) < ($1["added"] as? Double ?? 0) }?["id"] as? String ?? ""
     return try Channel.call(["cmd": "item", "id": id])
+  }
+
+  /// The entry with this test's tag.
+  private func tagged() throws -> [String: Any]? {
+    for x in try list() {
+      let it = try Channel.call(["cmd": "item", "id": x["id"] as? String ?? ""])
+      if (it["tags"] as? [String] ?? []).contains(tag) { return it }
+    }
+    return nil
   }
 
   private func folderNamed(_ name: String) throws -> String {

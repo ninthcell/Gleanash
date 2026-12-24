@@ -1,8 +1,9 @@
-// Sharing to the iPhone app as a person does it, in a simulator of its own (ios/UITests/ShareTests.swift, driven by XCUITest):
-//   - pictures from Photos into a folder, with a new tag and a note
+// The iPhone app where it takes a finger, in a simulator of its own (ios/UITests/AppTests.swift, driven by XCUITest). Sharing:
+//   - a photo from Photos, as it is, into a folder, with a new tag and a note; and a video, as it is
 //   - a page from Safari: its address, and the picture the app finds there
 //   - from the app itself, which stays in front and hears of it at once; and cancelled: nothing comes, nothing is left
 //   - with no scrapbook on the device the share sheet says what to do first
+// And a link in the app opens in the browser.
 // Builds the app (debug, with its test channel) and the web app when there is none. Nobody's simulator is touched: it makes one
 // and deletes it. No input of this Mac is used.
 //
@@ -49,6 +50,10 @@ if (!sim) {
 let failed = true;
 try {
   simctl("bootstatus", sim, "-b");
+  // A video in the iPhone's own format, which a simulator's Photos app has none of.
+  const video = path.join(TMP, "clip.mov");
+  execFileSync("avconvert", ["-s", path.join(ROOT, "src", "testdata", "h264_320x180.mp4"), "-o", video, "-p", "PresetHEVCHighestQuality"], { stdio: "ignore" });
+  simctl("addmedia", sim, video);
   const result = path.join(TMP, "result.xcresult"), log = path.join(TMP, "xcodebuild.log");
   const port = await freePort(), only = arg("--only");
   // (not a synchronous call: the page above is served from here meanwhile)
@@ -57,11 +62,14 @@ try {
     const p = spawn("xcodebuild", [
       "test", "-project", path.join(ROOT, "mobile-tauri", "ios", "Gleanash.xcodeproj"), "-scheme", "Gleanash", "-configuration", "Debug", "-destination", `id=${sim}`,
       "-derivedDataPath", path.join(ROOT, "target", "ios"), "-resultBundlePath", result, "GLEANASH_APP_ID=app.gleanash.dev",
-      ...(only ? [`-only-testing:GleanashUITests/ShareTests/${only}`] : []),
+      ...(only ? [`-only-testing:GleanashUITests/AppTests/${only}`] : []),
     ], {
       stdio: ["ignore", "pipe", "pipe"],
       // (xcodebuild gives a variable named TEST_RUNNER_X to the tests as X)
-      env: { ...process.env, TEST_RUNNER_GLEANASH_TEST_PORT: String(port), TEST_RUNNER_GLEANASH_TEST_PAGE: `http://127.0.0.1:${web.address().port}/page.html` },
+      env: {
+        ...process.env, TEST_RUNNER_GLEANASH_TEST_PORT: String(port), TEST_RUNNER_GLEANASH_TEST_PAGE: `http://127.0.0.1:${web.address().port}/page.html`,
+        TEST_RUNNER_GLEANASH_TEST_VIDEO: String(fs.statSync(video).size),
+      },
     });
     for (const s of [p.stdout, p.stderr]) s.setEncoding("utf8").on("data", (d) => { out += d; });
     p.on("close", done);
