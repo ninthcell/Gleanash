@@ -74,7 +74,9 @@ try {
   await a.js(`document.querySelector("#w-create").click()`);
   await a.js(`document.querySelector("#lib-name").value = "플레이어"; document.querySelector("#pw").value = ${JSON.stringify(PW)}; document.querySelector("#pw2").value = ${JSON.stringify(PW)}; document.querySelector("#lb").click()`);
   check(await a.until(`!!document.querySelector("#fab")`, 60000), "library created");
-  check(await a.until(`!!navigator.serviceWorker.controller`, 30000), "the service worker controls the page");
+  // (step 4 streams through it; when it does not come, what became of its registration is printed)
+  check(await a.until(`!!navigator.serviceWorker.controller`, 30000), "the service worker controls the page",
+    await a.js(`navigator.serviceWorker.getRegistration().then((r) => (r ? { installing: r.installing && r.installing.state, waiting: r.waiting && r.waiting.state, active: r.active && r.active.state } : "no registration"))`));
 
   if (haveVideo) {
     const ids = await a.js(`(async () => {

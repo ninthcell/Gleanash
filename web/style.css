@@ -178,6 +178,8 @@ button, .btn, .rbtn, .pill, .chip, .tab, .d-btn, .cap-btn {
 .mboard .bd-text[contenteditable] { -webkit-touch-callout: default; } /* the text being typed on a board keeps copy and paste */
 /* A drawer row: a long press opens its menu, not the iOS call-out. */
 .drawer .nav { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+/* The PDF reader's bars (their page and find fields are text boxes: selectable, above). */
+.viewer .v-pdf, .viewer .v-pdf-find { -webkit-user-select: none; user-select: none; }
 
 /* ======================================================= 3. base */
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -860,7 +862,7 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
   display: flex; align-items: center; gap: 2px; max-width: calc(100% - 24px); padding: 2px 6px; border-radius: 26px;
   color: #f2f3f5; font-size: 13px; font-variant-numeric: tabular-nums;
   background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .12); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  -webkit-user-select: none; user-select: none; transition: opacity .2s;
+  transition: opacity .2s;
 }
 .viewer .v-pdf-find { bottom: calc(var(--safe-b) + 72px); }
 .viewer .v-pdf[hidden], .viewer .v-pdf-find[hidden] { display: none; }
@@ -873,7 +875,6 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .viewer .v-pdf-page { display: inline-flex; align-items: center; gap: 6px; height: 44px; padding: 0 8px 0 0; color: #e6e8ec; white-space: nowrap; }
 .viewer .v-pdf-page input, .viewer .v-pdf-find input {
   height: 36px; min-height: 0; border: 0; border-radius: 18px; background: rgba(255, 255, 255, .12); color: #f2f3f5; font: inherit; outline: none;
-  -webkit-user-select: text; user-select: text;
 }
 .viewer .v-pdf-page input { width: 3.4em; padding: 0 6px; text-align: center; -moz-appearance: textfield; appearance: textfield; }
 .viewer .v-pdf-page input::-webkit-outer-spin-button, .viewer .v-pdf-page input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
