@@ -796,14 +796,19 @@ The page is untrusted relative to keys: no key, password or bundle leaves
 (§8), and Tauri exposes only `gl`, `gl_json`, `shell` and event listening
 (`desktop-tauri/capabilities/main.json`; no fs/shell/http/dialog plugin).
 Pages are embedded only, under the CSP `default-src 'none'; script-src 'self'
-'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src and media-src
-'self' http://gl.localhost blob: (img also data:); connect-src ipc +
-http://gl.localhost; worker and object 'none'; frame-src
+'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; img-src and media-src
+'self' http://gl.localhost blob: (img also data:); connect-src 'self' ipc +
+http://gl.localhost; worker-src 'self' blob:; object-src 'none'; frame-src 'self'
 https://www.youtube-nocookie.com https://player.bilibili.com
-https://player.vimeo.com https://platform.twitter.com` (the embedded players of link items).
+https://player.vimeo.com https://platform.twitter.com` (`'self'` and `blob:` for the PDF
+frame, web/README.md "PDF"; the sites are the embedded players of link items).
+On macOS `script-src` names `tauri://localhost` too (`tauri.macos.conf.json`): WebKit does not
+match `'self'` to that scheme in a sandboxed frame, and the PDF frame's own script would be refused.
 The window navigates only within
-`http://tauri.localhost` (scheme, host and port exactly; Tauri 2.13 trusts a
-page by scheme and domain alone, whatever its port). No new window is ever opened: the address of a
+`http://tauri.localhost` (macOS: `tauri://localhost`; scheme, host and port exactly; Tauri 2.13 trusts a
+page by scheme and domain alone, whatever its port). That rule is about the top frame; a frame is bound by
+`frame-src` and its `sandbox`. WebView2 asks it about the top frame only; WKWebView asks about frames and new
+windows too, so on macOS the shell passes on the top frame's alone (`mac::rule_for_the_top_frame`). No new window is ever opened: the address of a
 request for one (only a player makes one) goes to the default browser if it is
 `https://` and passes the check of `open_url`; a test run records it as an
 `open_url` mark. The players are other sites' frames and get no command.
@@ -814,12 +819,15 @@ only. For the same reason `freezePrototype` is off in `tauri.conf.json` (a
 frozen `Object.prototype` broke the YouTube and X players); an initialization
 script freezes it in the top frame, the app's page, alone (`app.rs`
 `FREEZE_PROTOTYPE`). `desktop-tauri/tools/e2e-embed.mjs` checks all of this
-on the real sites. Paths: `add`, `upload`,
+on the real sites. On macOS a YouTube link has no player: YouTube refuses one whose page
+sends no Referer, and a page of `tauri://localhost` sends none; its link opens in the browser. Paths: `add`, `upload`,
 `export`, `open`, `create`, `join`, `disk_free`, `eagle_probe`, `eagle_import`, `set_backup` (`dest`), `backup_probe` (`backup`), `new_library_from_backup` (`backup` and `dir`), `move_to_new_library` (`dir`), `export_library` (`dir`), `folder_probe`, `folder_import`, `archive_head`, `archive_probe`, `archive_import` (`path`), `archive_open` (`path` and `dir`) only accept paths the person chose —
 dropped on the window, picked in a `shell` dialog, named on the command line
 (`--library`), or (`open`) the last library — and what is inside them;
 otherwise `not_chosen`. `set_settings`'s `drag_keep_dir` takes a folder chosen in `pick_folder` or `drag_keep_default`. Remote debugging only in test mode
-(`GLEANASH_TEST_CONTROL=1` and a separate profile).
+(`GLEANASH_TEST_CONTROL=1` and a separate profile). WKWebView has no debugging port: a debug build on macOS answers two more
+stdin commands in test mode, `test_eval {js}` (→ `{value}`: the script's value in the page as JSON; `null` for a promise or an
+exception) and `test_shot {path}` (the page, frames included, as a TIFF file); `desktop-tauri/tools/mac-app.mjs` drives the app with them.
 
 ### 11.5 Files in and out
 
