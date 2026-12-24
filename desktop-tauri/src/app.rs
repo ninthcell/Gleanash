@@ -145,7 +145,7 @@ pub async fn shell<R: Runtime>(app: AppHandle<R>, shell: State<'_, Arc<Shell>>, 
     match op.as_str() {
         "info" => {
             let ui = app.state::<Ui<R>>();
-            Ok(json!({"proto": proto::BASE, "app": "gleanash-desktop", "version": env!("CARGO_PKG_VERSION"), "test": shell.test,
+            Ok(json!({"proto": proto::BASE, "app": "gleanash-desktop", "version": gleanash::update::exe_version(), "test": shell.test,
                       "page": shell.args.page, "windows_made": ui.windows_made.load(Ordering::Relaxed), "t0_ms": shell.t0_ms,
                       "invoke": "gl", "events": [crate::app::EV, crate::app::EV_SHELL]}))
         }
@@ -1147,7 +1147,7 @@ fn ask_login_item_now<R: Runtime>(app: &AppHandle<R>, shell: &Arc<Shell>, forced
             return;
         }
         // A test run records the question and shows nothing (`GLEANASH_TEST_REAL_LOGIN_PROMPT=1` shows it).
-        if shell.test && std::env::var("GLEANASH_TEST_REAL_LOGIN_PROMPT").as_deref() != Ok("1") {
+        if gleanash::TEST_HOOKS && shell.test && std::env::var("GLEANASH_TEST_REAL_LOGIN_PROMPT").as_deref() != Ok("1") {
             shell.mark("login_prompt", json!({"shown": false, "test": true}));
             return;
         }
@@ -1380,8 +1380,12 @@ fn mac_policy<R: Runtime>(app: &AppHandle<R>, accessory: bool) {
 }
 
 /// macOS: the app in front. An app that was `Accessory` is not active when the window comes back; the window alone would open behind.
+/// A test's window (`--pos`) leaves the front to whoever has it.
 #[cfg(target_os = "macos")]
 fn mac_activate<R: Runtime>(app: &AppHandle<R>) {
+    if app.try_state::<Arc<Shell>>().is_some_and(|s| s.args.pos.is_some()) {
+        return;
+    }
     let _ = app.run_on_main_thread(|| {
         if let Some(mtm) = objc2::MainThreadMarker::new() {
             #[allow(deprecated)] // `activate()` is macOS 14; the app runs from 13
@@ -1571,7 +1575,7 @@ pub fn make_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, S
         .additional_browser_args(&browser_args)
         .initialization_script(init_script())
         .initialization_script(FREEZE_PROTOTYPE)
-        // Only the embedded pages; links never navigate the app window. (Frames are not asked here.)
+        // Only the embedded pages; links never navigate the app window. (Frames are not asked here; macOS: `mac::rule_for_the_top_frame`.)
         .on_navigation(may_navigate)
         .on_new_window({
             let shell = shell.clone();
@@ -1594,6 +1598,12 @@ pub fn make_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, S
     }
     forget_board(app);
     let w = b.build().map_err(|e| e.to_string())?;
+    #[cfg(target_os = "macos")]
+    crate::mac::rule_for_the_top_frame(&w);
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    if shell.test && shell.args.pos.is_some() {
+        crate::mac::page_test::keep_drawing(&w);
+    }
     shell.mark("window_built", json!({"ms": t.elapsed().as_secs_f64() * 1000.0, "window": n}));
     if let Ok(hwnd) = hwnd_of(&w) {
         win::set_window_icons(hwnd);
@@ -1729,7 +1739,7 @@ fn tray_notice_once<R: Runtime>(app: &AppHandle<R>, shell: &Shell) {
         return;
     }
     // A test run records the notice and never raises the system's permission dialog (`GLEANASH_TEST_REAL_NOTICE=1` does).
-    if shell.test && std::env::var("GLEANASH_TEST_REAL_NOTICE").as_deref() != Ok("1") {
+    if gleanash::TEST_HOOKS && shell.test && std::env::var("GLEANASH_TEST_REAL_NOTICE").as_deref() != Ok("1") {
         shell.mark("tray_notice", json!({"shown": false, "test": true}));
         return;
     }
@@ -1875,6 +1885,10 @@ pub fn exit_clean<R: Runtime>(app: &AppHandle<R>) {
 
 /// The app's builder on `base` (`tauri::Builder::default()`; the tests: `tauri::test::mock_builder()`).
 pub fn builder<R: Runtime>(base: tauri::Builder<R>, the_shell: Arc<Shell>, the_pool: Arc<Pool>) -> tauri::Builder<R> {
+    // macOS: the app comes to the front as it starts, but not when it starts without a window (the login item, `--background`):
+    // the person goes on where they are. Nor does a test's window (`--pos`).
+    #[cfg(target_os = "macos")]
+    let base = base.activate_ignoring_other_apps(!the_shell.args.background && the_shell.args.pos.is_none());
     base
         .manage(the_shell)
         .manage(the_pool)
@@ -1938,7 +1952,7 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
     open_at_start(app, &shell);
     if let Some(events) = stdin_events {
         let a = app.clone();
-        crate::control_stdin::start(shell.clone(), events, move |cmd| match cmd {
+        crate::control_stdin::start(shell.clone(), events, move |cmd, req| match cmd {
             "test_balloon_click" => {
                 let hwnd = a.state::<Ui<R>>().tray_hwnd.load(Ordering::Relaxed);
                 Some(json!({"hwnd": hwnd != 0, "posted": hwnd != 0 && win::test_balloon_click(hwnd)}))
@@ -1970,7 +1984,17 @@ pub fn setup<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<()> {
                 });
                 Some(rx.recv_timeout(Duration::from_secs(20)).unwrap_or(json!({"ok": false, "error": "timeout"})))
             }
-            _ => None,
+            // macOS tests: `js` in the page, or the page as a picture file at `path` (`mac::page_test`; WKWebView has no debugging port).
+            #[cfg(all(target_os = "macos", debug_assertions))]
+            "test_eval" | "test_shot" => Some(match a.get_webview_window(MAIN) {
+                None => json!({"error": "no window"}),
+                Some(w) if cmd == "test_eval" => crate::mac::page_test::eval(&w, arg_str(req, "js")),
+                Some(w) => crate::mac::page_test::shot(&w, arg_str(req, "path").into()),
+            }),
+            _ => {
+                let _ = req; // (only the Mac's debug builds read the request)
+                None
+            }
         });
     }
     if !(shell.args.background && keep_running(&shell)) {

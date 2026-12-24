@@ -33,10 +33,10 @@ import { connect } from "./cdp.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CRATE = path.dirname(HERE), ROOT = path.dirname(CRATE);
-// The web build's number is the root Cargo.toml `[package]` version (the same read web/build.mjs does), so a release
-// bump cannot break the settings check. The program's own `0.1.0 (11)` is the test env's pin and stays typed.
-const WEB_VERSION = (fs.readFileSync(path.join(ROOT, "Cargo.toml"), "utf8").match(/^\[package\][^[]*?^\s*version\s*=\s*"([^"]+)"/m) || [])[1];
-if (!/^\d+\.\d+\.\d+$/.test(WEB_VERSION || "")) { console.error("cannot read the program version from Cargo.toml: " + WEB_VERSION); process.exit(2); }
+// The program and its page carry one version, the root Cargo.toml's `[package]` version (the same read web/build.mjs does), so a
+// release bump cannot break the checks. The release number (11) is the test env's pin and stays typed.
+const VERSION = (fs.readFileSync(path.join(ROOT, "Cargo.toml"), "utf8").match(/^\[package\][^[]*?^\s*version\s*=\s*"([^"]+)"/m) || [])[1];
+if (!/^\d+\.\d+\.\d+$/.test(VERSION || "")) { console.error("cannot read the program version from Cargo.toml: " + VERSION); process.exit(2); }
 const EXE = process.env.GL_EXE || [path.join(ROOT, "target", "debug", "gleanash-desktop.exe"), path.join(ROOT, "target", "release", "gleanash-desktop.exe"), path.join(ROOT, "target", "shell", "release", "gleanash-desktop.exe")].find((p) => fs.existsSync(p));
 if (!EXE) { console.error("no gleanash-desktop.exe (cargo build -p gleanash-desktop, or GL_EXE)"); process.exit(2); }
 const SHOTS = process.argv.includes("--shots");
@@ -200,7 +200,7 @@ async function swapWell() {
   const st = await until(() => { const s = stateFile(S.app); return s && s.swap && s.swap.phase === "healthy" ? s : null; }, 60000, "phase healthy");
   const wellMs = Date.now() - t0;
   check("the new program said it is well", true, { ms: wellMs });
-  check("the record: swapped release, `staged` cleared, `updated` set", st.swap.seq === 12 && st.swap.from_seq === OLD_SEQ && !st.staged && st.updated && st.updated.to === "0.12.0" && st.updated.from === "0.1.0", { swap: st.swap, updated: st.updated });
+  check("the record: swapped release, `staged` cleared, `updated` set", st.swap.seq === 12 && st.swap.from_seq === OLD_SEQ && !st.staged && st.updated && st.updated.to === "0.12.0" && st.updated.from === VERSION, { swap: st.swap, updated: st.updated });
   const ps = procs(S.bin);
   const running = ps.filter((p) => /^gleanash\.exe$/i.test(p.name));
   check("one new program runs from the exe (`--after-update --background`)", running.length === 1 && /--after-update/.test(running[0].cmd) && /--background/.test(running[0].cmd), running.map((p) => p.cmd));
@@ -217,7 +217,7 @@ async function swapWell() {
   await b.event((e) => e.ev === "opened", 90000, "the new program to open the library");
   check("the next start deleted `.old` and the record", !fs.existsSync(S.exe + ".old") && stateFile(S.app).swap === null, stateFile(S.app).swap);
   const us = await b.send("update_status");
-  check("status: `updated` {from, to, notes}, state idle", us.ok && us.result.state === "idle" && us.result.updated && us.result.updated.from === "0.1.0" && us.result.updated.to === "0.12.0" && us.result.updated.notes.en === "Test notes of 12" && us.result.rolled_back === null && us.result.new === null, us.result);
+  check("status: `updated` {from, to, notes}, state idle", us.ok && us.result.state === "idle" && us.result.updated && us.result.updated.from === VERSION && us.result.updated.to === "0.12.0" && us.result.updated.notes.en === "Test notes of 12" && us.result.rolled_back === null && us.result.new === null, us.result);
   const ack = await b.send("update_ack");
   check("update_ack clears it, also on disk", ack.ok && ack.result.updated === null && stateFile(S.app).updated === null, ack.result && ack.result.updated);
   const na = await b.send("update_apply");
@@ -427,7 +427,8 @@ async function windowPath() {
   await c.evaluate(`(() => { openDeskSettings(); return true; })()`);
   await pageUntil(c, `document.querySelector("#settings #s-upd-line")`, 10000);
   const sv = await c.evaluate(`({ build: document.querySelector("#s-build").textContent, line: document.querySelector("#s-upd-line").innerText.trim(), row: !!document.querySelector("#d-update"), auto: document.querySelector("#s-upd-auto").checked })`);
-  check("settings: `Gleanash 0.1.0 (11) · 웹 …` (the test's release number 11)", new RegExp(`^Gleanash 0\\.1\\.0 \\(11\\) · 웹 ${WEB_VERSION.replace(/\./g, "\\.")}-[0-9a-f]+`).test(sv.build), sv.build);
+  const V = VERSION.replace(/\./g, "\\.");
+  check("settings: `Gleanash <version> (11) · 웹 <version>-…` (the test's release number 11)", new RegExp(`^Gleanash ${V} \\(11\\) · 웹 ${V}-[0-9a-f]+`).test(sv.build), sv.build);
   check("settings: status line, menu row and the switch are there", sv.line === "새 버전이 있습니다 0.12.0" && sv.row && sv.auto, sv);
   await c.evaluate(`(() => { document.querySelector("#settings").scrollIntoView(); const g = document.querySelector("#settings #s-upd"); if (g) g.scrollIntoView({ block: "center" }); return true; })()`);
   await shot(c, "update-window-settings");
@@ -458,7 +459,7 @@ async function windowPath() {
   await shot(c, "update-window-notes");
   const acked = await c.evaluate(`DS.update.status()`);
   check("the notice was acknowledged (status: no `updated`, state idle) and is on disk", acked.updated === null && acked.state === "idle" && stateFile(S.app).updated === null, { state: acked.state, updated: acked.updated });
-  check("the settings' version line is the new program's (here the same program: the test env pins release 11)", acked.current && acked.current.seq === 11 && acked.current.version === "0.1.0", acked.current);
+  check("the settings' version line is the new program's (here the same program: the test env pins release 11)", acked.current && acked.current.seq === 11 && acked.current.version === VERSION, acked.current);
   try { c.close(); } catch {}
   await quitRunning(S, "after the window swap");
   R.scenarios.window = { wellMs: Date.now() - t0 };

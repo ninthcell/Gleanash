@@ -351,7 +351,7 @@ mod tests {
         let keep = native("C:\\Users\\x\\Pictures\\Gleanash");
         let in_keep = native("C:\\Users\\x\\Pictures\\Gleanash\\pose.jpg");
         assert!(under_dir(&in_keep, &keep));
-        assert!(under_dir(&native("C:\\Users\\x\\Pictures\\gleanash"), &keep));
+        assert_eq!(under_dir(&native("C:\\Users\\x\\Pictures\\gleanash"), &keep), cfg!(windows)); // (any case, on Windows)
         assert!(under_dir(&in_keep, &native("C:\\Users\\x\\Pictures\\Gleanash\\")));
         assert!(!under_dir(&native("C:\\Users\\x\\Pictures\\Gleanash 2\\pose.jpg"), &keep));
         assert!(!under_dir(&native("C:\\Users\\x\\Pictures\\Other\\pose.jpg"), &keep));

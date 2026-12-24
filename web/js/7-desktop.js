@@ -1580,14 +1580,15 @@ function keepFocus(p) {
 /** Tags and folders: the chosen ones first, then the most used (or those matching the search). */
 function renderFilterLists(p = DK.pop) {
   if (!p) return;
-  const f = S.filters, q = $("#fp-q", p).value.trim().toLowerCase().replace(/^#/, "");
+  const low = (s) => s.toLowerCase().normalize("NFC"); // as the search of items: a name may be stored with its letters apart
+  const f = S.filters, q = low($("#fp-q", p).value.trim()).replace(/^#/, "");
   const cn = DS.counts();
   const LIMIT = 40;
-  const tagAll = (cn.tags || []).filter(([tg]) => !f.tags.includes(tg) && (!q || tg.toLowerCase().includes(q))).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"));
+  const tagAll = (cn.tags || []).filter(([tg]) => !f.tags.includes(tg) && (!q || low(tg).includes(q))).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"));
   const tagRows = [...f.tags.map((tg) => [tg, (cn.tags.find((x) => x[0] === tg) || [tg, 0])[1], true]), ...tagAll.slice(0, LIMIT).map(([tg, c]) => [tg, c, false])];
   const path = (fo) => { const names = [fo.name]; let x = fo; for (let i = 0; i < 8 && x.parent; i++) { x = folderOf(x.parent); if (!x) break; names.unshift(x.name); } return names.join(" / "); };
   const folders = DS.folders().filter((fo) => !isClosed(fo.id));
-  const folAll = folders.filter((fo) => !f.folders.includes(fo.id) && (!q || path(fo).toLowerCase().includes(q))).sort((a, b) => (cn.folders[b.id] || 0) - (cn.folders[a.id] || 0) || a.name.localeCompare(b.name, "ko"));
+  const folAll = folders.filter((fo) => !f.folders.includes(fo.id) && (!q || low(path(fo)).includes(q))).sort((a, b) => (cn.folders[b.id] || 0) - (cn.folders[a.id] || 0) || a.name.localeCompare(b.name, "ko"));
   const folRows = [...f.folders.map((id) => [id, folderOf(id) ? path(folderOf(id)) : t("삭제된 폴더"), true]), ...folAll.slice(0, LIMIT).map((fo) => [fo.id, path(fo), false])];
   const more = (n) => (n > LIMIT ? `<span class="fp-more">${esc(t("{0}개 더 · 찾아서 고르세요", (n - LIMIT).toLocaleString()))}</span>` : "");
   $("#fp-lists", p).innerHTML = `

@@ -39,6 +39,8 @@ image = { version = "0.25", default-features = false, features = ["jpeg", "png",
 ureq = { version = "3", features = ["json"] }
 # The relay pre-check opens one WebSocket with an `Origin` header (src/relaymove.rs); same build as `gleanash-net`.
 tungstenite = { version = "0.29", default-features = false, features = ["handshake", "native-tls"] }
+# Names of files in the form a person types (src/names.rs); in the app already, through `url`.
+icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 dirs = "6"
@@ -81,8 +83,11 @@ core-foundation = "0.10"
 objc2-av-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "AVAsset", "AVAssetImageGenerator", "objc2-core-foundation", "objc2-core-graphics", "objc2-core-media"] }
 objc2-core-media = { version = "0.3", default-features = false, features = ["std", "CMTime"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFCGTypes", "CFData", "CFDictionary", "CFNumber", "CFString"] }
 block2 = "0.6"
+# ImageIO for pictures the image crate does not read (src/wic.rs): the image source and the orientation in its properties;
+# drawn into the same kind of bitmap as a video's frame.
+objc2-image-io = { version = "0.3", default-features = false, features = ["std", "CGImageProperties", "CGImageSource", "objc2-core-graphics"] }
 
 [dev-dependencies]
 # Test keys for the update tests (src/update_tests.rs), as update/tests/update.rs makes them.

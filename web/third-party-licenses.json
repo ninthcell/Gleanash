@@ -3360,6 +3360,27 @@
    "copyright": "Copyright (c) the objc2-foundation authors"
   },
   {
+   "name": "objc2-image-io",
+   "version": "0.3.2",
+   "license": "Zlib OR Apache-2.0 OR MIT",
+   "repository": "https://github.com/madsmtm/objc2",
+   "files": [
+    {
+     "name": "Zlib (standard text)",
+     "text": "bfb1112d49db5b1d"
+    },
+    {
+     "name": "Apache-2.0 (standard text)",
+     "text": "074e6e32c86a4c0e"
+    },
+    {
+     "name": "MIT (standard text)",
+     "text": "25c4576db4a90dda"
+    }
+   ],
+   "copyright": "Copyright (c) the objc2-image-io authors"
+  },
+  {
    "name": "objc2-io-surface",
    "version": "0.3.2",
    "license": "Zlib OR Apache-2.0 OR MIT",

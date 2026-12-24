@@ -25,6 +25,8 @@ Transport and protocol: docs/DESKTOP_IPC.md §11.
 | `tools/e2e-mvhevc.mjs [file…]` | MV-HEVC videos in the shell: two synthetic files (ffmpeg HEVC with the `lhvC` box; `moov` at the end and in front; more files can be named) are dropped in, get a preview and play and seek in the viewer from `gl://`, while the same bytes as a blob URL fail; needs a GPU that decodes HEVC; `GL_EXE`; sweep suite `gui:mvhevc_e2e` |
 | `tools/e2e-avif.mjs [file…]` | pictures the `image` crate does not read: an AVIF, an ICO and a TIFF made with ffmpeg (more files can be named) are dropped in and get their previews at once from Windows WIC (`src/wic.rs`) without the page storing any; an SVG is dropped too: the shell has no decoder for it, so the page rasterizes it in an `<img>` and stores its preview with one `set_preview` (PNG, its own size), with no CSP violation; each has its own size, and the grid shows them from `gl://p/`; `GL_EXE` |
 | `tools/e2e-embed.mjs [shot dir]` | the embedded players of link items against the real sites (needs the network, so no sweep suite): YouTube, Bilibili, Vimeo and X videos play after ▶, a mixed X post's video goes to the browser (recorded only), a player's frame gets no Tauri object and no command; muted window; `GL_EXE` |
+| `tools/e2e-mac.mjs` | (macOS) the Mac app's page in its real WKWebView, a debug build with its window off the screen: a preview of every kind of file, the viewer, the PDF frame, the board's crop key, which navigations the window lets through, the window closed to the menu bar and back; own profile, no network, no input; `--shots`, `--work`, `GL_EXE` (also the sandboxed bundle of `packaging/mac-dev-sandbox.sh`); sweep suite `mac:app` |
+| `tools/mac-app.mjs` | (macOS) starts the debug app and drives it over the control channel for a test (WKWebView has no debugging port): `ask` for commands, `evaluate` and `shot` for the page |
 | `tools/update-swap.mjs` | the app's own update with real processes (docs/DESKTOP_UPDATE.md §3 B): the swap of `gleanash.exe` and the watcher's "well", the new exe dying or never saying it is well (rolled back, the release marked failed), a rename that fails, a running import (`waiting`, forced, waited for); the Run value `GleanashTest-<pid>` is unchanged; tray only (no window, no input), exe copies in a temporary folder, own profile; `GL_EXE`, `--only=well,dies,timeout,locked,job`; sweep suite `desk:update_swap` |
 | `tools/update-measure.ps1` | the four measurements behind the update's design: renaming a running exe, `Zone.Identifier` on a `ureq` download, the swapped exe's streams (SmartScreen's input), Windows Defender (`MpCmdRun -Scan`); results in `results/update-measure-*.json` |
 | `tools/eagle-run.mjs <X.library>` | a real Eagle library imported twice into a temporary library and profile; prints numbers only (counts, time, the shell's memory, sizes) and whether the Eagle folder is unchanged |
@@ -55,8 +57,7 @@ folder.
 
 ### Building on a Mac
 
-The Mac app is a port in progress (App Store, sandbox; some features are still off).
-What builds and runs today is the development build:
+The Mac app is for the Mac App Store: sandboxed, macOS 13 or later, arm64 and x86_64. The development build:
 
 ```
 export PATH="$HOME/.cargo/bin:$PATH"   # rustup's toolchain first: Homebrew's rust has no wasm32-unknown-unknown target
@@ -66,10 +67,13 @@ GLEANASH_APPDATA=$(mktemp -d) cargo run -p gleanash-desktop   # a temporary prof
 ```
 
 - `.cargo/config.toml` sets `MACOSX_DEPLOYMENT_TARGET=13.0` (the lowest macOS of the Mac app); only Apple builds read it.
-- Off on the Mac for now (Windows-only code behind `cfg(windows)`): dragging items out, window opacity, the window
-  icon and snap overlay, the drop target, remembering the key with the
-  Windows account (DPAPI), the Windows shell integrations (recent links, shell thumbnails) and the app's own
-  update. The tests that need them are off there too.
+- `packaging/build-mac.sh --relay wss://…` makes the universal app and the `.pkg` for the store. Its header names the variables
+  for signing; without them the app is signed ad hoc and runs on that Mac only, without `--relay` it has no default relay (no
+  sync until an address is typed into the settings). `packaging/mac-dev-sandbox.sh` puts a development build in a
+  sandboxed bundle with an id of its own, to try what the sandbox allows.
+- Not on the Mac: the app's own update (the store does it), the window icon and snap overlay, the folder that keeps dragged-out
+  files (a drag out hands over file promises, `src/macdrag.rs`) and the player of YouTube links. The tests of these are Windows
+  only. The Keychain stands for DPAPI, ImageIO for WIC, AVFoundation for the shell's thumbnails, `src/mac_drop.rs` for the drop target.
 - On the Mac (`src/mac.rs`): "start at login" is `SMAppService.mainApp` (off until the person agrees; asked once after the
   first scrapbook), the tray is a menu bar icon (template image), closing the window leaves the app running with no Dock icon
   (`Accessory`; every way back to a window sets `Regular`), and the first close posts a `UNUserNotificationCenter` notice. All of
@@ -78,7 +82,8 @@ GLEANASH_APPDATA=$(mktemp -d) cargo run -p gleanash-desktop   # a temporary prof
   login question and the notice as marks without showing them (`GLEANASH_TEST_REAL_LOGIN_PROMPT=1`, `GLEANASH_TEST_REAL_NOTICE=1`
   show them, the second raises the system's permission dialog); `GLEANASH_TEST_LOGIN_TIME=<epoch s>` stands for the log-in time
   of the "was this start the login item's" check.
-- `tools/sweep` does not run on a Mac yet (§6.3); the Windows check runs on renderpc.
+- `node tools/sweep.mjs affected` runs on a Mac: the Rust tests as `mac:rust`, the app as `mac:app`, its sync with
+  Gleanash Go as `web:desktop_e2e`, and the browser tests in Chrome; the suites that need Windows are skipped and counted.
 
 Arguments: `--background` (tray only, as at sign-in), `--demo` (the demo
 library), `--library DIR

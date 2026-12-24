@@ -28,7 +28,6 @@ fn main() {
     if argv.iter().any(|a| a == gleanash::erase::ARG) {
         std::process::exit(gleanash::erase::helper_main(&argv));
     }
-    gleanash::update::set_exe_version(env!("CARGO_PKG_VERSION"));
     let mut args = Args::parse(std::env::args().skip(1));
     args.test_defaults();
     // macOS: `SMAppService` starts the app without `--background`; a start right after the log-in with the login item on is taken

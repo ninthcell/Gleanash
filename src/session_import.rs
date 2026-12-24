@@ -203,13 +203,16 @@ impl Session {
     /// Have the folders `want`: a folder `known` names (an earlier import)
     /// if it is still there, else one with the same name under the same
     /// parent that existed before and no other source folder took, else a
-    /// new one. Folders inside a locked folder not open now are not used.
-    /// Every new folder in one commit.
+    /// new one. The same name is one that looks the same (`names::composed`;
+    /// a folder may be stored with the letters of its name apart), the one
+    /// spelled exactly so first. Folders inside a locked folder not open now
+    /// are not used. Every new folder in one commit.
     pub(crate) fn import_folders(&self, want: &[EFolder], known: &BTreeMap<String, String>) -> Result<FolderPlan, ImportErr> {
         let keys = self.keys();
         let before = self.store.with(|rep| self.folder_docs(&keys, rep));
         let tree = Tree::build(&before);
         let usable = |gid: &str| tree.folders.contains_key(gid) && tree.locks_of(&[gid.to_string()]).iter().all(|k| keys.vaults.contains_key(k));
+        let have: Vec<_> = tree.folders.values().map(|v| (crate::names::composed(&v.name), v)).collect();
         let mut plan = FolderPlan::default();
         let mut claimed: HashSet<String> = known.values().filter(|g| before.contains_key(*g)).cloned().collect();
         let mut new: Vec<(String, String, Option<String>)> = vec![];
@@ -221,7 +224,9 @@ impl Session {
                 plan.reused += 1;
                 continue;
             }
-            let found = tree.folders.values().find(|v| v.name == f.name && v.parent == parent && !claimed.contains(&v.id) && usable(&v.id)).map(|v| v.id.clone());
+            let name = crate::names::composed(&f.name);
+            let same = have.iter().filter(|(n, v)| *n == name && v.parent == parent && !claimed.contains(&v.id) && usable(&v.id));
+            let found = same.min_by_key(|(_, v)| v.name != f.name).map(|(_, v)| v.id.clone());
             if let Some(g) = found {
                 claimed.insert(g.clone());
                 plan.map.insert(f.eid.clone(), g);
@@ -229,7 +234,7 @@ impl Session {
                 continue;
             }
             let gid = gleanash_store::new_id();
-            new.push((gid.clone(), f.name.clone(), parent));
+            new.push((gid.clone(), name, parent));
             plan.map.insert(f.eid.clone(), gid);
             plan.created += 1;
         }
@@ -345,7 +350,7 @@ impl Session {
         let doc = {
             let mut c = lock(&self.clock);
             let now = now_ms();
-            let name = if m.name.trim().is_empty() { stem } else { m.name.clone() };
+            let name = if m.name.trim().is_empty() { stem } else { crate::names::composed(&m.name) };
             let mut d = ItemDoc::new(&name, file, &mut c, now);
             for f in &m.folders {
                 d.add_folder(f, &mut c, now);

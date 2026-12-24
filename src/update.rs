@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 // ---------------------------------------------------------------- build values
@@ -98,16 +98,10 @@ pub fn platform() -> String {
     format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
 }
 
-static EXE_VERSION: OnceLock<String> = OnceLock::new();
-
-/// The desktop program tells its own version (`desktop-tauri`'s crate version);
-/// without it this library's version is shown.
-pub fn set_exe_version(v: &str) {
-    let _ = EXE_VERSION.set(v.to_string());
-}
-
+/// The version of the app: the root crate's, which a release raises (the page's build number has it too; the shell's own crate
+/// stays at 0.1.0).
 pub fn exe_version() -> String {
-    EXE_VERSION.get().cloned().unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_string())
+    env!("CARGO_PKG_VERSION").to_string()
 }
 
 /// How this process was started: by the person or the system, or by the watcher right after a swap.

@@ -37,8 +37,9 @@ pub type Sink = Arc<dyn Fn(Reply) + Send + Sync>;
 /// its palette and the share of each palette colour.
 pub type MadePreview = (Vec<u8>, u32, u32, Vec<[u8; 3]>, Vec<u8>);
 
-/// Make a preview on this computer: with the `image` crate, else (on Windows)
-/// with WIC for the formats it does not read (TIFF, AVIF, HEIC, JXL, ICO).
+/// Make a preview on this computer: with the `image` crate, else with the system's
+/// decoder (`wic`: WIC on Windows, ImageIO on macOS) for the formats it does not
+/// read (TIFF, AVIF, HEIC, JXL, ICO).
 pub fn make_preview(bytes: &[u8]) -> Option<MadePreview> {
     upright(bytes).and_then(|img| preview_of(&img)).or_else(|| preview_of(&crate::wic::decode(bytes)?))
 }

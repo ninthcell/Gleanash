@@ -1,5 +1,5 @@
 // The real desktop program and the real built web app, end to end: the
-// desktop exe (debug build of the Tauri app, its own profile through
+// desktop program (Windows or macOS; debug build of the Tauri app, its own profile through
 // GLEANASH_APPDATA, driven through its test-only control channel,
 // desktop-tauri/src/control_stdin.rs over the dispatcher src/control.rs,
 // docs/DESKTOP_IPC.md), the web app as deployed (web/build.mjs, CSP from
@@ -22,12 +22,14 @@
 //  7. the library password changed in the browser: the desktop's next open
 //     refuses the old password and takes the new one
 //  8. the desktop restarted with --background (key remembered with DPAPI in
-//     its profile) reconnects and gets an edit made while it was off
+//     its profile; on a Mac with the password, as the Keychain is locked in an
+//     ssh session) reconnects and gets an edit made while it was off
 //  9. the reverse direction: a second browser creates a library and shows
 //     "기기 추가"; a second desktop joins with --join and gets its picture
 //
-//   node web/tests/desktop_e2e.mjs [browser.exe] [--port 8891] [--desktop path\to\gleanash.exe] [--only 1,2,…]
-// Without --desktop, `cargo build -p gleanash-desktop` (debug) is run first.
+//   node web/tests/desktop_e2e.mjs [browser.exe] [--port 8891] [--desktop path\to\gleanash.exe] [--work DIR]
+// Without --desktop, `cargo build -p gleanash-desktop` (debug) is run first. --work: where the desktop's folders and
+// pictures go (default: the temp folder). The sandboxed bundle of packaging/mac-dev-sandbox.sh needs one inside its container.
 // DESK_LOG=1 prints the desktop's stderr; E2E_VISIBLE=1 runs it with its window
 // shown (no --background) to watch it.
 import { spawn, spawnSync } from "node:child_process";
@@ -65,20 +67,23 @@ function png(w, h, seed) {
 }
 
 // ---------------------------------------------------------------- setup
+const MAC = process.platform === "darwin";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "gleanash-e2e-"));
+if (arg("work")) fs.mkdirSync(arg("work"), { recursive: true });
+const work = arg("work") ? fs.mkdtempSync(path.join(arg("work"), "gleanash-e2e-")) : tmp;
 const OUT = path.join(tmp, "dist");
 const relayUrl = `ws://127.0.0.1:${PORT}`;
 let DESK = arg("desktop", "");
 if (!DESK) {
   const b = spawnSync("cargo", ["build", "-p", "gleanash-desktop"], { cwd: ROOT, encoding: "utf8" });
   if (b.status !== 0) { console.error(b.stderr); process.exit(1); }
-  DESK = path.join(ROOT, "target", "debug", "gleanash-desktop.exe");
+  DESK = path.join(ROOT, "target", "debug", process.platform === "win32" ? "gleanash-desktop.exe" : "gleanash-desktop");
 }
 const r = spawnSync(process.execPath, [path.join(ROOT, "web", "build.mjs"), "--dev-create", `--out=${OUT}`, `--relay=${relayUrl}`], { encoding: "utf8" });
 if (r.status !== 0) { console.error(r.stderr); process.exit(1); }
 console.log("  " + r.stdout.trim());
 const PICS = { d1: png(320, 240, 1), d2: png(240, 320, 2), d3: png(500, 300, 3), web: png(400, 300, 4), b1: png(260, 260, 5) };
-for (const [k, b] of Object.entries(PICS)) fs.writeFileSync(path.join(tmp, k + ".png"), b);
+for (const [k, b] of Object.entries(PICS)) fs.writeFileSync(path.join(work, k + ".png"), b);
 // The "web address" of step 6. The desktop refuses local addresses; GLEANASH_TEST_FETCH_ALLOW lets this one through (src/fetch.rs).
 const img = http.createServer((req, res) => { if (req.url === "/pic.png") { res.writeHead(200, { "Content-Type": "image/png" }); res.end(PICS.web); } else { res.statusCode = 404; res.end(); } });
 await new Promise((ok) => img.listen(0, "127.0.0.1", ok));
@@ -86,9 +91,9 @@ const IMG_URL = `http://127.0.0.1:${img.address().port}/pic.png`;
 
 // ---------------------------------------------------------------- the desktop program
 const desktops = [];
-/** Start the desktop exe with its own profile; `cmd()` sends a control command, `ev()` waits for an event. */
+/** Start the desktop program with its own profile; `cmd()` sends a control command, `ev()` waits for an event. */
 function startDesktop(name, args) {
-  const app = path.join(tmp, name + "-appdata");
+  const app = path.join(work, name + "-appdata");
   if (!fs.existsSync(app)) {
     fs.mkdirSync(app, { recursive: true });
     // No "still running in the tray" balloon on this machine's screen.
@@ -147,7 +152,7 @@ const noProblems = async (t, what) => {
   check(csp === "[]" && !t.errors.length, `${what}: no script errors or CSP violations`, { csp, errors: t.errors });
 };
 
-const LIB = path.join(tmp, "desk-lib");
+const LIB = path.join(work, "desk-lib");
 let D, A, a;
 try {
   // ---------------------------------------------------------------- 1. desktop creates, browser joins
@@ -156,8 +161,8 @@ try {
   D = startDesktop("desk", ["--library", LIB, "--password", PW1, "--create", "E2E 스크랩북"]);
   check(await loaded(D), "desktop: library created and open (hidden in the tray, no window)", D.log.slice(-5));
   T["desktop: start + create (key derivation)"] = Date.now() - t0;
-  const D1 = await D.run({ cmd: "add", path: path.join(tmp, "d1.png") });
-  const D2 = await D.run({ cmd: "add", path: path.join(tmp, "d2.png") });
+  const D1 = await D.run({ cmd: "add", path: path.join(work, "d1.png") });
+  const D2 = await D.run({ cmd: "add", path: path.join(work, "d2.png") });
   check(D1 && D2, "desktop: two pictures added");
   await D.run({ cmd: "pair_offer" });
   const code = (await D.ev((e) => e.ev === "pair_code" || e.ev === "pair_failed", 30000)) || {};
@@ -185,7 +190,7 @@ try {
   // ---------------------------------------------------------------- 2. desktop → browser
   console.log("2: a picture added on the desktop");
   t0 = Date.now();
-  const D3 = await D.run({ cmd: "add", path: path.join(tmp, "d3.png") });
+  const D3 = await D.run({ cmd: "add", path: path.join(work, "d3.png") });
   check(await a.until(`!!itemById(${JSON.stringify(D3)})`, 30000), "browser: the item arrived");
   T["desktop add → item in the browser"] = Date.now() - t0;
   check(await cardShown(a, D3), "browser: its preview shows in the grid (fetched from the desktop)");
@@ -295,8 +300,8 @@ try {
   // ---------------------------------------------------------------- 8. --background restart
   console.log("8: the desktop restarted with --background");
   t0 = Date.now();
-  D = startDesktop("desk", ["--library", LIB]);
-  check(await loaded(D), "desktop: opened without a password (key remembered with DPAPI in its profile)", (await D.state()).start);
+  D = startDesktop("desk", ["--library", LIB, ...(MAC ? ["--password", PW2] : [])]);
+  check(await loaded(D), MAC ? "desktop: opened again" : "desktop: opened without a password (key remembered with DPAPI in its profile)", (await D.state()).start);
   check(deviceBeforeQuit && (await D.state()).device === deviceBeforeQuit, "desktop: a clean restart keeps the device id");
   check(await until(async () => (await dItem(D, D2) || {}).name === "edited while the desktop was off", 60000), "desktop: reconnected and got the edit made while it was off", (await D.state()).sync);
   check(await converged(a, D, 30000), "converged again");
@@ -318,7 +323,7 @@ try {
   check(await b.until(`!!document.querySelector("#pair-code") && document.querySelector("#add-device h3").textContent === "기기 추가"`, 30000), "browser B: '기기 추가' shows a code");
   const bcode = await b.js(`document.querySelector("#pair-code").textContent`);
   t0 = Date.now();
-  const E = startDesktop("desk2", ["--library", path.join(tmp, "desk2-lib"), "--password", PWB, "--join", bcode]);
+  const E = startDesktop("desk2", ["--library", path.join(work, "desk2-lib"), "--password", PWB, "--join", bcode]);
   check(await loaded(E, 90000), "desktop 2: joined with --join and the password", (await E.state() || {}).start);
   check(await b.until(`!!document.querySelector("#pair-ok")`, 15000), "browser B: the offer was used and confirmed");
   check(await converged(b, E, 90000), "desktop 2 and browser B converged", await syncSt(b));
@@ -345,6 +350,7 @@ try {
   img.close();
   await relay.stop();
   await rmrf(tmp);
+  if (work !== tmp) await rmrf(work);
 }
 console.log("timings (ms): " + JSON.stringify(T));
 console.log(fails ? `${fails} FAILED` : "all checks passed");

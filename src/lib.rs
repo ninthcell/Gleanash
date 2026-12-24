@@ -14,6 +14,7 @@ pub fn test_mode() -> bool {
 #[macro_use]
 pub mod i18n;
 pub mod listing;
+mod names;
 #[cfg(target_os = "macos")]
 pub mod keychain;
 #[cfg(target_os = "macos")]

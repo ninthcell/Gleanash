@@ -21,19 +21,20 @@
 const VP = {
   queue: [], tried: new Set(), failed: new Set(), why: new Map(), visible: new Set(),
   busy: false, timer: 0, results: [], flushTimer: 0, gap: 300,
+  pdfMs: 60000, // how long a PDF gets to open and draw its first page: one that never answers must not hold up the rest
 };
 
 /** Largest picture or PDF whose preview is made here: it is read whole and decoded in this page. */
 const PAGE_PICTURE_MAX = 64 * 1024 * 1024;
 
 /** Pictures the desktop's WebView2 (Chromium) never decodes: reading their originals there would only fail.
- *  Safari decodes them, so the web app still tries. */
+ *  Safari and the Mac app's WKWebView decode them, so the web app and the Mac app still try. */
 const WEBVIEW_UNREADABLE = new Set(["image/heic", "image/heif", "image/tiff"]);
 
 /** A picture the page may make a preview of (not a board, a link or a clip; not too big). */
 const pagePicture = (it) =>
   (it.mime || "").startsWith("image/") && !it.board && !it.clip && it.ext !== "url" && (it.size || 0) <= PAGE_PICTURE_MAX &&
-  !(DS.kind === "tauri" && WEBVIEW_UNREADABLE.has(it.mime));
+  !(DS.kind === "tauri" && !MAC && WEBVIEW_UNREADABLE.has(it.mime));
 
 /** A PDF the page may make a preview of (no board or clip; not too big). */
 const pagePdf = (it) => isPdf(it) && !it.board && !it.clip && !it.pending && (it.size || 0) <= PAGE_PICTURE_MAX;
@@ -52,7 +53,7 @@ async function pagePicturePreview(it, out) {
 
 /** A PDF's first page as its preview (a PNG at preview size, with the first page's shape): from the original held
  *  here. undefined when the original is not here, null when the document cannot be opened or drawn (a password, a
- *  damaged file). The offscreen frame is closed before returning. */
+ *  damaged file, no answer in time). The offscreen frame is closed before returning. */
 async function pagePdfPreview(it, out) {
   const blob = await DS.heldPicture(it);
   if (!blob) return undefined;
@@ -67,6 +68,7 @@ async function pagePdfPreview(it, out) {
     onPassword: () => fail("password"),
     onError: (code) => fail(code),
   });
+  const late = setTimeout(() => fail("timeout"), VP.pdfMs);
   try {
     await Promise.race([h.ready, failed]);
     const t = await Promise.race([h.thumbSize(PREVIEW_MAX), failed]);
@@ -78,6 +80,7 @@ async function pagePdfPreview(it, out) {
     out.why = "pdf: " + ((e && (e.code || e.message)) || e);
     return null;
   } finally {
+    clearTimeout(late);
     h.close();
   }
 }
