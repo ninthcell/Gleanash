@@ -482,12 +482,15 @@ function openAddSheet() {
   const sh = openSheet(`<h3>${t("추가")}</h3>
     <div class="list">
       <button class="nav st" id="a-files">${ico("image")}<span class="lbl">${t("사진·동영상 선택…")}</span></button>
+      ${APP() ? `<button class="nav st" id="a-docs">${ico("plus")}<span class="lbl">${t("파일 추가…")}</span></button>` : ""}
       <button class="nav st" id="a-paste">${ico("paste")}<span class="lbl">${t("붙여넣기")}</span></button>
       <button class="nav st" id="a-url">${ico("link")}<span class="lbl">${t("웹 주소에서 가져오기…")}</span></button>
       <button class="nav st" id="a-board">${ico("board")}<span class="lbl">${t("새 보드")}</span></button>
     </div>
     ${DESK() ? "" : `<div class="list" style="margin-top:10px"><button class="nav st" id="a-folder">${ico("folder")}<span class="lbl">${t("폴더 가져오기…")}</span></button></div>`}`, null, { label: t("추가") });
-  $("#a-files", sh).onclick = () => { $("#picker").click(); closeTop(); };
+  $("#a-files", sh).onclick = () => { if (APP()) appPickPhotos(); else $("#picker").click(); closeTop(); }; // (5k-app.js)
+  const docs = $("#a-docs", sh); // the webview's own picker: files, the camera
+  if (docs) docs.onclick = () => { $("#picker").click(); closeTop(); };
   $("#a-paste", sh).onclick = () => { closeTop(); setTimeout(() => pasteButton(), 300); };
   $("#a-url", sh).onclick = () => { closeTop(); setTimeout(() => phoneImportUrlAsk().catch((e) => toast(e.message, "err")), 300); };
   $("#a-board", sh).onclick = () => { closeTop(); whenSettled(() => boardCreate()); }; // 8d-board-add.js

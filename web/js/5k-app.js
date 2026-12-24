@@ -194,6 +194,14 @@ async function appShared({ ids = [], errors = [], adding = 0 }) {
 /** After an add: what only this device has is said, the first few times (an archive has everything anyway). */
 function appAdded() { if (DS.me().role !== "archive") noteOnlyHereAdded(); }
 
+/** Photos and videos from the system's picker, as they are in the library. */
+async function appPickPhotos() {
+  try {
+    const files = await DS.pickPhotos();
+    if (files.length) await uploadFiles(files, uploadDefaults());
+  } catch (e) { toast(String((e && e.message) || e), "err"); }
+}
+
 /** Web addresses: this device fetches what is behind them (a picture, a page's preview, a paper). Ends with the "saved" sheet. */
 async function appAddAddresses(urls, meta = {}) {
   const pr = lateProgress({ title: "u-title", bar: "u-bar", name: "u-name" }, urls.length, (n) => t("가져오는 중… {0}/{1}", n, urls.length));

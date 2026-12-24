@@ -27,7 +27,7 @@ final class AppTests: XCTestCase {
   /// Photos offers first.
   func testPhotoFromPhotos() throws {
     let folder = try folderNamed("여행")
-    let photos = openNewest("사진", "Photo")
+    let photos = openInPhotos(Self.heic)
     share(in: photos)
 
     tap(photos.buttons["folder"].firstMatch, "the folder's row")
@@ -56,8 +56,8 @@ final class AppTests: XCTestCase {
 
   /// A video of the Photos app comes as it is too, not as the small copy that Photos makes of a HEVC.
   func testVideoFromPhotos() throws {
-    guard let size = Int(ProcessInfo.processInfo.environment["GLEANASH_TEST_VIDEO"] ?? "") else { throw XCTSkip("no video was put into Photos") }
-    let photos = openNewest("비디오", "Video")
+    let size = try videoSize()
+    let photos = openInPhotos(Self.video)
     share(in: photos)
     newTag(in: photos)
     tap(photos.buttons["add"].firstMatch, "add")
@@ -111,16 +111,34 @@ final class AppTests: XCTestCase {
     XCTAssertEqual(try count(), before)
   }
 
-  /// The app's own picker: a photo of the library, through the webview's file input.
-  func testPickedPhoto() throws {
+  /// "Choose photos and videos" in the app: a photo and a video of the library, both as they are. First it is closed again.
+  func testPickedPhotos() throws {
+    let size = try videoSize()
     tap(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label IN {'추가', 'Add'}")).firstMatch, "the add button")
-    tap(app.webViews.buttons.matching(NSPredicate(format: "label IN {'사진·동영상 선택…', 'Choose photos and videos…'}")).firstMatch, "photos and videos")
-    tap(app.buttons.matching(NSPredicate(format: "label IN {'사진 보관함', 'Photo Library'}")).firstMatch, "the photo library")
-    let photo = app.images.matching(NSPredicate(format: "identifier CONTAINS 'PXGGridLayout'")).firstMatch
-    tap(photo, "a photo")
+    let choose = app.webViews.buttons.matching(NSPredicate(format: "label IN {'사진·동영상 선택…', 'Choose photos and videos…'}")).firstMatch
+    tap(choose, "photos and videos")
+    let photo = app.images.matching(Self.heic).firstMatch
+    XCTAssert(photo.waitForExistence(timeout: 20), "the picker is there")
+    tap(app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'취소', '닫기', 'Cancel', 'Close'}")).firstMatch, "cancel")
+    XCTAssert(photo.waitForNonExistence(timeout: 10))
+
+    tap(app.webViews.descendants(matching: .any).matching(NSPredicate(format: "label IN {'추가', 'Add'}")).firstMatch, "the add button")
+    tap(choose, "photos and videos")
+    tap(photo, "the photo")
+    tap(app.images.matching(Self.video).firstMatch, "the video")
+    shot("picker")
     tap(app.navigationBars.buttons.matching(NSPredicate(format: "label IN {'완료', '추가', 'Done', 'Add'}")).firstMatch, "done")
-    try until("the app says that it is saved") { try Channel.js("!!document.querySelector('.saved-h')") as? Bool == true }
-    XCTAssertGreaterThan(try count(), 0)
+    var ids: [String] = []
+    try until("the app says what it saved") {
+      let shown = try Channel.js("JSON.stringify([...document.querySelectorAll('.shared-thumbs [data-t]')].map((e) => e.dataset.t))") as? String ?? "[]"
+      ids = (try JSONSerialization.jsonObject(with: Data(shown.utf8)) as? [String]) ?? []
+      return ids.count == 2
+    }
+    XCTAssert(photo.waitForNonExistence(timeout: 10))
+    shot("picked")
+    let items = try ids.map { try Channel.call(["cmd": "item", "id": $0]) }
+    XCTAssertEqual(items.map { $0["ext"] as? String }, ["heic", "mov"], "in the order they were picked")
+    XCTAssertEqual(items[1]["size"] as? Int, size)
   }
 
   /// A link in the app opens in the browser; the page stays where it is.
@@ -139,7 +157,7 @@ final class AppTests: XCTestCase {
   func testZWithoutAScrapbook() throws {
     _ = try Channel.call(["cmd": "forget"])
     try until("the extension's list is gone") { try self.names() == nil }
-    let photos = openNewest("사진", "Photo")
+    let photos = openInPhotos(Self.heic)
     tap(photos.buttons.matching(Self.shareButton).firstMatch, "share")
     tapGleanash(in: photos)
     let close = photos.buttons["close"].firstMatch
@@ -153,24 +171,43 @@ final class AppTests: XCTestCase {
 
   private static let shareButton = NSPredicate(format: "identifier CONTAINS[c] 'share' OR label IN {'공유', 'Share'}")
 
-  /// The Photos app with the newest of its photos or videos open; `kind`, `english`: how the grid's labels begin.
-  private func openNewest(_ kind: String, _ english: String) -> XCUIApplication {
-    let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
-    photos.launch()
-    let all = photos.images.matching(NSPredicate(format: "identifier CONTAINS 'PXGGridLayout' AND (label BEGINSWITH %@ OR label BEGINSWITH %@)", kind, english))
-    let middle = CGVector(dx: 0.5, dy: 0.5)
-    for _ in 0..<20 where !all.firstMatch.waitForExistence(timeout: 1.5) {
-      // What it says when it is opened first; else it came back to the one it showed last, with its bars or without.
-      let next = photos.buttons.matching(NSPredicate(format: "label IN {'계속', '나중에', 'Continue', 'Not Now'}")).firstMatch
-      let back = photos.buttons["BackButton"].firstMatch
-      (next.exists ? next : back.exists ? back : photos).coordinate(withNormalizedOffset: middle).tap()
-    }
-    XCTAssert(all.firstMatch.exists, photos.debugDescription)
-    all.element(boundBy: all.count - 1).tap()
-    if !photos.buttons.matching(Self.shareButton).firstMatch.waitForExistence(timeout: 5) { photos.coordinate(withNormalizedOffset: middle).tap() }
-    return photos
+  /// In the grid of the Photos app and of the picker: the one HEIC among a simulator's photos, and a video (e2e-ios.mjs).
+  private static let heic = NSPredicate(format: "identifier CONTAINS 'PXGGridLayout' AND label CONTAINS '2018'")
+  private static let video = NSPredicate(format: "identifier CONTAINS 'PXGGridLayout' AND (label BEGINSWITH '비디오' OR label BEGINSWITH 'Video')")
+
+  /// The bytes of the video that was put into the library.
+  private func videoSize() throws -> Int {
+    guard let size = Int(ProcessInfo.processInfo.environment["GLEANASH_TEST_VIDEO"] ?? "") else { throw XCTSkip("no video was put into the photo library") }
+    return size
   }
 
+  /// The Photos app with one of its photos or videos open.
+  private func openInPhotos(_ which: NSPredicate) -> XCUIApplication {
+    let photos = XCUIApplication(bundleIdentifier: "com.apple.mobileslideshow")
+    photos.launch()
+    let one = photos.images.matching(which).firstMatch, share = photos.buttons.matching(Self.shareButton).firstMatch
+    let next = photos.buttons.matching(NSPredicate(format: "label IN {'계속', '나중에', 'Continue', 'Not Now'}")).firstMatch
+    let back = photos.buttons["BackButton"].firstMatch
+    var opened = false
+    for _ in 0..<30 {
+      Thread.sleep(forTimeInterval: 0.8)
+      if next.exists {
+        // What it says over its photos when it is opened first.
+        next.tap()
+        opened = false
+      } else if opened, share.exists {
+        return photos
+      } else if !opened, one.exists {
+        one.tap()
+        opened = true
+      } else {
+        // It came back to the one it showed last; a tap brings bars that are hidden.
+        (!opened && back.exists ? back : photos).coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+      }
+    }
+    XCTFail(photos.debugDescription)
+    return photos
+  }
   /// The share sheet of `other`, and Gleanash in it.
   private func share(in other: XCUIApplication) {
     tap(other.buttons.matching(Self.shareButton).firstMatch, "share")

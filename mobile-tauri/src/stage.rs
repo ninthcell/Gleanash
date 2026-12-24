@@ -2,7 +2,8 @@
 //!
 //! The page has a picked file as a `File`, never as a path, and the dispatcher adds files by path. So the page asks for a
 //! token ([`Stage::begin`]), sends the bytes in pieces ([`Stage::append`]), and names the token in `upload`; the shell
-//! turns it into the path ([`Stage::take`]) and removes the file once `upload` has answered ([`Stage::drop_file`]). The bytes are
+//! turns it into the path ([`Stage::take`]) and removes the file once `upload` has answered ([`Stage::drop_file`]). What comes
+//! from the system's photo picker is written here by the system itself ([`Stage::folder`], [`Stage::adopt`]). The bytes are
 //! the person's own picture, not sealed yet: they lie in the app's temporary folder for as long as the add takes, and what
 //! a stopped app left goes at the next start ([`Stage::new`]).
 
@@ -62,6 +63,24 @@ impl Stage {
         Ok(())
     }
 
+    /// A new folder, for one file that someone else writes into it ([`Stage::adopt`]). Answers its token too.
+    pub fn folder(&self) -> Result<(String, PathBuf), String> {
+        let token = gleanash_store::new_id();
+        let dir = self.dir.join(&token);
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        lock(&self.files).insert(token.clone(), Staged { path: dir.join("file"), len: 0 });
+        Ok((token, dir))
+    }
+
+    /// The file in the folder of `token` is `path`.
+    pub fn adopt(&self, token: &str, path: &Path) -> Result<(), String> {
+        let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+        let mut files = lock(&self.files);
+        let f = files.get_mut(token).filter(|f| f.path.parent() == path.parent()).ok_or("no such file")?;
+        *f = Staged { path: path.to_path_buf(), len };
+        Ok(())
+    }
+
     /// Where the file is.
     pub fn take(&self, token: &str) -> Option<PathBuf> {
         lock(&self.files).get(token).map(|f| f.path.clone())
@@ -95,6 +114,22 @@ mod tests {
         s.drop_file(&t);
         assert!(!p.exists() && s.take(&t).is_none());
         assert!(s.append(&t, 5, b"x").is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_written_by_the_system_is_taken_from_its_own_folder_only() {
+        let dir = std::env::temp_dir().join(format!("gl-stage-{}", gleanash_store::new_id()));
+        let s = Stage::new(dir.clone());
+        let ((a, at), (b, bt)) = (s.folder().unwrap(), s.folder().unwrap());
+        std::fs::write(at.join("IMG_1.HEIC"), b"abc").unwrap();
+        assert!(s.adopt(&b, &at.join("IMG_1.HEIC")).is_err(), "another one's");
+        assert!(s.adopt(&a, &at.join("IMG_2.HEIC")).is_err(), "not there");
+        s.adopt(&a, &at.join("IMG_1.HEIC")).unwrap();
+        assert_eq!(s.take(&a).unwrap(), at.join("IMG_1.HEIC"));
+        s.drop_file(&a);
+        s.drop_file(&b);
+        assert!(!at.exists() && !bt.exists() && s.take(&a).is_none());
         let _ = std::fs::remove_dir_all(dir);
     }
 }

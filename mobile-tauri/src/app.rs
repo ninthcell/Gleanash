@@ -1,7 +1,8 @@
 //! The Tauri side: the start, commands, events, the window, and the app's life cycle as iOS tells it.
 //!
-//! What needs UIKit is Swift, in `ios/App/` ([`swift`]): the share sheet, the background time, the webview's own settings.
-//! The two sides call each other through plain C functions (`ios/App/Bridge.h`).
+//! What needs UIKit is Swift, in `ios/App/` ([`swift`]): the share sheet, the photo picker, the background time, the webview's
+//! own settings. The two sides call each other through plain C functions (`ios/App/Bridge.h`); what takes Swift a while, or a
+//! person, is answered later under a number ([`ask`]).
 //!
 //! Life cycle. iOS stops an app a moment after it left the screen and may end it later without telling it. So on the way out
 //! the app asks for background time, lets the devices finish ([`Shell::rest`]) and gives the time back; on the way in it
@@ -14,9 +15,9 @@ use gleanash::control::{DragTarget, Event};
 use gleanash_shell::page::{self, may_navigate, FREEZE_PROTOTYPE};
 use gleanash_shell::proto::Pool;
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::ffi::{c_char, c_void, CStr, CString};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -43,8 +44,35 @@ mod swift {
         pub fn gl_background_done(task: u64);
         /// The settings of the webview (a `WKWebView`) that Tauri has none for.
         pub fn gl_webview(webview: *mut c_void);
-        /// The system's share sheet for the files `paths` (a JSON list); [`super::gl_share_done`] says how it ended.
+        /// The system's share sheet for the files `paths` (a JSON list). Answers whether they went somewhere.
         pub fn gl_share(paths: *const c_char, token: u64);
+        /// The system's photo picker. Answers the names of what was picked (none: cancelled).
+        pub fn gl_pick(token: u64);
+        /// Number `at` of what the picking `pick` gave, as a file in the folder `dir`. Answers its path, or null.
+        pub fn gl_picked(pick: u64, at: isize, dir: *const c_char, token: u64);
+    }
+}
+
+/// What Swift was asked and has not answered yet.
+static ASKED: Mutex<BTreeMap<u64, Sender<Value>>> = Mutex::new(BTreeMap::new());
+
+/// Ask Swift for what it answers later: `f` passes on the number the answer comes under ([`gl_answer`]). Blocks until then.
+fn ask(f: impl FnOnce(u64)) -> Value {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let token = NEXT.fetch_add(1, Ordering::Relaxed);
+    let (tx, rx) = channel();
+    lock(&ASKED).insert(token, tx);
+    f(token);
+    rx.recv().unwrap_or(Value::Null)
+}
+
+/// Swift: the answer (JSON) to what was asked under `token`.
+#[no_mangle]
+extern "C" fn gl_answer(token: u64, json: *const c_char) {
+    // SAFETY: Swift gives a C string that lives until this returns.
+    let v = serde_json::from_slice(unsafe { CStr::from_ptr(json) }.to_bytes()).unwrap_or_default();
+    if let Some(tx) = lock(&ASKED).remove(&token) {
+        let _ = tx.send(v);
     }
 }
 
@@ -189,14 +217,43 @@ async fn shell(app: AppHandle, shell: State<'_, Arc<Shell>>, pool: State<'_, Arc
             let ids = texts("ids");
             tauri::async_runtime::spawn_blocking(move || share(&shell, &ids)).await.map_err(|e| e.to_string())?
         }
+        "pick" => tauri::async_runtime::spawn_blocking(pick).await.map_err(|e| e.to_string()),
+        "picked" => {
+            let (pick, at) = (a["pick"].as_u64().unwrap_or(0), a["at"].as_i64().unwrap_or(-1) as isize);
+            tauri::async_runtime::spawn_blocking(move || picked(&shell, pick, at)).await.map_err(|e| e.to_string())?
+        }
         _ => Err(format!("unknown operation: {op}")),
     }
 }
 
-// ------------------------------------------------------------------ the share sheet
+// ------------------------------------------------------------------ the photo picker
 
-type Waiting = Mutex<HashMap<u64, Sender<bool>>>;
-static SHARES: OnceLock<Waiting> = OnceLock::new();
+/// The system's photo picker: `{pick, names}`, no names when it was cancelled. Blocks until it is closed.
+fn pick() -> Value {
+    let mut pick = 0;
+    let names = ask(|n| {
+        pick = n;
+        // SAFETY: a plain call; Swift goes to its main thread itself.
+        unsafe { swift::gl_pick(n) }
+    });
+    json!({"pick": pick, "names": names})
+}
+
+/// Number `at` of what was picked, as a file the page adds like its own: `{token}` ([`crate::stage`]). A photo that is only in
+/// iCloud is downloaded meanwhile.
+fn picked(shell: &Shell, pick: u64, at: isize) -> Result<Value, String> {
+    let (token, dir) = shell.stage.folder()?;
+    let to = CString::new(dir.to_string_lossy().as_bytes()).unwrap_or_default();
+    // SAFETY: the text lives until the call returns; Swift copies it.
+    let path = ask(|n| unsafe { swift::gl_picked(pick, at, to.as_ptr(), n) });
+    if path.as_str().is_some_and(|p| shell.stage.adopt(&token, Path::new(p)).is_ok()) {
+        return Ok(json!({"token": token}));
+    }
+    shell.stage.drop_file(&token);
+    Err(gleanash::i18n::tr("사진 앱에서 받지 못했습니다. iCloud에만 있는 사진이면 인터넷 연결을 확인하세요").to_string())
+}
+
+// ------------------------------------------------------------------ the share sheet
 
 /// The originals of `ids` in the system's share sheet (save to Photos or Files, AirDrop, another app). They are decrypted
 /// into the app's temporary folder for it and go as soon as it is closed. Blocks until then; one at a time, or the end of one
@@ -214,23 +271,10 @@ fn share(shell: &Shell, ids: &[String]) -> Result<Value, String> {
         Ok(_) => return done(Err(gleanash::i18n::tr("공유할 파일이 없습니다").to_string())),
         Err(e) => return done(Err(e.message)),
     };
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let token = NEXT.fetch_add(1, Ordering::Relaxed);
-    let (tx, rx) = channel();
-    lock(SHARES.get_or_init(Default::default)).insert(token, tx);
     let list = CString::new(json!(files).to_string()).unwrap_or_default();
     // SAFETY: the text lives until the call returns; Swift copies it.
-    unsafe { swift::gl_share(list.as_ptr(), token) };
-    let shared = rx.recv().unwrap_or(false);
-    done(Ok(json!({"shared": shared})))
-}
-
-/// Swift: the share sheet `token` is closed; `shared`: the person sent the files somewhere.
-#[no_mangle]
-extern "C" fn gl_share_done(token: u64, shared: bool) {
-    if let Some(tx) = lock(SHARES.get_or_init(Default::default)).remove(&token) {
-        let _ = tx.send(shared);
-    }
+    let shared = ask(|n| unsafe { swift::gl_share(list.as_ptr(), n) });
+    done(Ok(json!({"shared": shared == true})))
 }
 
 // ------------------------------------------------------------------ the life cycle

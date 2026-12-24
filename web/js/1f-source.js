@@ -350,9 +350,7 @@ const HWasmSource = (() => {
     /** Can "PDF 다시 찾기" run now? Gleanash Go needs a connected desktop and the network; with no desktop says why. */
     refindState() {
       if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, why: t("오프라인") };
-      const st = typeof SYNC !== "undefined" ? SYNC.st : null;
-      const desktop = ((st && st.peers) || []).some((p) => p.kind === "desktop" && p.sync !== "hello");
-      return desktop ? { ok: true, why: "" } : { ok: false, why: t("연결된 기기 없음") };
+      return typeof SYNC !== "undefined" && syncFetcher() ? { ok: true, why: "" } : { ok: false, why: t("연결된 기기 없음") };
     },
     refindPdf: (it) => syncRefindPdf(it.id, it.url),
     localOnly: () => { updateLocalOnly(); return syncLocalOnly(); },

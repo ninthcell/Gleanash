@@ -1627,5 +1627,6 @@
 "{0}개는 가져오지 못했습니다": {"en": "Could not get {0}", "ja": "{0} 件は取り込めませんでした", "zh": "有 {0} 个未能获取"},
 "'{0}' 태그 만들기": {"en": "Create the tag '{0}'", "ja": "タグ「{0}」を作成", "zh": "创建标签“{0}”"},
 "공유한 항목 {0}개를 추가하는 중…": {"en": "Adding {0} shared items…", "ja": "共有した項目を {0} 件追加しています…", "zh": "正在添加 {0} 个共享的项目…"},
-"이 기기에만 있는 것이 있는지 아직 확인하지 못했습니다. 다른 기기에 없는 것은 로그아웃하면 되찾을 수 없습니다.": {"en": "Whether something is only on this device is not known yet. What no other device has cannot be recovered after you log out.", "ja": "このデバイスにしかないものがあるか、まだ確認できていません。ほかのデバイスにないものは、ログアウトすると取り戻せません。", "zh": "尚未确认是否有内容只保存在此设备上。其他设备没有的内容，退出登录后将无法找回。"}
+"이 기기에만 있는 것이 있는지 아직 확인하지 못했습니다. 다른 기기에 없는 것은 로그아웃하면 되찾을 수 없습니다.": {"en": "Whether something is only on this device is not known yet. What no other device has cannot be recovered after you log out.", "ja": "このデバイスにしかないものがあるか、まだ確認できていません。ほかのデバイスにないものは、ログアウトすると取り戻せません。", "zh": "尚未确认是否有内容只保存在此设备上。其他设备没有的内容，退出登录后将无法找回。"},
+"사진 앱에서 받지 못했습니다. iCloud에만 있는 사진이면 인터넷 연결을 확인하세요": {"en": "It did not come from Photos. If it is only in iCloud, check your internet connection", "ja": "写真アプリから受け取れませんでした。iCloudにしかない写真なら、インターネット接続を確認してください", "zh": "未能从“照片”中取得。如果该照片只在 iCloud 中，请检查网络连接"}
 }

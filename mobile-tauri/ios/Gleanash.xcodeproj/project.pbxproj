@@ -86,6 +86,11 @@
 			path = Share;
 			sourceTree = "<group>";
 		};
+		61E4A500000000000000005A /* Common */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Common;
+			sourceTree = "<group>";
+		};
 		61E4A500000000000000004A /* UITests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = UITests;
@@ -125,6 +130,7 @@
 				61E4A5000000000000000034 /* Gleanash.xcconfig */,
 				61E4A500000000000000001A /* App */,
 				61E4A500000000000000002A /* Share */,
+				61E4A500000000000000005A /* Common */,
 				61E4A500000000000000004A /* UITests */,
 				61E4A5000000000000000035 /* strings.json */,
 				61E4A5000000000000000003 /* Products */,
@@ -162,6 +168,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				61E4A500000000000000001A /* App */,
+				61E4A500000000000000005A /* Common */,
 			);
 			name = Gleanash;
 			productName = Gleanash;
@@ -182,6 +189,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				61E4A500000000000000002A /* Share */,
+				61E4A500000000000000005A /* Common */,
 			);
 			name = GleanashShare;
 			productName = GleanashShare;

@@ -205,10 +205,11 @@ function renderBar() {
   dock.innerHTML = ""; // no bottom bar: only the selection actions use the dock (above)
 }
 
-/** The add button: the file picker (phone) or the shell's file dialog (desktop). */
+/** The add button: the file picker (phone; the iPhone app: the system's photo picker) or the shell's file dialog (desktop). */
 function pickAndAdd() {
   if (DESK()) return deskPickFiles(); // 7-desktop.js
   if (publicAddRefused()) return;
+  if (APP()) return void appPickPhotos(); // 5k-app.js
   $("#picker").click();
 }
 

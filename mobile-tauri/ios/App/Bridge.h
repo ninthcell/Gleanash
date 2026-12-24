@@ -21,7 +21,7 @@ void gl_terminate(void);
 void gl_shared(void);
 /// The page, or a frame in it, asked for a new window at `address`.
 void gl_new_window(const char *address);
-/// The share sheet `token` is closed; `shared`: the files went somewhere.
-void gl_share_done(uint64_t token, bool shared);
+/// The answer (JSON) to what was asked under the number `token`.
+void gl_answer(uint64_t token, const char *json);
 
 #endif

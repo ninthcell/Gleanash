@@ -1145,11 +1145,12 @@ function syncWhereText() {
 }
 
 // ------------------------------------------------------------------ address-only items
-/** Ask a connected desktop to fill address-only items (the leader tab; a few at a time, failures wait 5 minutes). */
+/** A connected device that can download web addresses: the native app (as `fetch_url` in sync/src/machine.rs chooses). */
+const syncFetcher = () => ((SYNC.st && SYNC.st.peers) || []).some((p) => p.kind !== "web" && p.sync !== "hello");
+/** Ask a connected native app to fill address-only items (the leader tab; a few at a time, failures wait 5 minutes). */
 function syncFetchPending() {
   const eng = SYNC.engine;
-  if (!eng || !S.lib || !SYNC.st) return;
-  if (!SYNC.st.peers.some((p) => p.kind === "desktop" && p.sync !== "hello")) return;
+  if (!eng || !S.lib || !syncFetcher()) return;
   const now = Date.now();
   let busy = 0;
   for (const f of SYNC.fetching.values()) if (!f.done && !f.error) busy++;
@@ -1177,8 +1178,8 @@ function syncFetchDone(req, error) {
     syncRefindDone(tag, error);
   }
 }
-/** A paper link item's "PDF 다시 찾기": send fetch_url to the desktop (the leader tab does),
- * resolve when the desktop answers done, reject with "PDF를 찾지 못했습니다" otherwise. */
+/** A paper link item's "PDF 다시 찾기": send fetch_url to a native app (the leader tab does),
+ * resolve when it answers done, reject with "PDF를 찾지 못했습니다" otherwise. */
 function syncRefindIssue(id, url, tag) {
   const eng = SYNC.engine;
   if (!eng) return;
@@ -1197,8 +1198,7 @@ function syncRefindDone(tag, error) {
 function syncRefindPdf(id, url) {
   const fail = () => Promise.reject(new Error(t("PDF를 찾지 못했습니다")));
   if (typeof navigator !== "undefined" && navigator.onLine === false) return fail();
-  const desktop = ((SYNC.st && SYNC.st.peers) || []).some((p) => p.kind === "desktop" && p.sync !== "hello");
-  if (!desktop) return fail();
+  if (!syncFetcher()) return fail();
   const tag = ++SYNC.refindTag;
   const p = new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -1211,7 +1211,7 @@ function syncRefindPdf(id, url) {
   else syncPost({ t: "refind", tag, id, url });
   return p;
 }
-/** State of an address-only item: "fetching" (asked a desktop), "failed" (its error), or "" (waiting for a desktop). */
+/** State of an address-only item: "fetching" (asked a native app), "failed" (its error), or "" (waiting for one). */
 function syncPendingState(id) {
   const f = SYNC.fetching.get(id);
   if (!f) return "";

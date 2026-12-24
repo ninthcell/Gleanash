@@ -84,26 +84,34 @@ public func webview(_ pointer: UnsafeMutableRawPointer) {
   view.uiDelegate = delegate
 }
 
-// MARK: the share sheet
+// MARK: sheets over the page
 
-/// The system's share sheet for files (`paths`: a JSON list of paths). `gl_share_done` says how it ended.
-@_cdecl("gl_share")
-public func share(_ paths: UnsafePointer<CChar>, _ token: UInt64) {
-  let list = (try? JSONDecoder().decode([String].self, from: Data(String(cString: paths).utf8))) ?? []
-  DispatchQueue.main.async { present(list.map { URL(fileURLWithPath: $0) }, token) }
+/// Answer what Rust asked under `token` (app.rs, `ask`).
+func answer(_ token: UInt64, _ value: some Encodable) {
+  let json = (try? JSONEncoder().encode(value)).flatMap { String(data: $0, encoding: .utf8) } ?? "null"
+  json.withCString { gl_answer(token, $0) }
 }
 
-/// One sheet at a time: another one on the screen would take this one with it when it goes, so it is waited for (`tries`).
-@MainActor private func present(_ files: [URL], _ token: UInt64, tries: Int = 20) {
+/// The system's share sheet for files (`paths`: a JSON list of paths). Answers whether they went somewhere.
+@_cdecl("gl_share")
+public func share(_ paths: UnsafePointer<CChar>, _ token: UInt64) {
+  let files = ((try? JSONDecoder().decode([String].self, from: Data(String(cString: paths).utf8))) ?? []).map { URL(fileURLWithPath: $0) }
+  DispatchQueue.main.async {
+    guard !files.isEmpty else { return answer(token, false) }
+    let sheet = UIActivityViewController(activityItems: files, applicationActivities: nil)
+    sheet.completionWithItemsHandler = { _, completed, _, _ in answer(token, completed) }
+    show(sheet) { answer(token, false) }
+  }
+}
+
+/// Show `sheet` over the page. One at a time: another one on the screen would take this one with it when it goes, so it is
+/// waited for (`tries`). `nowhere`: it could not be shown.
+@MainActor func show(_ sheet: UIViewController, tries: Int = 20, nowhere: @escaping () -> Void) {
   let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-  guard let top = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController, !files.isEmpty, tries > 0 else {
-    return gl_share_done(token, false)
-  }
+  guard let top = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController, tries > 0 else { return nowhere() }
   if top.presentedViewController != nil {
-    return DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { present(files, token, tries: tries - 1) }
+    return DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { show(sheet, tries: tries - 1, nowhere: nowhere) }
   }
-  let sheet = UIActivityViewController(activityItems: files, applicationActivities: nil)
-  sheet.completionWithItemsHandler = { _, completed, _, _ in gl_share_done(token, completed) }
   // iPad: a popover needs a place to come from.
   if let pop = sheet.popoverPresentationController {
     pop.sourceView = top.view

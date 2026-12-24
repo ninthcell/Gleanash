@@ -3,7 +3,7 @@
 //   - a page from Safari: its address, and the picture the app finds there
 //   - from the app itself, which stays in front and hears of it at once; and cancelled: nothing comes, nothing is left
 //   - with no scrapbook on the device the share sheet says what to do first
-// And a link in the app opens in the browser.
+// "Choose photos and videos" in the app: a photo and a video, as they are. And a link in the app opens in the browser.
 // Builds the app (debug, with its test channel) and the web app when there is none. Nobody's simulator is touched: it makes one
 // and deletes it. No input of this Mac is used.
 //

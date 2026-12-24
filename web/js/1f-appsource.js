@@ -119,20 +119,32 @@ function phoneAppSource({ src, st, call, tr, norm, loadDevices }) {
     refreshAll: () => call("refresh"),
 
     // ---- adding
-    /** Add a File of the page (the picker, a paste). `meta`: {folders, tags, annotation, url}. Answers the entry's id. */
+    /**
+     * The system's photo picker: what was picked, for `addFile` ([]: it was cancelled). The shell fetches each when its turn comes,
+     * as it is in the library; a web page's own picker is given JPEGs, and small copies of videos.
+     */
+    pickPhotos: async () => {
+      const r = await tr.shell("pick");
+      return r.names.map((name, at) => ({ name: name || String(at + 1), picked: { pick: r.pick, at } }));
+    },
+    /** Add a File of the page (its picker, a paste) or one of `pickPhotos`. `meta`: {folders, tags, annotation, url}. Answers the entry's id. */
     async addFile(file, meta = {}) {
       if (src.isDemo()) demoNoteAdded();
-      const token = await tr.shell("stage_begin", { name: file.name || t("공유된 파일") });
+      let token;
       try {
-        for (let at = 0; at < file.size; at += STAGE_PIECE) await tr.stage(token, at, new Uint8Array(await file.slice(at, at + STAGE_PIECE).arrayBuffer()));
+        if (file.picked) ({ token } = await tr.shell("picked", file.picked));
+        else {
+          token = await tr.shell("stage_begin", { name: file.name || t("공유된 파일") });
+          for (let at = 0; at < file.size; at += STAGE_PIECE) await tr.stage(token, at, new Uint8Array(await file.slice(at, at + STAGE_PIECE).arrayBuffer()));
+        }
         const from = Date.now();
         const r = await call("upload", { files: [token], folder: (meta.folders || [])[0] });
         const id = await finishAdd(r, { ...meta, url: meta.url || file.sourceUrl || "" });
         merged = (st.items.get(id) || { added: from }).added < from;
         return id;
       } catch (e) {
-        tr.shell("stage_drop", { token }).catch(() => {});
-        throw e;
+        if (token) tr.shell("stage_drop", { token }).catch(() => {});
+        throw e instanceof Error ? e : new Error(String(e)); // (the shell's own operations reject with a text)
       }
     },
     /** The last `addFile` met an entry that was there. */

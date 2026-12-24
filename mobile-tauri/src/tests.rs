@@ -86,7 +86,7 @@ fn the_page_is_bound_as_in_the_mac_app() {
 }
 
 /// What the Swift side shows: the share extension's texts are in the shared catalogue, and what iOS says when it asks for a
-/// permission is in the same four languages.
+/// permission is in the same four languages. (The app's own Swift shows no text.)
 #[test]
 fn the_swift_sides_texts_are_translated() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));

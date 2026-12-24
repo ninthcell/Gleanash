@@ -322,7 +322,11 @@ function boardDrawer(b) {
     const act = e.target.closest("[data-d]");
     if (!act) return;
     if (act.dataset.d === "close") closeLayer(el);
-    else if (act.dataset.d === "files") { if (picker) picker.click(); else boardDeskFiles(b); }
+    else if (act.dataset.d === "files") {
+      if (APP()) DS.pickPhotos().then((files) => files.length && boardAddSnapshot(b, { files }, null)).catch((e) => toast(e.message, "err"));
+      else if (picker) picker.click();
+      else boardDeskFiles(b);
+    }
     else if (DESK()) boardDeskPaste(b, null);
     else pasteInto((snap) => boardAddSnapshot(b, snap, null)); // (read inside the tap itself)
   });
