@@ -1,7 +1,7 @@
 //! Running out of disk space.
 //!
 //! - [`is_full`]: does an error mean "no space" (disk full, quota)?
-//! - [`free_bytes`]: free space of the drive holding a path (Windows, macOS).
+//! - [`free_bytes`]: free space of the drive holding a path (Windows, macOS, iOS).
 //! - A virtual disk for tests ([`limit`]): every write the store makes goes
 //!   through [`Charged`] / [`write_all`], which consult a registry of byte
 //!   budgets by folder. A write that does not fit writes what fits, then
@@ -65,14 +65,18 @@ fn os_free(p: &Path) -> Option<u64> {
     (ok != 0).then_some(avail)
 }
 
-/// macOS: `statvfs` of the nearest existing folder; `f_bavail` (what a normal user may still use) times
-/// the fragment size.
-#[cfg(target_os = "macos")]
+/// macOS and iOS: `statvfs` of the nearest existing folder; `f_bavail` (what a normal user may still use) times
+/// the fragment size. iOS says first what it would make room for.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn os_free(p: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let mut q = p.to_path_buf();
     while !q.exists() {
         q = q.parent()?.to_path_buf();
+    }
+    #[cfg(target_os = "ios")]
+    if let Some(n) = room_for_the_person(&q) {
+        return Some(n);
     }
     let c = std::ffi::CString::new(q.as_os_str().as_bytes()).ok()?;
     // SAFETY: a NUL-terminated path and an out-struct that `statvfs` fills when it returns 0.
@@ -83,7 +87,43 @@ fn os_free(p: &Path) -> Option<u64> {
     Some((st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+/// iOS lets go of other apps' caches when the person wants something stored; this is what there is then, about what Settings
+/// shows. (`statvfs` counts only what is free already: on a phone that fills itself with cached photos, next to nothing.)
+#[cfg(target_os = "ios")]
+fn room_for_the_person(dir: &Path) -> Option<u64> {
+    use std::ffi::c_void;
+    use std::os::unix::ffi::OsStrExt;
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFURLVolumeAvailableCapacityForImportantUsageKey: *const c_void;
+        fn CFURLCreateFromFileSystemRepresentation(allocator: *const c_void, path: *const u8, len: isize, directory: u8) -> *const c_void;
+        fn CFURLCopyResourcePropertyForKey(url: *const c_void, key: *const c_void, value: *mut *const c_void, error: *mut *const c_void) -> u8;
+        fn CFNumberGetValue(number: *const c_void, kind: isize, value: *mut c_void) -> u8;
+        fn CFRelease(object: *const c_void);
+    }
+    /// `kCFNumberSInt64Type`
+    const I64: isize = 4;
+    let path = dir.as_os_str().as_bytes();
+    let (mut number, mut n) = (std::ptr::null(), 0i64);
+    // SAFETY: the path outlives the call that copies it; what the "Create" and "Copy" calls give is released once, and the
+    // number is written into an i64, as its type says.
+    unsafe {
+        let url = CFURLCreateFromFileSystemRepresentation(std::ptr::null(), path.as_ptr(), path.len() as isize, 1);
+        if url.is_null() {
+            return None;
+        }
+        let ok = CFURLCopyResourcePropertyForKey(url, kCFURLVolumeAvailableCapacityForImportantUsageKey, &mut number, std::ptr::null_mut());
+        CFRelease(url);
+        if ok == 0 || number.is_null() {
+            return None;
+        }
+        CFNumberGetValue(number, I64, (&mut n as *mut i64).cast());
+        CFRelease(number);
+    }
+    u64::try_from(n).ok().filter(|&n| n > 0)
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
 fn os_free(_p: &Path) -> Option<u64> {
     None
 }

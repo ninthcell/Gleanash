@@ -511,6 +511,46 @@ fn blobs_offsets_resume_missing_and_deferred_deletion() {
     let _ = std::fs::remove_dir_all(&app);
 }
 
+/// What a cache lets go of first: the original not opened for the longest time. Storing one is its first use, and the order
+/// is on the disk.
+#[test]
+fn originals_come_in_the_order_of_their_last_use() {
+    let (d, app) = (tmp("used"), tmp("used-app"));
+    let clock = Arc::new(AtomicU64::new(now_ms() + 60_000));
+    let c2 = clock.clone();
+    let opts = Options { clock: Arc::new(move || c2.load(Ordering::SeqCst)), ..fast() };
+    let s = Store::create(&d, &app, "lib1", &keys(), opts.clone()).unwrap();
+    assert!(s.originals_by_use().is_empty() && s.previews_len() == 0);
+    for (id, n) in [("item0001", 10), ("item0002", 200), ("item0003", 3000)] {
+        s.put_original(id, &mut &vec![7u8; n][..]).unwrap();
+        s.put_preview(id, &vec![1u8; n / 10]).unwrap();
+    }
+    assert_eq!(s.previews_len(), 1 + 20 + 300);
+    s.put_preview("item0001", &[1u8; 5]).unwrap();
+    assert_eq!(s.previews_len(), 5 + 20 + 300, "a replaced preview counts once");
+
+    let order = |s: &Store| s.originals_by_use().into_iter().map(|x| (x.id, x.len)).collect::<Vec<_>>();
+    let of = |ids: &[(&str, u64)]| ids.iter().map(|(id, n)| (id.to_string(), *n)).collect::<Vec<_>>();
+    for id in ["item0003", "item0001", "item0002"] {
+        s.touch_original(id);
+        clock.fetch_add(5_000, Ordering::SeqCst);
+    }
+    assert_eq!(order(&s), of(&[("item0003", 3000), ("item0001", 10), ("item0002", 200)]));
+    let used: Vec<u64> = s.originals_by_use().iter().map(|x| x.used).collect();
+    assert_eq!((used[1] - used[0], used[2] - used[1]), (5_000, 5_000));
+    s.touch_original("item0003");
+    s.touch_original("item0009");
+    s.touch_original("../item0001");
+    assert_eq!(order(&s), of(&[("item0001", 10), ("item0002", 200), ("item0003", 3000)]));
+    s.drop_blob("item0002", BlobKind::Original).unwrap();
+    s.close().unwrap();
+    let s = Store::open(&d, &app, opts).unwrap();
+    assert_eq!(order(&s), of(&[("item0001", 10), ("item0003", 3000)]));
+    drop(s);
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_dir_all(&app);
+}
+
 #[test]
 fn key_bundle_and_refusals() {
     let (d, app) = (tmp("keys"), tmp("keys-app"));
