@@ -176,8 +176,9 @@ function appSyncChanged() {
   syncWakeUpdate();
   infoOrigRefresh();
 }
-/** What was shared to the app is in the scrapbook: its folder and tags were picked in the share sheet, so this only says so. */
-async function appShared({ ids = [], errors = [] }) {
+/** What was shared to the app is in the scrapbook: its folder and tags were picked in the share sheet, so this only says so. `adding`: that many are about to be. */
+async function appShared({ ids = [], errors = [], adding = 0 }) {
+  if (adding) return void (APPUI.entered && toast(t("공유한 항목 {0}개를 추가하는 중…", adding)));
   const w = APPUI.shared;
   w.ids.push(...ids);
   w.errors.push(...errors);

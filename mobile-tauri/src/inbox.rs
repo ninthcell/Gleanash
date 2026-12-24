@@ -1,11 +1,12 @@
 //! What the share extension left for the app.
 //!
-//! The extension (`ios/Share/`) runs no Rust and never opens the scrapbook. It writes what was shared into the App Group's
-//! `inbox/`, one folder per share, and the app adds it when it is next in front ([`import`]):
+//! The extension (`ios/Share/`) runs no Rust and never opens the scrapbook. It writes what was shared into `inbox/` in
+//! the folder both can reach (`app::group_dir`), one folder per share, and the app adds it when it is next in front
+//! ([`import`]):
 //!
 //! ```text
 //! inbox/.tmp-<uuid>/…            a share being written (the extension may be ended in the middle of it)
-//! inbox/<uuid>/share.json        {"v":1,"at":ms,"folder":id|null,"tags":[…],"items":[{"file":"0/IMG_1.HEIC"},{"url":"https://…"}]}
+//! inbox/<uuid>/share.json        {"v":1,"at":ms,"folder":id|null,"tags":[…],"note":"…","items":[{"file":"0/IMG_1.HEIC"},{"url":"https://…"}]}
 //! inbox/<uuid>/0/IMG_1.HEIC      each file in a folder of its own, under the name it is added with
 //! ```
 //!
@@ -13,18 +14,19 @@
 //! first (own-edit log and all, as any add) and its file deleted after; when the app ends in between, the next run adds it
 //! again and the equal content is merged with itself. So a share is never lost and never there twice.
 //!
-//! The other way, `names.json` next to `inbox/` ([`names`]) tells the extension which folders and tags there are. Names
-//! only, and none of a locked folder.
+//! The other way, `names.json` next to `inbox/` ([`names`]) tells the extension that there is a scrapbook, and which folders
+//! and tags it has. Names only, and none of a locked folder. Both lie readable on the phone, so its backup leaves them out.
 
+use crate::Shell;
 use gleanash::control::Control;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
-/// The folder of the shares, inside the App Group's.
+/// The folder of the shares.
 pub const DIR: &str = "inbox";
-/// The list of folders and tags for the extension, inside the App Group's.
+/// The list of folders and tags for the extension, beside it.
 pub const NAMES: &str = "names.json";
 const MANIFEST: &str = "share.json";
 /// A share still being written after this long never will be: the extension was ended.
@@ -40,10 +42,12 @@ pub struct Share {
     pub at: u64,
     pub folder: Option<String>,
     pub tags: Vec<String>,
+    /// The note of each thing.
+    pub note: String,
     pub items: Vec<Entry>,
 }
 
-/// One shared thing: a file of the share's folder, or an address.
+/// One shared thing: a file of the share's folder (`url`: where it came from), or an address alone.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Entry {
@@ -60,6 +64,11 @@ pub struct Report {
     pub ids: Vec<String>,
     /// Why some could not be added; they stay in the inbox for the next run.
     pub errors: Vec<String>,
+}
+
+/// How many things wait in `inbox`.
+pub fn count(inbox: &Path) -> usize {
+    waiting(inbox).iter().map(|d| share_in(d).items.len()).sum()
 }
 
 /// The whole shares waiting, the oldest first.
@@ -107,7 +116,7 @@ pub fn import(control: &Control, inbox: &Path, go_on: &dyn Fn() -> bool) -> Repo
             match add(control, &dir, &share, &share.items[i]) {
                 Ok(ids) => {
                     out.ids.extend(ids);
-                    // An address leaves no file to delete: the manifest says it is done.
+                    // An address alone leaves no file to delete: the manifest says it is done.
                     let done = share.items.remove(i);
                     if done.file.is_empty() {
                         write(&dir.join(MANIFEST), &json!(share));
@@ -129,8 +138,8 @@ pub fn import(control: &Control, inbox: &Path, go_on: &dyn Fn() -> bool) -> Repo
     out
 }
 
-/// One item: committed with its folder and tags, then its file deleted. Answers the entries it became; none when there is
-/// nothing to add (added in an earlier run that ended before the whole share was through, or an empty file).
+/// One item: committed, given its tags, note and address, then its file deleted. Answers the entries it became; none when
+/// there is nothing to add (added in an earlier run that ended before the whole share was through, or an empty file).
 fn add(control: &Control, dir: &Path, share: &Share, e: &Entry) -> Result<Vec<String>, String> {
     let call = |v: Value| control.handle_value(v).map_err(|e| e.message);
     let folder = share.folder.as_deref().filter(|f| !f.is_empty());
@@ -140,18 +149,35 @@ fn add(control: &Control, dir: &Path, share: &Share, e: &Entry) -> Result<Vec<St
         return Ok(vec![]);
     }
     let path = file.map(|f| dir.join(f));
-    let r = match &path {
-        Some(p) if std::fs::metadata(p).map_or(0, |m| m.len()) == 0 => return Ok(vec![]),
-        Some(p) => call(json!({"cmd": "upload", "paths": [p], "folder": folder}))?,
-        None if e.url.is_empty() => return Ok(vec![]),
-        None => call(json!({"cmd": "import_url", "url": e.url, "folder": folder}))?,
+    let added = |r: Value| {
+        let ids: Vec<String> = r["ids"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+        if ids.is_empty() { Err(r["message"].as_str().unwrap_or_default().to_string()) } else { Ok(ids) }
     };
-    let ids: Vec<String> = r["ids"].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
-    if ids.is_empty() {
-        return Err(r["message"].as_str().unwrap_or_default().to_string());
-    }
-    if !share.tags.is_empty() {
-        call(json!({"cmd": "edit", "ids": ids, "edit": {"add_tags": share.tags}}))?;
+    let ids = match &path {
+        Some(p) if std::fs::metadata(p).map_or(0, |m| m.len()) == 0 => return Ok(vec![]),
+        Some(p) => added(call(json!({"cmd": "upload", "paths": [p], "folder": folder}))?)?,
+        None if e.url.is_empty() => return Ok(vec![]),
+        // A page without a picture is refused there. The extension has said that it is added: the address itself stays.
+        None => match call(json!({"cmd": "import_url", "url": e.url, "folder": folder})).and_then(added) {
+            Ok(ids) => ids,
+            Err(_) => vec![call(json!({"cmd": "address", "url": e.url, "folder": folder}))?.as_str().unwrap_or_default().to_string()],
+        },
+    };
+    for id in &ids {
+        // The same thing may have been in the scrapbook before: its own note and address stay.
+        let it = call(json!({"cmd": "item", "id": id}))?;
+        let mut edit = serde_json::Map::new();
+        if !share.tags.is_empty() {
+            edit.insert("add_tags".into(), json!(share.tags));
+        }
+        for (field, text) in [("annotation", share.note.trim()), ("url", e.url.as_str())] {
+            if !text.is_empty() && it[field].as_str().unwrap_or_default().is_empty() {
+                edit.insert(field.into(), json!(text));
+            }
+        }
+        if !edit.is_empty() {
+            call(json!({"cmd": "edit", "ids": [id], "edit": edit}))?;
+        }
     }
     if let Some(p) = path {
         std::fs::remove_file(&p).map_err(|e| e.to_string())?;
@@ -200,18 +226,22 @@ pub fn names(control: &Control) -> Option<Value> {
     Some(json!({"v": 1, "lang": settings["lang"], "name": status["name"], "folders": folders, "tags": tags.into_iter().take(TAGS).map(|t| t.0).collect::<Vec<_>>()}))
 }
 
-/// Write [`names`] into the App Group's folder, or take the file away when there is no scrapbook to share into.
-pub fn publish(control: &Control, group: &Path) {
+/// Write [`names`] into the folder shared with the extension. Without a scrapbook on this device the list goes, and with it
+/// what was shared to the one that was here: it would lie there readable for good.
+pub fn publish(shell: &Shell, group: &Path) {
     let path = group.join(NAMES);
-    match names(control) {
+    match names(&shell.control) {
         Some(v) => {
             let new = v.to_string();
             if std::fs::read_to_string(&path).ok().as_deref() != Some(&new) {
                 write(&path, &v);
             }
         }
+        // Not open yet, or waiting for its password: shares wait for it too.
+        None if shell.exists() => {}
         None => {
             let _ = std::fs::remove_file(path);
+            let _ = std::fs::remove_dir_all(group.join(DIR));
         }
     }
 }

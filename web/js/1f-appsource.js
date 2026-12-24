@@ -26,11 +26,11 @@ function phoneAppSource({ src, st, call, tr, norm, loadDevices }) {
   async function finishAdd(r, meta) {
     const id = ((r && r.ids) || [])[0];
     if (!id) throw new Error((r && r.message) || t("저장하지 못했습니다"));
-    const e = {};
+    const e = {}, was = meta.annotation || meta.url ? await call("item", { id }) : {}; // (it may have been here before: its own stay)
     if ((meta.folders || []).length > 1) e.add_folders = meta.folders.slice(1);
     if ((meta.tags || []).length) e.add_tags = meta.tags;
-    if (meta.annotation) e.annotation = meta.annotation;
-    if (meta.url) e.url = meta.url;
+    if (meta.annotation && !was.annotation) e.annotation = meta.annotation;
+    if (meta.url && !was.url) e.url = meta.url;
     if (Object.keys(e).length) await call("edit", { ids: [id], edit: e });
     // The list hears of it a moment later; the "saved" sheet asks for it at once.
     try { norm(await call("item", { id })); } catch (_) { /* it comes with the event */ }

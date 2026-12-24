@@ -27,7 +27,8 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder
 pub const MAIN: &str = "main";
 /// Events of the dispatcher (`{"v":1,"ev":…}`, docs/DESKTOP_IPC.md §7).
 pub const EV: &str = "gl:event";
-/// Events of the shell: `{kind: "inbox", ids, errors}` (what was shared to the app is in the scrapbook).
+/// Events of the shell: `{kind: "inbox", ids, errors}` (what was shared to the app is in the scrapbook), before it
+/// `{kind: "inbox", adding: n}` when there is much.
 pub const EV_SHELL: &str = "gl:shell";
 
 /// How long the devices may go on once the app left the screen (iOS gives about 30 seconds).
@@ -189,8 +190,11 @@ type Waiting = Mutex<HashMap<u64, Sender<bool>>>;
 static SHARES: OnceLock<Waiting> = OnceLock::new();
 
 /// The originals of `ids` in the system's share sheet (save to Photos or Files, AirDrop, another app). They are decrypted
-/// into the app's temporary folder for it and go as soon as it is closed. Blocks until then.
+/// into the app's temporary folder for it and go as soon as it is closed. Blocks until then; one at a time, or the end of one
+/// would take away the files of the next.
 fn share(shell: &Shell, ids: &[String]) -> Result<Value, String> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = lock(&ONE);
     let files = shell.control.drag_files(ids);
     let done = |r| {
         shell.control.drag_done(ids, DragTarget::None);
@@ -267,17 +271,33 @@ extern "C" fn gl_terminate() {
 
 // ------------------------------------------------------------------ what was shared to the app
 
-/// The folder this app and its share extension have in common; none when the app was signed without an App Group.
+/// The folder this app and its share extension have in common (`share/` in the App Group's container; the extension names it
+/// the same way, `ios/Share/Inbox.swift`). None when the app was signed without an App Group.
 fn group_dir() -> Option<PathBuf> {
     use objc2_foundation::{NSBundle, NSFileManager, NSString};
     let id = NSBundle::mainBundle().objectForInfoDictionaryKey(&NSString::from_str("GleanashAppGroup"))?.downcast::<NSString>().ok()?;
     let url = NSFileManager::defaultManager().containerURLForSecurityApplicationGroupIdentifier(&id)?;
-    Some(PathBuf::from(url.path()?.to_string()))
+    let dir = PathBuf::from(url.path()?.to_string()).join("share");
+    let _ = std::fs::create_dir_all(&dir);
+    gleanash::apple::exclude_from_backup(&dir);
+    Some(dir)
 }
 
 /// The page has the scrapbook on screen and listens (`shell ready`). What was shared waits for it: it is the page that says
 /// what came in, or why it could not.
 static READY: AtomicBool = AtomicBool::new(false);
+
+/// From this many things on, the page says that they are being added: it takes a moment.
+const MANY: usize = 5;
+
+/// Swift: the extension put something into the inbox just now, with the app running (shared from this app itself, or from
+/// another one beside it on an iPad).
+#[no_mangle]
+extern "C" fn gl_shared() {
+    if let Some(app) = APP.get() {
+        import_inbox(app);
+    }
+}
 
 /// Add what waits in the inbox, in a thread of its own, and tell the page. Fine to call at any time: with nothing there, no
 /// scrapbook open, no page to tell, or a run under way it does nothing.
@@ -287,8 +307,12 @@ fn import_inbox(app: &AppHandle) {
     }
     let (app, shell) = (app.clone(), app.state::<Arc<Shell>>().inner().clone());
     std::thread::spawn(move || {
-        let Some(group) = group_dir() else { return };
-        if let Some(r) = shell.import_inbox(&group.join(inbox::DIR)) {
+        let Some(inbox) = group_dir().map(|g| g.join(inbox::DIR)) else { return };
+        let n = inbox::count(&inbox);
+        if n >= MANY && shell.control.session().is_some() {
+            let _ = app.emit_to(MAIN, EV_SHELL, json!({"kind": "inbox", "adding": n}));
+        }
+        if let Some(r) = shell.import_inbox(&inbox) {
             let _ = app.emit_to(MAIN, EV_SHELL, json!({"kind": "inbox", "ids": r.ids, "errors": r.errors}));
         }
     });
@@ -311,7 +335,7 @@ fn forward_events(app: &AppHandle, shell: &Arc<Shell>) {
                     Ok(e) => e,
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                         if let (true, Some(g)) = (stale, &group) {
-                            inbox::publish(&shell.control, g);
+                            inbox::publish(&shell, g);
                         }
                         stale = false;
                         continue;
@@ -336,7 +360,8 @@ fn forward_events(app: &AppHandle, shell: &Arc<Shell>) {
 
 /// A way in for the tests in the simulator, which shares its Mac's network: a socket on 127.0.0.1 at the port in
 /// `GLEANASH_TEST_PORT`, one JSON line in and one out. `{js}` runs in the page and answers its value, `{call}` is an
-/// envelope, `{group}` asks for the App Group's folder. Not in a release: neither the code nor the variable's name.
+/// envelope, `{names}` asks what lies in the folder shared with the extension. Not in a release: neither the code nor the
+/// variable's name.
 #[cfg(any(debug_assertions, feature = "test-hooks"))]
 mod test_channel {
     use super::*;
@@ -377,6 +402,10 @@ mod test_channel {
         if v["call"].is_object() {
             return app.state::<Arc<Shell>>().call_value(v["call"].clone());
         }
-        json!({"group": group_dir(), "pid": std::process::id()})
+        let group = group_dir();
+        let at = group.clone().unwrap_or_default();
+        // `folders`: the half-written shares too.
+        let folders = std::fs::read_dir(at.join(inbox::DIR)).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).count();
+        json!({"group": group, "pid": std::process::id(), "names": std::fs::read_to_string(at.join(inbox::NAMES)).ok(), "waiting": inbox::waiting(&at.join(inbox::DIR)).len(), "folders": folders})
     }
 }

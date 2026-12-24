@@ -9,7 +9,7 @@ import WebKit
 /// The background time the app holds, by the number Rust knows it under.
 @MainActor private var background: [UInt64: UIBackgroundTaskIdentifier] = [:]
 
-/// Tell Rust when the app leaves the screen, comes back and ends. On the main thread, once.
+/// Tell Rust when the app leaves the screen, comes back and ends, and when something was shared to it. On the main thread, once.
 @_cdecl("gl_life_start")
 public func lifeStart() {
   MainActor.assumeIsolated {
@@ -19,6 +19,10 @@ public func lifeStart() {
     }
     center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in gl_foreground() }
     center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in gl_terminate() }
+    // The share extension, a process of its own (ios/Share/Inbox.swift, `Group.tell`).
+    let group = Bundle.main.object(forInfoDictionaryKey: "GleanashAppGroup") as? String ?? ""
+    CFNotificationCenterAddObserver(
+      CFNotificationCenterGetDarwinNotifyCenter(), nil, { _, _, _, _, _ in gl_shared() }, "\(group).inbox" as CFString, nil, .deliverImmediately)
   }
 }
 
@@ -70,24 +74,25 @@ public func webview(_ pointer: UnsafeMutableRawPointer) {
 @_cdecl("gl_share")
 public func share(_ paths: UnsafePointer<CChar>, _ token: UInt64) {
   let list = (try? JSONDecoder().decode([String].self, from: Data(String(cString: paths).utf8))) ?? []
-  DispatchQueue.main.async {
-    guard let top = topController(), !list.isEmpty else { return gl_share_done(token, false) }
-    let sheet = UIActivityViewController(activityItems: list.map { URL(fileURLWithPath: $0) }, applicationActivities: nil)
-    sheet.completionWithItemsHandler = { _, completed, _, _ in gl_share_done(token, completed) }
-    // iPad: a popover needs a place to come from.
-    if let pop = sheet.popoverPresentationController {
-      pop.sourceView = top.view
-      pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)
-      pop.permittedArrowDirections = .down
-    }
-    top.present(sheet, animated: true)
-  }
+  DispatchQueue.main.async { present(list.map { URL(fileURLWithPath: $0) }, token) }
 }
 
-/// The view controller in front: a sheet can only come from there.
-@MainActor private func topController() -> UIViewController? {
+/// One sheet at a time: another one on the screen would take this one with it when it goes, so it is waited for (`tries`).
+@MainActor private func present(_ files: [URL], _ token: UInt64, tries: Int = 20) {
   let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-  var top = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController
-  while let next = top?.presentedViewController { top = next }
-  return top
+  guard let top = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController, !files.isEmpty, tries > 0 else {
+    return gl_share_done(token, false)
+  }
+  if top.presentedViewController != nil {
+    return DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { present(files, token, tries: tries - 1) }
+  }
+  let sheet = UIActivityViewController(activityItems: files, applicationActivities: nil)
+  sheet.completionWithItemsHandler = { _, completed, _, _ in gl_share_done(token, completed) }
+  // iPad: a popover needs a place to come from.
+  if let pop = sheet.popoverPresentationController {
+    pop.sourceView = top.view
+    pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)
+    pop.permittedArrowDirections = .down
+  }
+  top.present(sheet, animated: true)
 }

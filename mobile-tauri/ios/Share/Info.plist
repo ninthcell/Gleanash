@@ -20,10 +20,10 @@
     <dict>
       <key>NSExtensionActivationRule</key>
       <dict>
-        <key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>200</integer>
-        <key>NSExtensionActivationSupportsMovieWithMaxCount</key><integer>200</integer>
-        <key>NSExtensionActivationSupportsFileWithMaxCount</key><integer>200</integer>
-        <key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>1</integer>
+        <key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>1000</integer>
+        <key>NSExtensionActivationSupportsMovieWithMaxCount</key><integer>1000</integer>
+        <key>NSExtensionActivationSupportsFileWithMaxCount</key><integer>1000</integer>
+        <key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>50</integer>
         <key>NSExtensionActivationSupportsText</key><true/>
       </dict>
     </dict>

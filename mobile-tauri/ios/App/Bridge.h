@@ -17,6 +17,8 @@ void gl_hurry(void);
 void gl_foreground(void);
 /// The app ends.
 void gl_terminate(void);
+/// The share extension put something into the inbox.
+void gl_shared(void);
 /// The share sheet `token` is closed; `shared`: the files went somewhere.
 void gl_share_done(uint64_t token, bool shared);
 

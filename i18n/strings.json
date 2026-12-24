@@ -1619,5 +1619,12 @@
 "이 기기의 스크랩북(항목 {0}개)과 그 원본, 키를 모두 지웁니다.": {"en": "The scrapbook on this device ({0} items), its originals and its keys will be deleted.", "ja": "このデバイスのスクラップブック（{0} 件）と元ファイル、鍵をすべて削除します。", "zh": "将删除此设备上的剪贴簿（{0} 项）及其原件和密钥。"},
 "그중 {0}개는 아직 다른 보관 기기로 넘어가지 않아 되찾을 수 없습니다.": {"en": "{0} of them are not on another archive yet and cannot be recovered.", "ja": "そのうち {0} 件はまだほかの保管デバイスに移っていないため、元に戻せません。", "zh": "其中 {0} 项尚未传到其他归档设备，无法找回。"},
 "로그아웃해도 이 기기는 스크랩북의 구성원으로 남습니다. 다른 기기의 기기 목록에서 이 기기의 '연결 끊기'를 하세요.": {"en": "Logging out does not remove this device from the scrapbook. Use 'Disconnect' for this device in the device list on another device.", "ja": "ログアウトしても、このデバイスはスクラップブックのメンバーのままです。他のデバイスのデバイス一覧で、このデバイスの「接続を解除」を行ってください。", "zh": "退出登录后，此设备仍是剪贴簿的成员。请在其他设备的设备列表中对此设备执行“断开连接”。"},
-"공유할 파일이 없습니다": {"en": "There is no file to share", "ja": "共有するファイルがありません", "zh": "没有可共享的文件"}
+"공유할 파일이 없습니다": {"en": "There is no file to share", "ja": "共有するファイルがありません", "zh": "没有可共享的文件"},
+"먼저 Gleanash를 열어 스크랩북을 만들거나 연결하세요": {"en": "Open Gleanash first and create or connect a scrapbook", "ja": "先に Gleanash を開いて、スクラップブックを作成するか接続してください", "zh": "请先打开 Gleanash，创建或连接剪贴簿"},
+"그다음부터 여기에서 공유한 것이 스크랩북에 들어갑니다": {"en": "After that, what you share here goes into your scrapbook", "ja": "その後は、ここで共有したものがスクラップブックに入ります", "zh": "之后在这里分享的内容会进入剪贴簿"},
+"추가했습니다": {"en": "Added", "ja": "追加しました", "zh": "已添加"},
+"Gleanash를 열면 스크랩북에 들어갑니다": {"en": "It goes into your scrapbook when you open Gleanash", "ja": "Gleanash を開くとスクラップブックに入ります", "zh": "打开 Gleanash 后会进入剪贴簿"},
+"{0}개는 가져오지 못했습니다": {"en": "Could not get {0}", "ja": "{0} 件は取り込めませんでした", "zh": "有 {0} 个未能获取"},
+"'{0}' 태그 만들기": {"en": "Create the tag '{0}'", "ja": "タグ「{0}」を作成", "zh": "创建标签“{0}”"},
+"공유한 항목 {0}개를 추가하는 중…": {"en": "Adding {0} shared items…", "ja": "共有した項目を {0} 件追加しています…", "zh": "正在添加 {0} 个共享的项目…"}
 }
