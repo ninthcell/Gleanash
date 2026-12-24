@@ -437,7 +437,7 @@ pub fn run(s: &Session, copies: &crate::plaincopies::PlainCopies, job: Job, send
             send(Reply::Added(ids));
             let mut msg = added_message(ok, merged, &errs);
             if big > 0 {
-                msg = format!("{msg} · {}", trf!("4GiB가 넘는 파일 {0}개는 다른 기기로 보낼 수 없어 이 PC에만 있습니다", big));
+                msg = format!("{msg} · {}", trf!("4GiB가 넘는 파일 {0}개는 다른 기기로 보낼 수 없어 이 기기에만 있습니다", big));
             }
             send(Reply::Changed(Ok(msg)));
         }
