@@ -64,6 +64,14 @@ fn site(address: &str, _headers: &[(String, String)]) -> (u16, &'static str, Str
             r#"<meta property="og:image" content="http://pbs.twimg.com/media/p.jpg"/>"#
         )),
         "pbs.twimg.com/media/p.jpg" => picture,
+        // What X shows most clients: nothing about the post.
+        "x.com/some_one/status/3?s=19" | "x.com/i/status/3" => html("<title>X</title>"),
+        "x.com/SpaceX/status/4" => html(concat!(
+            r#"<meta property="og:title" content="SpaceX (@SpaceX) on X"/>"#,
+            r#"<meta property="og:description" content="Gone"/>"#,
+            r#"<meta property="og:image" content="http://pbs.twimg.com/media/gone.jpg"/>"#
+        )),
+        "x.com/SpaceX" => html("<title>X</title>"),
         "t.co/short" => html(r#"<title>x</title><META http-equiv="refresh" content="0;URL=http://x.com/SpaceX/status/1">"#),
         "example.com/post" => html(r#"<title>A post - YouTube fan page</title><meta name="twitter:image" content="img/b.jpg?x=1&amp;y=2">"#),
         "example.com/img/b.jpg?x=1&y=2" => picture,
@@ -178,6 +186,21 @@ fn video_pages_are_links() {
     // A video page without a thumbnail (and with an empty title) is still a link.
     let bare = "http://www.youtube.com/watch?v=AAAAAAAAAAA";
     assert_eq!(got(bare), Page::Link { title: String::new(), thumb: None, final_url: bare.into() });
+}
+
+/// The viewer shows such a post in X's own embed, so its address is worth keeping as a link item.
+#[test]
+fn an_x_post_without_a_picture_is_a_link() {
+    let a = web();
+    let bare = |title: &str, url: &str| Ok(Page::Link { title: title.into(), thumb: None, final_url: url.into() });
+    let post = "http://x.com/some_one/status/3?s=19";
+    assert_eq!(fetch_with(&a, post), bare("@some_one", post));
+    // No author in the address: no title (the item is named by its address), not "X".
+    assert_eq!(fetch_with(&a, "http://x.com/i/status/3"), bare("", "http://x.com/i/status/3"));
+    // The page names a picture that is not there.
+    assert_eq!(fetch_with(&a, "http://x.com/SpaceX/status/4"), bare("@SpaceX: Gone", "http://x.com/SpaceX/status/4"));
+    // Not a post.
+    assert_eq!(fetch_with(&a, "http://x.com/SpaceX"), Ok(Page::NoImage("X".into())));
 }
 
 #[test]
@@ -1092,7 +1115,9 @@ fn real_sites() {
             Ok(Page::Link { title, thumb, final_url }) => {
                 let size = thumb.as_ref().and_then(|(b, _)| crate::backend::make_preview(b)).map(|p| (p.1, p.2));
                 println!("{url}\n  Link {title:?} {size:?} {final_url}");
-                if !video || title.is_empty() || size.is_none() {
+                // X may give no picture: then any post is a link without one.
+                let bare_post = size.is_none() && embed_link(&final_url).is_some_and(|l| l.site == "x");
+                if title.is_empty() || !(bare_post || video && size.is_some()) {
                     failed.push(url);
                 }
             }

@@ -2660,6 +2660,7 @@ fn video(title: &str, red: u8, final_url: &str) -> Page {
 const SHORT: &str = "https://youtu.be/M7lc1UVf-VE";
 const WATCH: &str = "https://www.youtube.com/watch?v=M7lc1UVf-VE";
 const OTHER: &str = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+const POST: &str = "https://x.com/some_one/status/3?s=19";
 
 /// "웹 주소에서 가져오기": a video page is a link item, any other page a picture named by its title, a file
 /// itself; an address that does not answer is kept.
@@ -2672,6 +2673,7 @@ fn import_url_makes_what_the_address_holds() {
         ("https://blog.example/post", Page::Image(png(2, 40, 30), "og.png".into(), "AC/DC v1.2 live".into())),
         ("https://example.com/cat.png", Page::Media(png(3, 20, 10), "cat.png".into())),
         ("https://example.com/text", Page::NoImage("Text".into())),
+        (POST, Page::Link { title: "@some_one".into(), thumb: None, final_url: POST.into() }),
     ];
     let (c, s, _) = link_library(&t, web);
     ok(&c, json!({"cmd": "folder", "name": "Videos"}));
@@ -2697,6 +2699,11 @@ fn import_url_makes_what_the_address_holds() {
     said("https://example.com/cat.png");
     let m = s.library().items.into_iter().find(|i| i.url.ends_with("cat.png")).unwrap();
     assert!(!m.link && m.name == "cat" && m.ext == "png", "{m:?}");
+
+    // An X post whose picture X did not give: a link item without a preview (the viewer embeds the post).
+    said(POST);
+    let x = s.library().items.into_iter().find(|i| i.url == POST).unwrap();
+    assert!(x.link && !x.has_thumb && !x.has_original() && x.name == "@some_one", "{x:?}");
 
     // A page with no picture is refused; an address that does not answer is kept as it is.
     assert_eq!(import("https://example.com/text").unwrap_err().message, crate::fetch::not_found());

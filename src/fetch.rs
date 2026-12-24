@@ -105,8 +105,8 @@ pub fn blocked_message() -> &'static str {
 pub enum Page {
     /// A picture, video or sound file: (bytes, file name).
     Media(Vec<u8>, String),
-    /// A video page (YouTube, Bilibili, Vimeo, an X post with a video): its title, its
-    /// thumbnail (bytes, file name) if it has one, and the address the
+    /// A video page (YouTube, Bilibili, Vimeo, an X post with a video) or an X post
+    /// whose picture X did not give: its title, its thumbnail (bytes, file name) if it has one, and the address the
     /// redirects ended at.
     Link { title: String, thumb: Option<(Vec<u8>, String)>, final_url: String },
     /// Any other page with a preview picture: (bytes, file name, title).
@@ -357,6 +357,13 @@ fn page_title(html: &str, metas: &[(String, String)], x: bool) -> String {
     t.chars().take(TITLE_LIMIT).collect()
 }
 
+/// `@user` from the address of an X post; "" when it names none (`x.com/i/status/…`).
+fn x_author(url: &str) -> String {
+    let user = url.split("://").nth(1).and_then(|r| r.split('/').nth(1)).unwrap_or("");
+    let named = user != "i" && !user.is_empty() && user.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    if named { format!("@{user}") } else { String::new() }
+}
+
 pub(crate) fn absolute(u: &str, base: &str) -> String {
     if u.starts_with("http://") || u.starts_with("https://") {
         return u.to_string();
@@ -591,7 +598,11 @@ pub(crate) fn fetch_with_in(
     let image = meta(&tags, &["og:image:secure_url", "og:image", "twitter:image"]).map(|i| absolute(i, &got.final_url));
     // An X post with only pictures is not a video page: its picture is what the person collects.
     let video = is_video(site, image.as_deref());
-    let title = page_title(&html, &tags, site == Some("x"));
+    let title = match site {
+        // X shows most clients a page that says nothing about the post (its title is just "X").
+        Some("x") if meta(&tags, &["og:title"]).is_none() => x_author(&got.final_url),
+        _ => page_title(&html, &tags, site == Some("x")),
+    };
     // No answer is a failure of the whole fetch (it is tried again later); an
     // answer without a picture is a page without one.
     let thumb = match image {
@@ -609,6 +620,8 @@ pub(crate) fn fetch_with_in(
     Ok(match thumb {
         thumb if video => Page::Link { title, thumb, final_url: got.final_url },
         Some((bytes, name)) => Page::Image(bytes, name, title),
+        // An X post whose picture was not given: the viewer's embedded post shows what is in it.
+        None if site == Some("x") => Page::Link { title, thumb: None, final_url: got.final_url },
         None => Page::NoImage(title),
     })
 }
