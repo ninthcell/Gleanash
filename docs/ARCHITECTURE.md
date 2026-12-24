@@ -65,12 +65,14 @@ There are three goals:
 | `src/pairing.rs` | Adding a device (code, QR of the web link, joining). |
 | `src/dpapi.rs` | App data folder; "open automatically on this Windows account": the data key protected with Windows DPAPI. |
 | `src/backend.rs` | Worker threads between the window and the session (replies to a caller's sink; pictures as plain RGBA `Image`); previews made on this computer. |
+| `src/names.rs` | The names of files and folders that come in, composed (NFC) as a person types them: macOS hands them over with the letters taken apart. The search compares composed text; the web app does the same (`composedName`, `web/js/1-core.js`). |
 | `src/clip.rs`, `fetch.rs`, `demo.rs`, `i18n.rs` | Clipboard, downloading web addresses, the built-in demo library, translations (`i18n/strings.json`). |
 | `src/session_files.rs` | Files streaming: opening a held file for ranged reads, streaming it out (export, open, drag), large imports sealed while read, the sync engine's whole-file and per-segment checks. Tests `session_files_tests.rs`. |
 | `src/session_dedupe.rs` | Equal content on the desktop: which record's blob to read for a merged entry, 정리, the hash and palette-share back-fill jobs, groups kept together on lock changes. |
 | `src/session_tests.rs`, `src/sync_tests.rs`, `src/session_dedupe_tests.rs` | Sessions without a window; live sync between real sessions over a local relay. |
 | `desktop-tauri/src/control_stdin.rs` | Test-only transport of the command surface (JSON lines on stdin/stdout, only with `GLEANASH_TEST_CONTROL=1` and a separate profile `GLEANASH_APPDATA`): lets `web/tests/desktop_e2e.mjs` drive the real program through the same session calls as the window. |
 | `packaging/build-release.ps1` | Release build: desktop exe with the relay and web app origin baked in (`GLEANASH_RELAY`, `GLEANASH_WEB_ORIGIN` at compile time) into `dist/windows/`, `web/dist` for Pages, quick checks, cross-check with `relay/wrangler.toml` `ALLOWED_ORIGINS`. |
+| `packaging/build-mac.sh` | The same for the Mac App Store: the universal app with the same two addresses (`--relay`, `--web-origin`), signed when the certificates are there, and its `.pkg`; it stops at what the store would refuse. |
 | `web/js/0-core.js` | `HCore`: loader of `core.wasm`. |
 | `web/js/0-crypto.js` | `HCrypto`: Web Crypto, byte-compatible with `src/crypto.rs`. |
 | `web/js/0-qr.js`, `0-i18n.js` | QR codes (pairing link), translations. |

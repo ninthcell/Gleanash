@@ -344,7 +344,7 @@ impl Session {
     /// [`Session::seal_path_streaming`] from any stream (an archive's
     /// original, decrypted a segment at a time): `name` is its file name.
     pub(crate) fn seal_stream(&self, id: &str, name: &str, mut f: Box<dyn Read>) -> Res<(String, FileInfo)> {
-        let name = name.to_string();
+        let name = crate::names::composed(name);
         let mut head = vec![0u8; 64];
         let mut hn = 0;
         while hn < head.len() {

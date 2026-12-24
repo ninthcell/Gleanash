@@ -664,7 +664,7 @@ async function addLocalFile(file, meta, prev) {
     const m = await merged(async () => { await L.store.blobs.remove(id, "original"); await L.store.blobs.remove(id, "thumb"); });
     if (m) return m;
   }
-  const fname = (file.name || "").split(/[\\/]/).pop();
+  const fname = composedName(file.name).split(/[\\/]/).pop();
   const dot = fname.lastIndexOf(".");
   let ext = dot > 0 && fname.length - dot <= 6 ? fname.slice(dot + 1).toLowerCase() : "";
   if (!ext) ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "video/mp4": "mp4" })[file.type] || "";
@@ -679,7 +679,7 @@ async function addLocalFile(file, meta, prev) {
     Object.assign(info, { width: prev.width, height: prev.height, palette: prev.palette, palette_w: prev.palette_w, has_thumb: true });
     await L.store.blobs.put(id, "thumb", await HCrypto.sealFile(fk, id, "thumb", new Uint8Array(await prev.thumb.arrayBuffer())));
   }
-  const name = (meta.name || (dot > 0 ? fname.slice(0, dot) : fname) || "").trim() || `image-${Math.floor(now / 1000)}`;
+  const name = (composedName(meta.name) || (dot > 0 ? fname.slice(0, dot) : fname)).trim() || `image-${Math.floor(now / 1000)}`;
   // Marked only-here in the commit's own transaction (A4: a tab killed in between left
   // the original unprotected from eviction).
   await writeOps(() => HCore.call("merge.new_item", { h: libH(), clock: L.clock, now, id, name, file: info, folders: meta.folders || [], tags: meta.tags || [], url: meta.url || file.sourceUrl || "", annotation: meta.annotation || "" }), undefined, [id]);

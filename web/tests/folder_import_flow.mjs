@@ -4,7 +4,9 @@
 // same tree below it, items named after the files and dated by their file
 // time; dot-files, Thumbs.db, *.part and empty files stay out; other files
 // only on request; importing the same folder again adds nothing (equal
-// content merged, no new item). The add (+) sheet's entry: add_button.mjs.
+// content merged, no new item). Names as macOS writes them (letters taken
+// apart) come in as a person types them: the folder of that name is used, a
+// search finds the items. The add (+) sheet's entry: add_button.mjs.
 //   node web/tests/folder_import_flow.mjs [browser.exe] [--port N]
 import fs from "node:fs";
 import os from "node:os";
@@ -45,10 +47,10 @@ const FILES = [
   ["Pictures/notes.txt", 8, T0 + 4000],
 ];
 // Files made in the page (a PNG drawn on a canvas per seed) with their folder path set as the browser sets it.
-const makeFiles = `(async () => {
+const makeFiles = (files) => `(async () => {
   const png = async (seed) => { const c = document.createElement("canvas"); c.width = 8 + seed; c.height = 8; const x = c.getContext("2d"); x.fillStyle = "rgb(" + (seed * 40) + ",20,90)"; x.fillRect(0, 0, c.width, 8); return new Uint8Array(await (await new Promise((r) => c.toBlob(r, "image/png"))).arrayBuffer()); };
   const out = [];
-  for (const [rel, seed, time] of ${JSON.stringify(FILES)}) {
+  for (const [rel, seed, time] of ${JSON.stringify(files)}) {
     const name = rel.split("/").pop();
     const pdf = name.endsWith(".pdf");
     const bytes = seed === 0 ? new Uint8Array(0) : name.endsWith(".png") ? await png(seed) : new TextEncoder().encode(pdf ? "%PDF-1.4\\n% " + seed + "\\n" : "text " + seed);
@@ -73,11 +75,11 @@ try {
   check((await t.js(`document.querySelector("#dir-picker").webkitdirectory`)) === true, "the picker takes a folder");
   check((await t.js(`document.querySelector("#picker").accept.includes("application/pdf")`)) === true, "the file picker takes PDFs");
 
-  const run = async (all) => {
+  const run = async (all, files = FILES) => {
     // The screen settled (no sheet, no history step of a closing one still to come).
     await t.until(`!document.querySelector(".sheet")`);
     await new Promise((r) => setTimeout(r, 800));
-    await t.js(`${makeFiles}.then((fs) => { window.__fiDone = false; webFolderImport(fs).then(() => (window.__fiDone = true), (e) => (window.__fiDone = "error " + e.message)); return true; })`);
+    await t.js(`${makeFiles(files)}.then((fs) => { window.__fiDone = false; webFolderImport(fs).then(() => (window.__fiDone = true), (e) => (window.__fiDone = "error " + e.message)); return true; })`);
     check(await t.until(`!!document.querySelector("#wfi-sheet")`), "the summary sheet");
     const sum = await t.js(`document.querySelector("#wfi-files .v").textContent`);
     if (all) await t.js(`document.querySelector("#wfi-all").checked = true`);
@@ -107,6 +109,17 @@ try {
   check(JSON.stringify(s2.folders) === JSON.stringify(s1.folders), "no new folders", s2.folders);
   check(s2.items.length === 5 && s2.items.some((i) => i.name === "notes"), "only the other file is new", s2.items.map((i) => i.name));
   check((await t.js(`S.lib.items.length`)) === n + 1, "one new record");
+
+  // Names as macOS writes them.
+  await t.js(`createFolder("사진", null).then(() => DS.reload())`);
+  await run(false, [["사진/스크린샷 1.png", 11, T0], ["사진/café/ガ.png", 12, T0]].map(([rel, ...rest]) => [rel.normalize("NFD"), ...rest]));
+  const s3 = await state();
+  check(JSON.stringify(s3.folders) === JSON.stringify([...s1.folders, "사진", "사진/café"]), "a folder that is there already is used, a new one has the typed name", s3.folders);
+  check(["스크린샷 1", "ガ"].every((x) => s3.items.some((i) => i.name === x)), "the items have the typed names", s3.items.map((i) => i.name));
+  const found = (q) => t.js(`Promise.resolve(DS.list({ view: "all", search: ${JSON.stringify(q)} })).then((r) => r.items.map((i) => i.name))`);
+  check(JSON.stringify(await found("스크린샷")) === JSON.stringify(["스크린샷 1"]) && JSON.stringify(await found("스크린샷".normalize("NFD"))) === JSON.stringify(["스크린샷 1"]), "a search finds them, typed or pasted", await found("스크린샷"));
+  await t.js(`(async () => { const i = S.lib.items.find((x) => x.name === "ガ"); await DS.edit([i.id], { name: "Cafe\u0301 noir" }); await DS.reload(); })()`);
+  check((await found("café")).length === 1, "also an item that has the old form", await found("café"));
   check(t.errors.length === 0, "no exceptions on the page", t.errors);
 } finally {
   await br.close();

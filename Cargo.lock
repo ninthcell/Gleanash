@@ -1959,6 +1959,7 @@ dependencies = [
  "gleanash-sync",
  "gleanash-update",
  "hkdf 0.12.4",
+ "icu_normalizer",
  "image",
  "libc",
  "objc2",

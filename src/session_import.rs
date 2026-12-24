@@ -221,7 +221,8 @@ impl Session {
                 plan.reused += 1;
                 continue;
             }
-            let found = tree.folders.values().find(|v| v.name == f.name && v.parent == parent && !claimed.contains(&v.id) && usable(&v.id)).map(|v| v.id.clone());
+            let name = crate::names::composed(&f.name);
+            let found = tree.folders.values().find(|v| v.name == name && v.parent == parent && !claimed.contains(&v.id) && usable(&v.id)).map(|v| v.id.clone());
             if let Some(g) = found {
                 claimed.insert(g.clone());
                 plan.map.insert(f.eid.clone(), g);
@@ -229,7 +230,7 @@ impl Session {
                 continue;
             }
             let gid = gleanash_store::new_id();
-            new.push((gid.clone(), f.name.clone(), parent));
+            new.push((gid.clone(), name, parent));
             plan.map.insert(f.eid.clone(), gid);
             plan.created += 1;
         }
@@ -345,7 +346,7 @@ impl Session {
         let doc = {
             let mut c = lock(&self.clock);
             let now = now_ms();
-            let name = if m.name.trim().is_empty() { stem } else { m.name.clone() };
+            let name = if m.name.trim().is_empty() { stem } else { crate::names::composed(&m.name) };
             let mut d = ItemDoc::new(&name, file, &mut c, now);
             for f in &m.folders {
                 d.add_folder(f, &mut c, now);

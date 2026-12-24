@@ -330,7 +330,7 @@ const FOLDER_MEDIA = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif"
 function folderPlan(files) {
   const out = { root: "", media: [], other: [], skipped: 0 };
   for (const f of files) {
-    const parts = (f.webkitRelativePath || f.name).split("/").filter(Boolean);
+    const parts = composedName(f.webkitRelativePath || f.name).split("/").filter(Boolean);
     if (!out.root) out.root = parts.length > 1 ? parts[0] : "";
     const name = parts[parts.length - 1] || "";
     const low = name.toLowerCase();

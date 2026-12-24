@@ -504,6 +504,38 @@ fn folder_import_skips_hidden_links_and_other_files() {
     assert_eq!((r["added"].as_u64(), r["unchanged"].as_u64()), (Some(1), Some(media)), "{r}");
 }
 
+/// macOS takes the letters of names apart (`names::composed`). Files and folders come in under the names a person types, a
+/// folder of that name is used again, and a search finds them, also an item that has the old form already.
+#[test]
+fn names_as_macos_writes_them_come_in_composed() {
+    let t = Tmp::new("names");
+    let photo = "\u{1109}\u{1161}\u{110C}\u{1175}\u{11AB}";
+    let shot = "\u{1109}\u{1173}\u{110F}\u{1173}\u{1105}\u{1175}\u{11AB}\u{1109}\u{1163}\u{11BA}";
+    let root = t.dir(photo);
+    let sub = root.join("cafe\u{301}");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(root.join(format!("{shot} 1.png")), picture(1, 9, 9)).unwrap();
+    std::fs::write(sub.join("\u{30AB}\u{3099}.png"), picture(2, 9, 9)).unwrap();
+    let c = library(&t, "L");
+    folder(&c, "사진", None);
+    let r = ok(&c, json!({"cmd": "folder_import", "path": root}));
+    assert_eq!((r["added"].as_u64(), r["folders_reused"].as_u64(), r["folders_created"].as_u64()), (Some(2), Some(1), Some(1)), "{r}");
+    let fs = folders(&c);
+    let mut paths: Vec<String> = fs.iter().map(|f| folder_path(&fs, f["id"].as_str().unwrap())).collect();
+    paths.sort();
+    assert_eq!(paths, ["사진", "사진/café"]);
+    // Added one by one: a picture read whole, and a video, sealed while it is read.
+    let one = add(&c, &t, &format!("{shot} 2.png"), &picture(3, 9, 9), None);
+    add(&c, &t, &format!("{shot} 3.mp4"), b"not really a video", None);
+    let mut names: Vec<String> = items(&c, "all").iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
+    names.sort();
+    assert_eq!(names, ["ガ", "스크린샷 1", "스크린샷 2", "스크린샷 3"]);
+    let found = |q: &str| ok(&c, json!({"cmd": "list", "query": {"view": "all", "search": q}, "limit": 10}))["total"].as_u64().unwrap();
+    assert_eq!((found("스크린샷"), found(shot), found("ガ"), found("café")), (3, 3, 1, 0));
+    ok(&c, json!({"cmd": "patch", "item": one, "patch": {"name": "CAFE\u{301} noir"}}));
+    assert_eq!((found("café"), found("cafe\u{301}"), found("스크린샷")), (1, 1, 2));
+}
+
 // ---------------------------------------------------------------- E3a, E3b → I3
 
 /// The archive of the standard library: E3a (sealed under a password of its own), or E3b (`plain`: none).

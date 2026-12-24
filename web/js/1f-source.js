@@ -146,11 +146,11 @@ const HWasmSource = (() => {
     else if (v === "onlyhere") items = items.filter((i) => recordsOf(i).some((id) => L.onlyHere.has(id))); // originals no archive has yet
     else if (v.startsWith("folder:")) { const ids = new Set(sub(v.slice(7))); items = items.filter((i) => i.folders.some((f) => ids.has(f))); }
     else if (v.startsWith("tag:")) { const tg = v.slice(4); items = items.filter((i) => i.tags.includes(tg)); }
-    const words = (q.search || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = (q.search || "").trim().toLowerCase().normalize("NFC").split(/\s+/).filter(Boolean);
     if (words.length) items = items.filter((i) => {
       const c = i.cite;
       const cites = c ? [c.title, ...(c.author || []).map((a) => a.family || a.literal || ""), c.container, c.doi, c.arxiv, c.abstract] : [];
-      const hay = (i.name + "." + i.ext + " " + i.tags.join(" ") + " " + i.annotation + " " + i.url + (c ? " " + cites.filter(Boolean).join(" ") : "")).toLowerCase();
+      const hay = (i.name + "." + i.ext + " " + i.tags.join(" ") + " " + i.annotation + " " + i.url + (c ? " " + cites.filter(Boolean).join(" ") : "")).toLowerCase().normalize("NFC");
       return words.every((w) => hay.includes(w.replace(/^#/, "")));
     });
     // The filter popover: every tag, any of the folders (with their sub-folders), any of the

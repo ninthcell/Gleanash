@@ -1,6 +1,7 @@
 // The Mac app's page in its real WKWebView, from a start to a quit: what headless Chrome and the Windows shell cannot show.
 //   - files of every kind the app takes get a preview (ImageIO, AVFoundation, and the page itself for PDF and SVG), the grid
 //     draws them from gl://, and a photo's date taken is read
+//   - a file named as macOS writes it (letters taken apart) is found by what a person types
 //   - the viewer opens a picture, a video and a PDF (its reader is a sandboxed frame of `tauri://localhost`)
 //   - the board crops a picture with the key a Mac keyboard sends for ⌥⇧⌘C
 //   - frames load, the window's own page never leaves the app, a new window goes to the browser, YouTube has no ▶
@@ -57,6 +58,7 @@ fs.writeFileSync(at("dated.jpg"), withExif(fs.readFileSync(at("jpg.jpg")), "2024
 fs.writeFileSync(at("svg.svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" viewBox="0 0 240 160"><rect width="120" height="160" fill="#c80a0a"/></svg>\n');
 fs.copyFileSync(path.join(ROOT, "docs", "whitepaper", "sync.pdf"), at("pdf.pdf"));
 fs.copyFileSync(path.join(ROOT, "src", "testdata", "h264_320x180.mp4"), at("mp4.mp4"));
+sips("-s", "format", "png", "-Z", "120", PICTURE, "--out", at("스크린샷 1.png".normalize("NFD")));
 const files = fs.readdirSync(IN).sort().map(at);
 
 const app = start({ exe: EXE, profile: PROFILE, args: ["--library", LIB, "--password", "e2e-mac-password", "--create", "Mac", "--no-sync"] });
@@ -116,6 +118,8 @@ try {
   check("each has a preview", items.length && items.every((i) => i.thumb), items.filter((i) => !i.thumb));
   check("…at its own size", ["png", "jpg", "tiff", "gif", "heic", "avif"].every((n) => by(n).w === by("webp").w && by(n).h === by("webp").h) && by("ico").w === 64 && by("svg").w === 240 && by("mp4").w === 320, items);
   check("a photo's date taken is read, and only there", by("dated").taken === Date.UTC(2024, 4, 6, 7, 8, 9) && items.every((i) => i.name === "dated" || !i.taken), items.filter((i) => i.taken));
+  const typed = await app.ask("list", { query: { view: "all", search: "스크린샷" }, limit: 5 });
+  check("a name as macOS writes it is found by what a person types", typed.total === 1 && typed.items[0].name === "스크린샷 1", typed);
   const drawn = await app.until(`(() => { const im = [...document.querySelectorAll(".card img")]; return im.length >= 4 && im.every((i) => /^gl:/.test(i.src) && i.complete && i.naturalWidth > 0) && im.length; })()`, 15000);
   check("the grid draws them from gl://", drawn, await app.evaluate(`return [...document.querySelectorAll(".card img")].map((i) => [i.src.slice(0, 40), i.complete, i.naturalWidth]);`));
   await shot("grid");

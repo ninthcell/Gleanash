@@ -1790,7 +1790,7 @@ impl Session {
     /// nothing is written.
     fn describe_file(&self, bytes: &[u8], file_name: &str, ch: String) -> (String, FileInfo, Key, Option<Vec<u8>>) {
         let fk: Key = crypto::random();
-        let fname = file_name.rsplit(['/', '\\']).next().unwrap_or("").to_string();
+        let fname = crate::names::composed(file_name.rsplit(['/', '\\']).next().unwrap_or(""));
         let (stem, mut ext) = match fname.rsplit_once('.') {
             Some((s, e)) if !s.is_empty() && !e.is_empty() && e.len() <= 5 => (s.to_string(), e.to_ascii_lowercase()),
             _ => (fname.clone(), String::new()),

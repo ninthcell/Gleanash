@@ -234,6 +234,9 @@ function fileType(file) {
   const m = /.([a-z0-9]{2,4})$/i.exec(file.name || "");
   return (m && (VIDEO_MIME[m[1].toLowerCase()] || AUDIO_MIME[m[1].toLowerCase()])) || t;
 }
+/** The name of a file or folder in the form a person types it: macOS takes the letters apart ("é" is an "e" and an accent,
+ *  "글" its three jamo), and typing such a name finds nothing. What macOS leaves alone stays (src/names.rs `composed`). */
+const composedName = (s) => String(s || "").replace(/[^\u2000-\u2FFF\uF900-\uFAFF\u{2F800}-\u{2FAFF}]+/gu, (run) => run.normalize("NFC"));
 
 // ------------------------------------------------------------------ link addresses
 // The twin of core/src/embedlink.rs: the same rules and results; web/tests/embed_links.json tests both.
