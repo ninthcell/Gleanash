@@ -1147,7 +1147,7 @@ fn ask_login_item_now<R: Runtime>(app: &AppHandle<R>, shell: &Arc<Shell>, forced
             return;
         }
         // A test run records the question and shows nothing (`GLEANASH_TEST_REAL_LOGIN_PROMPT=1` shows it).
-        if shell.test && std::env::var("GLEANASH_TEST_REAL_LOGIN_PROMPT").as_deref() != Ok("1") {
+        if gleanash::TEST_HOOKS && shell.test && std::env::var("GLEANASH_TEST_REAL_LOGIN_PROMPT").as_deref() != Ok("1") {
             shell.mark("login_prompt", json!({"shown": false, "test": true}));
             return;
         }
@@ -1739,7 +1739,7 @@ fn tray_notice_once<R: Runtime>(app: &AppHandle<R>, shell: &Shell) {
         return;
     }
     // A test run records the notice and never raises the system's permission dialog (`GLEANASH_TEST_REAL_NOTICE=1` does).
-    if shell.test && std::env::var("GLEANASH_TEST_REAL_NOTICE").as_deref() != Ok("1") {
+    if gleanash::TEST_HOOKS && shell.test && std::env::var("GLEANASH_TEST_REAL_NOTICE").as_deref() != Ok("1") {
         shell.mark("tray_notice", json!({"shown": false, "test": true}));
         return;
     }

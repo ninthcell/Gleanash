@@ -3,7 +3,12 @@
 # -> productbuild -> .pkg, all of it without Xcode projects and without the Tauri CLI (the app is built with plain
 # `cargo build`, like packaging/mac-dev-sandbox.sh does for the development bundle).
 #
-#   packaging/build-mac.sh [--out DIR] [--arch universal|arm64|x86_64] [--no-build] [--no-pkg]
+#   packaging/build-mac.sh --relay wss://HOST [--web-origin https://HOST] [--out DIR] [--arch universal|arm64|x86_64]
+#                          [--no-build] [--no-pkg]
+#
+# --relay and --web-origin are the addresses built into the app, as in packaging/build-release.ps1: the default relay and
+# the web app of the pairing links (left out: src/sync.rs WEB_ORIGIN_PLACEHOLDER). Without --relay the app adds no device
+# and does not sync until someone types an address into its settings: for tests, never for the store.
 #
 # Without any signing variable the script still runs to the end: the bundle is signed AD-HOC and the .pkg is NOT signed.
 # Both are marked in the output and in the file name (`-unsigned`); such a .pkg cannot be uploaded to App Store Connect.
@@ -23,7 +28,7 @@
 # Signing needs the login keychain unlocked: run it in Terminal, or `security unlock-keychain` first in an ssh session.
 #
 # What would only come out at the upload is checked here: the signing inputs before the long build, then the executable, the
-# bundle and the finished package.
+# bundle and the finished package. A signed build also needs --relay and a clean work tree: it is the commit it names.
 #
 # Prints the bundle and the package path as the last two lines. Heavy: two release builds of the whole workspace,
 # every core for some minutes (3.5 on an idle M2 Pro). Not for the laptop while a person is using it.
@@ -34,9 +39,12 @@ cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:$PATH"
 [ "$(uname)" = Darwin ] || { echo "build-mac.sh runs on macOS only" >&2; exit 2; }
 
-OUT="target/mac-release"; ARCH=universal; BUILD=1; PKG=1
+OUT="target/mac-release"; ARCH=universal; BUILD=1; PKG=1; RELAY=""; WEB=""
 while [ $# -gt 0 ]; do
+  case "$1" in --relay|--web-origin|--out|--arch) [ $# -ge 2 ] || fail "$1 needs a value" ;; esac
   case "$1" in
+    --relay) RELAY="${2%/}"; shift ;;
+    --web-origin) WEB="${2%/}"; shift ;;
     --out) OUT="$2"; shift ;;
     --arch) ARCH="$2"; shift ;;
     --no-build) BUILD=0 ;;
@@ -66,6 +74,23 @@ fi
 numbers() { [[ "$1" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; }
 numbers "$BUILDNO" || fail "MAC_BUILD_NUMBER is '$BUILDNO': one to three numbers with dots between them (CFBundleVersion)"
 case "${MAC_USES_NON_EXEMPT_ENCRYPTION:-}" in ''|true|false) ;; *) echo "MAC_USES_NON_EXEMPT_ENCRYPTION: true or false" >&2; exit 2 ;; esac
+
+# --- the addresses that go into the app -----------------------------------------------------------------------------------
+[ -n "$WEB" ] || WEB=$(sed -n 's/^pub const WEB_ORIGIN_PLACEHOLDER: &str = "\([^"]*\)";.*/\1/p' src/sync.rs)
+[[ -z "$RELAY" || "$RELAY" =~ ^(wss://[A-Za-z0-9.-]+|ws://(127\.0\.0\.1|localhost))(:[0-9]+)?$ ]] || fail "--relay is '$RELAY', expected wss://host without a path"
+[[ "$WEB" =~ ^(https://[A-Za-z0-9.-]+|http://(127\.0\.0\.1|localhost))(:[0-9]+)?$ ]] || fail "--web-origin is '$WEB', expected https://host without a path"
+# What relay/wrangler.toml deploys: another address is a mistake in a build of ours (said in the summary, not refused).
+deployed=$(sed -n 's/^ *routes *= *\[ *{ *pattern *= *"\([^"]*\)".*/wss:\/\/\1/p' relay/wrangler.toml)
+allowed=$(sed -n 's/^ *ALLOWED_ORIGINS *= *"\([^"]*\)".*/\1/p' relay/wrangler.toml)
+RELAY_NOTE=""; WEB_NOTE=""
+[ -z "$RELAY" ] || [ "$RELAY" = "$deployed" ] || RELAY_NOTE=" (NOT the one relay/wrangler.toml deploys: $deployed)"
+case ",${allowed// /}," in *",$WEB,"*) ;; *) WEB_NOTE=" (NOT in ALLOWED_ORIGINS of relay/wrangler.toml: browsers and phones cannot connect)" ;; esac
+if [ -n "$SIGN_ID" ]; then
+  [ -n "$RELAY" ] || fail "a build for the store needs --relay (relay/wrangler.toml deploys $deployed): without it no device can be added"
+  case "$RELAY $WEB" in "wss://"*" https://"*) ;; *) fail "a build for the store cannot have the address of a local test server: $RELAY $WEB" ;; esac
+  dirty=$(git status --porcelain --untracked-files=normal) || fail "a build for the store is made in a git checkout"
+  [ -z "$dirty" ] || fail "a build for the store is made of committed sources only:"$'\n'"$dirty"
+fi
 
 # --- the values come from the Tauri config (tauri.macos.conf.json over tauri.conf.json) ---------------------------------
 conf() { # conf <dotted.path>: the merged value, "" when absent
@@ -139,6 +164,9 @@ case "$ARCH" in
   x86_64) TRIPLES="x86_64-apple-darwin" ;;
 esac
 export MACOSX_DEPLOYMENT_TARGET="$MINOS"   # also in .cargo/config.toml; stated here so the two cannot drift apart unseen
+# Read by src/sync.rs and web/build.mjs. The other two make the Windows app update itself: here the store does that.
+export GLEANASH_RELAY="$RELAY" GLEANASH_WEB_ORIGIN="$WEB"
+unset GLEANASH_RELEASE_SEQ GLEANASH_UPDATE_URL
 if [ "$BUILD" = 1 ]; then
   have=$(rustup target list --installed)
   for t in $TRIPLES; do
@@ -155,7 +183,16 @@ mkdir -p "$OUT"
 BIN="$OUT/$EXE"
 rm -f "$BIN"
 set -- $TRIPLES
-for t in "$@"; do [ -x "target/$t/release/$EXE" ] || { echo "no target/$t/release/$EXE (run without --no-build)" >&2; exit 1; }; done
+for t in "$@"; do
+  made="target/$t/release/$EXE"
+  [ -x "$made" ] || { echo "no $made (run without --no-build)" >&2; exit 1; }
+  # Both addresses are plain strings in it (with --no-build it may be the executable of another run).
+  for address in "$RELAY" "$WEB"; do
+    [ -z "$address" ] || grep -qaF -- "$address" "$made" || fail "$made was not built with $address"
+  done
+  # The test hooks are compiled out of a release (gleanash::TEST_HOOKS).
+  ! grep -qaF GLEANASH_TEST_ "$made" || fail "$made reads the variables of the test runs (GLEANASH_TEST_*)"
+done
 if [ $# = 2 ]; then
   lipo -create "target/$1/release/$EXE" "target/$2/release/$EXE" -output "$BIN"
 else
@@ -253,6 +290,8 @@ else
 fi
 codesign --verify --deep --strict "$APP"
 echo "version: $VER ($BUILDNO), source $(git rev-parse --short HEAD 2>/dev/null || echo '?')$(git diff --quiet HEAD 2>/dev/null || echo ' with local changes')"
+echo "relay: ${RELAY:-none (no --relay): the app adds no device and does not sync until an address is set in its settings}$RELAY_NOTE"
+echo "web app: $WEB$WEB_NOTE"
 echo "signature: $SIGNED"
 echo "entitlements:"
 codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - | sed 's/^/  /'
