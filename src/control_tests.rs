@@ -2501,6 +2501,7 @@ fn drag_keep_settings_are_saved_read_back_and_bad_folders_refused() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn a_drag_kept_in_the_keep_folder_survives_tick_window_close_startup_and_quit() {
     let t = Tmp::new("keep-app");
@@ -2531,6 +2532,7 @@ fn a_drag_kept_in_the_keep_folder_survives_tick_window_close_startup_and_quit() 
     assert!(p.exists());
 }
 
+#[cfg(windows)]
 #[test]
 fn a_second_kept_drag_of_the_same_file_gets_a_number() {
     let t = Tmp::new("keep-name");
@@ -2549,6 +2551,7 @@ fn a_second_kept_drag_of_the_same_file_gets_a_number() {
     assert!(fx.pc.list().is_empty(), "both kept");
 }
 
+#[cfg(windows)]
 #[test]
 fn a_kept_drag_copy_of_a_locked_folder_stays_when_the_folder_locks_again() {
     let t = Tmp::new("keep-relock");
@@ -2566,6 +2569,7 @@ fn a_kept_drag_copy_of_a_locked_folder_stays_when_the_folder_locks_again() {
     assert!(p.exists());
 }
 
+#[cfg(windows)]
 #[test]
 fn a_drag_to_the_shell_folder_in_the_keep_folder_expires_after_fifteen_minutes() {
     let t = Tmp::new("keep-shell");
@@ -2585,6 +2589,7 @@ fn a_drag_to_the_shell_folder_in_the_keep_folder_expires_after_fifteen_minutes()
     assert!(!p.exists(), "a shell drop follows the usual 15-minute rule");
 }
 
+#[cfg(windows)]
 #[test]
 fn a_cancelled_drag_in_the_keep_folder_goes_at_once() {
     let t = Tmp::new("keep-cancel");
@@ -2614,6 +2619,25 @@ fn without_the_setting_a_drag_to_an_app_stays_in_temp_and_expires() {
     assert!(!p.exists());
 }
 
+/// Where dragging out hands over file promises (macOS), the setting is stored but does nothing: the files are temp copies.
+#[cfg(not(windows))]
+#[test]
+fn the_keep_folder_does_nothing_where_the_system_takes_promises() {
+    let t = Tmp::new("keep-unsupported");
+    let (c, fx) = plain_ctl(&t);
+    let keep = t.0.join("Kept");
+    ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": keep.display().to_string()}));
+    let ids = plain_library(&c, &t, 1);
+    let p = c.drag_files(&[ids[0].clone()]).unwrap()[0].clone();
+    assert!(p.starts_with(fx.pc.root()), "the temp folder: {}", p.display());
+    assert_eq!(c.drag_done(&[ids[0].clone()], DragTarget::App).kept, 0);
+    fx.now.store(T0 + 15 * MIN, Ordering::SeqCst);
+    c.plain_tick();
+    assert!(!p.exists());
+    assert_eq!(std::fs::read_dir(&keep).unwrap().count(), 0, "nothing was written in the keep folder");
+}
+
+#[cfg(windows)]
 #[test]
 fn an_undecided_drag_file_in_the_keep_folder_goes_at_the_next_start() {
     let t = Tmp::new("keep-start");

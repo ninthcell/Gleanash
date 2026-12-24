@@ -78,8 +78,17 @@ process.stdin.resume();
 impl Drop for Relay {
     fn drop(&mut self) {
         let _ = self.child.stdin.take().map(|mut s| s.flush());
-        let pid = self.child.id().to_string();
-        let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &pid]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        if cfg!(windows) {
+            let pid = self.child.id().to_string();
+            let _ = Command::new("taskkill").args(["/T", "/F", "/PID", &pid]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        } else {
+            // The launcher stops the relay when its input ends, and only it can: wrangler has a process group of its
+            // own, and killed first the launcher would leave a relay behind that answers on this port.
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_secs(15) && matches!(self.child.try_wait(), Ok(None)) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
