@@ -15,7 +15,7 @@ path = "src/lib.rs"
 test-hooks = []
 
 [workspace]
-members = [".", "shared", "core", "store", "net", "sync", "wasm", "ident", "fileseal", "pqc", "update", "tools/release-sign", "desktop-tauri"]
+members = [".", "shared", "core", "store", "net", "sync", "wasm", "ident", "fileseal", "pqc", "update", "tools/release-sign", "shell", "desktop-tauri"]
 default-members = [".", "desktop-tauri"]
 
 [dependencies]

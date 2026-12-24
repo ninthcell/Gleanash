@@ -303,6 +303,7 @@ function tierSuites(t) {
       "rs:update/update": dbg("update/update"),
       "rs:update/vectors": dbg("update/vectors"),
       "rs:release-sign/cli": dbg("release-sign/cli"),
+      "rs:shell/lib": dbg("shell/lib"),
       // store unit tests, in release here (full runs them in debug). The power-cut test cuts the
       // journal at every byte by default (the cost of fast was mostly this one test); here only at
       // every line end ±1 and every 64th byte (GLEANASH_CUT_STEP, store/src/tests.rs). full: every byte.

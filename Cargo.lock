@@ -2002,6 +2002,7 @@ dependencies = [
  "block2",
  "chrono",
  "gleanash",
+ "gleanash-shell",
  "gleanash-store",
  "image",
  "libc",
@@ -2087,6 +2088,17 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "gleanash-shell"
+version = "0.1.0"
+dependencies = [
+ "gleanash",
+ "gleanash-store",
+ "http",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

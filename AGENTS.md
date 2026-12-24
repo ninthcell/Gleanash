@@ -34,6 +34,7 @@ browser. The Windows app runs the shared web UI in Tauri + WebView2.
 | `wasm/` | `gleanash-wasm`: core + sync for the browser over a C ABI (JSON in/out) |
 | `shared/` | plain (decrypted) types of the desktop window model |
 | `src/` | crate `gleanash`: the desktop backend library (session, worker, sync, pairing, the command dispatcher `control.rs`, the app's own update) |
+| `shell/` | `gleanash-shell`: what the Tauri shells share: the `gl://` protocol (previews, originals with ranges, the envelope over `POST /ipc`) and its worker pool, the page's origin and navigation rule |
 | `desktop-tauri/` | `gleanash-desktop`: the Tauri 2 desktop app over the dispatcher (`README.md`; contract in `docs/DESKTOP_IPC.md`) |
 | `web/` | Gleanash Go, the PWA: `js/` (numbered files joined by `build.mjs`), `tests/` (Node and headless-Edge tests; list in `web/README.md`) |
 | `relay/` | the relay Worker and its tests (`npm install` once, for wrangler) |

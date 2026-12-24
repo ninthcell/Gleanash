@@ -42,8 +42,10 @@ export const CRATES = {
   // The root crate `gleanash` (the desktop backend: src/). Its tests are inside src/ (`app/lib`); i18n/strings.json is
   // compiled in (src/i18n.rs) and checked against the sources.
   app: { pkg: "gleanash", dir: ".", src: R("src/**", "build.rs", "i18n/strings.json"), deps: ["core", "fileseal", "ident", "net", "shared", "store", "sync", "update"], dev: ["pqc"] },
+  // What the Tauri shells share: the gl:// protocol and the page's rules.
+  shell: { pkg: "gleanash-shell", dir: "shell", src: R("shell/src/**"), deps: ["app", "store"] },
   desktop: {
-    pkg: "gleanash-desktop", dir: "desktop-tauri", deps: ["app", "store"],
+    pkg: "gleanash-desktop", dir: "desktop-tauri", deps: ["app", "shell", "store"],
     src: R("desktop-tauri/src/**", "desktop-tauri/build.rs", "desktop-tauri/capabilities/**", "desktop-tauri/tauri.conf.json", "desktop-tauri/windows-app-manifest.xml", "packaging/icon/**"),
   },
 };
