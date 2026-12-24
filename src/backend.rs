@@ -651,7 +651,10 @@ pub fn show_in_folder(path: &Path) {
     if !cfg!(test) {
         crate::macshell::reveal(path);
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    // iOS has no window of files to show.
+    #[cfg(target_os = "ios")]
+    let _ = path;
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "ios")))]
     open_path(&path.parent().unwrap_or(path).to_string_lossy());
 }
 
@@ -730,6 +733,7 @@ pub fn openable(ext: &str) -> bool {
 /// `cmd /C start`: the path goes to the shell as it is, so `&`, `^`, `%`, quotes and
 /// spaces in a name are never read by a command interpreter.
 /// macOS: `NSWorkspace.open(_:)` (a path as a file URL, `http(s)` as an address).
+/// iOS: `UIApplication.open`, web addresses only.
 pub fn open_path(target: &str) {
     // The unit tests never start a program or open a window.
     if cfg!(test) {
@@ -752,7 +756,9 @@ pub fn open_path(target: &str) {
     // NSWorkspace, not an `open` child process (the sandbox refuses it); src/macshell.rs.
     #[cfg(target_os = "macos")]
     let _ = crate::macshell::open(target);
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(target_os = "ios")]
+    crate::ios::open(target);
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "ios")))]
     let _ = std::process::Command::new("xdg-open").arg(target).spawn();
 }
 

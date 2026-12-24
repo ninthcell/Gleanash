@@ -163,6 +163,9 @@ pub enum Request {
         #[serde(default)]
         name: String,
         password: String,
+        /// See `Join`.
+        #[serde(default)]
+        role: Option<Role>,
     },
     Join {
         dir: String,
@@ -170,10 +173,9 @@ pub enum Request {
         #[serde(default)]
         relay: Option<String>,
         password: String,
-        /// Accepted and ignored: a desktop device is always an archive
-        /// Older pages still send it.
+        /// What this device becomes, where the person chooses it ([`Options::roles`]; absent: an archive).
+        /// Elsewhere accepted and ignored: a desktop device is always an archive (older pages still send it).
         #[serde(default)]
-        #[allow(dead_code)]
         role: Option<Role>,
     },
     Close {
@@ -469,6 +471,11 @@ pub enum Request {
     Devices,
     RenameDevice {
         name: String,
+    },
+    /// Make this device an archive or a cache, where the person chooses it ([`Options::roles`]; elsewhere the command
+    /// does not exist: `unknown_command`).
+    SetRole {
+        role: Role,
     },
     CompareAgain,
     /// Free bytes on the volume that holds `dir` (the nearest existing parent
@@ -1201,6 +1208,9 @@ pub struct Options {
     pub dpapi: bool,
     /// Relay supplied at startup, ahead of the profile's default.
     pub relay: Option<String>,
+    /// The person chooses whether this device is an archive or a cache: `create` and `join` take the `role`, and
+    /// `set_role` changes it (the iPhone app). Off on the desktop, which is always an archive.
+    pub roles: bool,
 }
 
 struct Lib {
@@ -1780,8 +1790,8 @@ impl Control {
             R::Hello => Ok(json!({"v": VERSION, "app": "gleanash-desktop", "version": env!("CARGO_PKG_VERSION"), "owned": true})),
             R::Status => Ok(self.status()),
             R::Open { dir, password } => self.open(dir, password),
-            R::Create { dir, name, password } => self.create(dir, name, password),
-            R::Join { dir, code, relay, password, role: _ } => self.join(dir, code, relay, password),
+            R::Create { dir, name, password, role } => self.create(dir, name, password, self.chosen(role)),
+            R::Join { dir, code, relay, password, role } => self.join(dir, code, relay, password, self.chosen(role)),
             R::Close { forget } => if forget { self.close_and_forget() } else { self.close() }.map(|_| Value::Null),
             R::Demo => self.demo(),
             R::Quit => {
@@ -2056,6 +2066,12 @@ impl Control {
                 Ok(json!(devs))
             }
             R::RenameDevice { name } => self.job(&self.need()?, Job::RenameDevice(name)),
+            R::SetRole { role } => {
+                if !self.opts.roles {
+                    return Err(Error::new("unknown_command", "unknown command: set_role"));
+                }
+                self.need()?.set_role(role).map(|_| Value::Null).map_err(Error::failed)
+            }
             R::CompareAgain => self.job(&self.need()?, Job::CompareAgain),
             R::SyncStatus => {
                 let s = self.need()?;
@@ -2350,18 +2366,23 @@ impl Control {
         self.opened(r)
     }
 
-    fn create(&self, dir: String, name: String, password: String) -> Answer {
+    /// The role asked for a new device, where the person chooses it (`None`: an archive).
+    fn chosen(&self, role: Option<Role>) -> Option<Role> {
+        role.filter(|_| self.opts.roles)
+    }
+
+    fn create(&self, dir: String, name: String, password: String, role: Option<Role>) -> Answer {
         let o = &self.opts;
         if self.session().is_some() {
             return Err(Error::new("already_open", "already open"));
         }
         let d = crate::open::check_new_dir(&dir).map_err(|e| Error::new("bad_request", e))?;
         crate::open::check_new_password(&password, &password).map_err(|e| Error::new("bad_request", e))?;
-        let r = crate::open::create(&o.app, &d, &name, &password, self.remember());
+        let r = crate::open::create(&o.app, &d, &name, &password, role, self.remember());
         self.opened(r)
     }
 
-    fn join(&self, dir: String, code: String, relay: Option<String>, password: String) -> Answer {
+    fn join(&self, dir: String, code: String, relay: Option<String>, password: String, role: Option<Role>) -> Answer {
         let o = &self.opts;
         if self.session().is_some() {
             return Err(Error::new("already_open", "already open"));
@@ -2375,7 +2396,7 @@ impl Control {
         }
         let kept = lock(&self.lib).joined.take().filter(|(c, _)| *c == code).map(|(_, o)| o);
         // A relay handed in with the code is a pairing link's `r` (only the words of an error differ).
-        let r = crate::open::join(&o.app, &d, &relay, from_link, &code, &password, kept, self.remember());
+        let r = crate::open::join(&o.app, &d, &relay, from_link, &code, &password, role, kept, self.remember());
         self.opened(r)
     }
 
@@ -2563,6 +2584,8 @@ impl Control {
         self.stop_import();
         let (s, demo) = {
             let mut l = lock(&self.lib);
+            // (one that waits for its password holds its folder too)
+            l.locked = None;
             (l.session.take(), l.demo.take())
         };
         *lock(&self.offer) = None;
@@ -2635,6 +2658,24 @@ impl Control {
         crate::macbookmark::release_library();
         // The app ends: every copy goes (what another app has open is removed at the next start).
         self.plain_clear(|_| true);
+    }
+
+    /// The app went to the background, where the system may stop it at any moment and end it without a word (iOS):
+    /// leave the relay and put the library down ([`gleanash_store::Store::rest`]), so that the next start keeps this
+    /// device's id. The library stays open. `false` when something is still changing it (an import, a rekey being
+    /// followed): call it again.
+    pub fn rest(&self) -> bool {
+        let Some(s) = self.session() else { return true };
+        s.pause_sync();
+        s.store().rest().is_ok() && s.store().is_resting()
+    }
+
+    /// In front again after [`Control::rest`]: back on the relay.
+    pub fn wake(&self) {
+        let Some(s) = self.session() else { return };
+        if let Err(e) = s.resume_sync() {
+            s.emit(Reply::Notice(e));
+        }
     }
 
     /// The decrypted originals of `ids` as files for dragging out

@@ -1903,7 +1903,7 @@ impl Session {
     /// comes back, then the usual follow.
     pub fn repair_with_code(self: &Arc<Self>, relay: &str, code: &str) -> Res<()> {
         let (fields, prove) = self.repair_parts()?;
-        let cfg = gleanash_net::pairing::PairConfig::new(relay.trim(), "desktop", &crate::session::computer_name());
+        let cfg = gleanash_net::pairing::PairConfig::new(relay.trim(), crate::session::DEVICE_KIND, &crate::session::computer_name());
         let b = gleanash_net::pairing::join_bound(cfg, code, fields, prove).map_err(|e| match e {
             PairError::Protocol(_) => self.repair_refusal().to_string(),
             e => format!("{e:?}"),

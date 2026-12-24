@@ -287,6 +287,25 @@ fn scenarios(base: &Path, ws: &str) {
     assert_eq!(b.s.sync_opts().unwrap().relay, ws);
     wait("B's window shows A's items and name", 30, || b.win.item(&x1.id).is_some() && b.win.item(&x2.id).is_some() && b.win.lib.lock().unwrap().name == "Shared");
     wait("A and B in sync", 30, || in_sync(&[&a, &b]));
+    // B in the background: off the relay, its folder marked as closed; A's edit reaches it when it is back.
+    b.s.pause_sync();
+    b.s.store().rest().unwrap();
+    assert!(b.s.store().is_resting() && !b.status().running);
+    assert_eq!(b.s.sync_opts().unwrap().relay, ws, "how it ran is kept");
+    wait("A sees B leave", 30, || a.status().peers.is_empty());
+    let x3 = a.s.add_file(&png(25, 65), "meanwhile.png", None, "").unwrap();
+    b.s.resume_sync().unwrap();
+    wait("B is back and has what A added meanwhile", 30, || b.win.item(&x3.id).is_some() && in_sync(&[&a, &b]));
+    assert!(!b.s.store().is_resting(), "what came in took the mark back");
+    b.s.resume_sync().unwrap(); // not paused: goes on as it is
+    assert!(in_sync(&[&a, &b]));
+    b.s.pause_sync();
+    b.s.stop_sync();
+    b.s.resume_sync().unwrap();
+    assert!(!b.status().running, "stopped after the pause: stays stopped");
+    b.start();
+    wait("A and B in sync after the pause", 30, || in_sync(&[&a, &b]));
+
     // Peer names come from device records in A's merged view, which the
     // session re-merges after the store applied B's delta (its watch thread,
     // a moment later): equal stores do not mean the view has caught up yet.

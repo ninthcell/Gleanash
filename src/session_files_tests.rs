@@ -156,7 +156,7 @@ fn the_stream_api_decrypts_only_covering_segments() {
     let t = Tmp::new("stream");
     let app = t.0.join("app");
     std::fs::create_dir_all(&app).unwrap();
-    let c = Control::owned(Options { app, sync: false, dpapi: false, relay: None });
+    let c = Control::owned(Options { app, sync: false, dpapi: false, relay: None, roles: false });
     c.handle_value(serde_json::json!({"cmd": "create", "dir": t.0.join("lib"), "name": "L", "password": "password1"})).unwrap();
     let n = INLINE_IMPORT + 1_000_000;
     let src = t.0.join("v.webm");

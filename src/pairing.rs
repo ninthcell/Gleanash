@@ -82,7 +82,7 @@ pub fn join_via(relay: &str, code: &str, from_link: bool) -> Result<JoinOffer, S
     if relay.trim().is_empty() {
         return Err(tr("릴레이 주소가 없어 다른 기기를 찾을 수 없습니다").into());
     }
-    let cfg = PairConfig::new(relay.trim(), "desktop", &crate::session::computer_name());
+    let cfg = PairConfig::new(relay.trim(), crate::session::DEVICE_KIND, &crate::session::computer_name());
     // My identity first (§13.7): the offering device certifies these keys.
     let id = crate::member::Ident::generate();
     let hello = crate::member::hello_keys(&id);
@@ -122,7 +122,7 @@ impl OfferUi {
         let state = Arc::new(Mutex::new(OfferState::Starting));
         let cancel = Arc::new(AtomicBool::new(false));
         let (st, stop) = (state.clone(), cancel.clone());
-        let cfg = PairConfig::new(relay.trim(), "desktop", &crate::session::computer_name());
+        let cfg = PairConfig::new(relay.trim(), crate::session::DEVICE_KIND, &crate::session::computer_name());
         let expiry = cfg.expiry;
         let also = also.to_vec();
         let relay = relay.trim().to_string();

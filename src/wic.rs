@@ -1,5 +1,5 @@
 //! A picture decoded by the system's own codecs, Windows Imaging Component
-//! (WIC) on Windows and ImageIO on macOS: the fallback for formats the `image`
+//! (WIC) on Windows and ImageIO on macOS and iOS: the fallback for formats the `image`
 //! crate does not read (TIFF, AVIF, HEIC/HEIF, JXL, ICO).
 //!
 //! Why: the web UI can make a preview of some of those from the original in
@@ -21,7 +21,7 @@
 //! with a time limit so a codec that hangs never holds an import. Nothing is
 //! ever scaled here: `backend::preview_of` makes the 640 px preview.
 //!
-//! How, on macOS: the same with a `CGImageSource` of the bytes. Its main picture
+//! How, on macOS and iOS: the same with a `CGImageSource` of the bytes. Its main picture
 //! (of an ICO the largest) is drawn into an sRGB bitmap, so a photo in Display P3
 //! keeps its colours in a preview that names no colour space, and turned by the
 //! source's orientation. ImageIO also reads PDF and SVG, whose previews are the page's
@@ -49,7 +49,7 @@ fn without_idle_alpha(img: DynamicImage) -> DynamicImage {
     }
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
 mod imp {
     use super::*;
     pub fn decode(_: &[u8]) -> Option<DynamicImage> {
@@ -57,7 +57,7 @@ mod imp {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod imp {
     use super::*;
     use objc2::rc::autoreleasepool;

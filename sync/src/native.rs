@@ -378,7 +378,7 @@ pub struct NodeConfig {
     /// Relay origin (`wss://…`, `ws://127.0.0.1:port` in tests).
     pub relay: String,
     pub secrets: RoomSecrets,
-    /// "desktop".
+    /// "desktop", or the platform of a mobile app ("ios").
     pub kind: String,
     /// Stable per library folder per machine (docs/PROTOCOL.md §1.4).
     pub instance: Option<String>,

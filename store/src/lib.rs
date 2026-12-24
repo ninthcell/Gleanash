@@ -49,7 +49,7 @@ pub mod space;
 
 pub use kept::{KeepList, Kept};
 
-pub use disk::Marker;
+pub use disk::{lasting_path, Marker};
 pub use part::{part_error, PartError, PartPub, PartReader, PartState};
 pub use range::{range_window, RangeClaim, RangeStats, SlotState, RANGE_CAP, RANGE_MAX, RANGE_NEAR};
 pub use gleanash_core as core;
@@ -136,7 +136,7 @@ pub struct Options {
     #[doc(hidden)]
     pub on_fsync: Option<Arc<dyn Fn(&Path) + Send + Sync>>,
     /// The value of this computer for the device marker (the Mac: a hash of the hardware UUID and
-    /// the library id, called with the library id). `None` (default, and Windows): the marker carries no
+    /// the library id, called with the library id; iOS: of values made on the device). `None` (default, and Windows): the marker carries no
     /// computer value and none is checked. `Some`, returning `None`: the value could not be read, which
     /// counts as "different" (the id is replaced on every open: the safe side).
     pub host: Option<HostValue>,
@@ -378,6 +378,9 @@ struct State {
     /// Closed ([`Store::shut`]): nothing more is written, so the marker may
     /// say "closed cleanly".
     closed: bool,
+    /// Put down with a clean marker, but still open ([`Store::rest`]): the first change takes the marker
+    /// back before anything of it is written ([`Inner::leave_rest`]).
+    resting: bool,
     /// The last journal write failed for lack of space:
     /// no new change is applied until the pending
     /// unit is written ([`State::writable`]).
@@ -681,14 +684,28 @@ impl Inner {
     /// The store, refusing once closed (nothing may be written after the
     /// clean marker).
     fn st_open(&self) -> Result<MutexGuard<'_, State>, Error> {
-        let st = self.st();
+        let mut st = self.st();
         if st.read_only {
             return Err(Error::ReadOnly);
         }
         if st.closed {
             return Err(std::io::Error::other("the library was closed").into());
         }
+        if st.resting {
+            self.leave_rest(&mut st)?;
+        }
         Ok(st)
+    }
+
+    /// The first change after [`Store::rest`]: the marker says "not closed cleanly" again, durably, before
+    /// anything is written, as the open of a cleanly closed folder does (Identity.lean `openKeep`). When it
+    /// cannot be written, the change is refused.
+    fn leave_rest(&self, st: &mut State) -> Result<(), Error> {
+        let (device, counter) = st.marker.clone();
+        let m = Marker { path: self.path_key.clone(), lib: st.rep.lib_id().into(), device, counter, clean: false, host: self.opts.host_of(st.rep.lib_id()) };
+        disk::write_marker(&self.app_data, &m, self.opts.sync)?;
+        st.resting = false;
+        Ok(())
     }
 
     /// [`Inner::st_open`] for applying a change: refused (nothing applied)
@@ -717,6 +734,34 @@ impl Inner {
         let m = Marker { path: self.path_key.clone(), lib: st.rep.lib_id().into(), device: st.rep.device().into(), counter: st.rep.counter(), clean: true, host };
         disk::write_marker(&self.app_data, &m, self.opts.sync)?;
         Ok(())
+    }
+
+    /// [`Store::rest`]. The marker is written under the store's lock, from a moment with nothing left to
+    /// flush: no change can come between what was made durable and the mark that says so.
+    fn rest(&self) -> Result<(), Error> {
+        if self.ro() {
+            return Ok(());
+        }
+        let _w = lock(&self.writer);
+        for _ in 0..5 {
+            self.flush_locked()?;
+            let mut st = self.st();
+            if st.closed || st.resting {
+                return Ok(());
+            }
+            let now = (st.rep.device().to_string(), st.rep.counter());
+            if !st.pending.is_empty() || st.unsynced || st.marker != now {
+                continue; // a change came in while flushing
+            }
+            let host = self.opts.host_of(st.rep.lib_id());
+            let m = Marker { path: self.path_key.clone(), lib: st.rep.lib_id().into(), device: now.0, counter: now.1, clean: true, host };
+            // Set first: a write that fails half way may have left the clean mark on the disk, and the next
+            // change must then take it back all the same.
+            st.resting = true;
+            disk::write_marker(&self.app_data, &m, self.opts.sync)?;
+            return Ok(());
+        }
+        Err(std::io::Error::other("changes kept coming in").into())
     }
 
     fn snapshot_due(&self) -> bool {
@@ -1044,6 +1089,7 @@ impl Store {
             marker: (String::new(), 0),
             last_error: None,
             closed: false,
+            resting: false,
             full: None,
             read_only: false,
             kept,
@@ -1161,6 +1207,7 @@ impl Store {
             marker: (String::new(), 0),
             last_error: None,
             closed: true,
+            resting: false,
             full: None,
             read_only: true,
             kept,
@@ -2136,6 +2183,21 @@ impl Store {
         self.inner.stop.store(true, Ordering::SeqCst);
         self.flush_soon();
         self.inner.close_clean()
+    }
+
+    /// Make everything durable and mark the folder closed cleanly while it stays open: for an app that goes
+    /// to the background, where the system may end it at any moment without telling it (iOS). Ended like
+    /// that, the next open keeps the device id. Reading goes on as before; the first change after this takes
+    /// the mark back before it is written, so a kill from then on leads to a new id as always. To the rule
+    /// for the marker (Identity.lean `cleanRule`) this is a close, and that first change an open: nothing is
+    /// written in between, and the folder's lock is held throughout.
+    pub fn rest(&self) -> Result<(), Error> {
+        self.inner.rest()
+    }
+
+    /// Nothing was changed since [`Store::rest`].
+    pub fn is_resting(&self) -> bool {
+        self.inner.st().resting
     }
 
     /// Closed by [`Store::shut`].

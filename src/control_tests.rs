@@ -37,7 +37,7 @@ fn png(r: u8, w: u32, h: u32) -> Vec<u8> {
 }
 
 fn ctl(t: &Tmp) -> Arc<Control> {
-    Control::owned(Options { app: t.0.join("app"), sync: false, dpapi: false, relay: None })
+    Control::owned(Options { app: t.0.join("app"), sync: false, dpapi: false, relay: None, roles: false })
 }
 
 /// A request as a client sends it (through JSON, as every transport does).
@@ -456,7 +456,7 @@ fn originals_missing_counts_locked_ones_and_what_is_arriving() {
 }
 
 /// D1: `disk_free` answers for a folder that is not there yet (its nearest
-/// existing parent), needs no library, and `set_role` is gone.
+/// existing parent), needs no library, and the desktop has no `set_role`.
 #[test]
 fn disk_free_and_no_set_role() {
     let t = Tmp::new("diskfree");
@@ -477,6 +477,60 @@ fn disk_free_and_no_set_role() {
     gleanash_store::space::limit(&small, u64::MAX);
     assert_eq!(call(&c, json!({"cmd": "disk_free"})).unwrap_err().code, "bad_request", "dir is required");
     assert_eq!(call(&c, json!({"cmd": "set_role", "role": "cache"})).unwrap_err().code, "unknown_command");
+}
+
+/// Where the person chooses the role (`Options::roles`, the iPhone app): `create` and `join` make the device what was
+/// asked from its first record on, `set_role` changes it, and it is kept over a new device id and an empty replica.
+/// Elsewhere a `role` in the request changes nothing.
+#[test]
+fn the_role_is_chosen_where_the_app_asks() {
+    let t = Tmp::new("roles");
+    let app = |name: &str, roles: bool| Control::owned(Options { app: t.0.join(name), sync: false, dpapi: false, relay: None, roles });
+    let role = |c: &Control| {
+        let d = ok(c, json!({"cmd": "devices"}));
+        let me: Vec<&Value> = d.as_array().unwrap().iter().filter(|d| d["this"] == true).collect();
+        assert_eq!(me.len(), 1, "{d}");
+        assert_eq!(c.session().unwrap().my_role(), serde_json::from_value::<Role>(me[0]["role"].clone()).unwrap());
+        me[0]["role"].as_str().unwrap().to_string()
+    };
+
+    let desk = app("desk", false);
+    ok(&desk, json!({"cmd": "create", "dir": t.0.join("a"), "name": "A", "password": "password1", "role": "cache"}));
+    assert_eq!(role(&desk), "archive", "a desktop is always an archive");
+    assert_eq!(call(&desk, json!({"cmd": "set_role", "role": "cache"})).unwrap_err().code, "unknown_command");
+
+    let phone = app("phone", true);
+    let dir = t.0.join("b");
+    ok(&phone, json!({"cmd": "create", "dir": dir, "name": "B", "password": "password1", "role": "cache"}));
+    assert_eq!(role(&phone), "cache");
+    let first = phone.session().unwrap().store().device();
+    // Opened as another device (a copied folder; the same happens after a crash): its record tells the role.
+    let copy = t.0.join("b2");
+    std::fs::create_dir_all(&copy).unwrap();
+    phone.session().unwrap().store().flush_now().unwrap();
+    for f in ["library.json", "keys.json", "journal.jsonl"] {
+        std::fs::copy(dir.join(f), copy.join(f)).unwrap();
+    }
+    ok(&phone, json!({"cmd": "close"}));
+    ok(&phone, json!({"cmd": "open", "dir": copy, "password": "password1"}));
+    assert_ne!(phone.session().unwrap().store().device(), first);
+    assert_eq!(role(&phone), "cache");
+    // The person changes it.
+    ok(&phone, json!({"cmd": "set_role", "role": "archive"}));
+    assert_eq!(role(&phone), "archive");
+    ok(&phone, json!({"cmd": "set_role", "role": "cache"}));
+    assert_eq!(role(&phone), "cache");
+    assert_eq!(crate::sync::LibSync::role_of(&t.0.join("phone"), &copy), Some(Role::Cache));
+    assert!(call(&phone, json!({"cmd": "set_role", "role": "boss"})).is_err());
+
+    // A joined device starts with an empty replica (as a device that follows a rekey does): its own entry says what was chosen.
+    let a = desk.session().unwrap();
+    let offer = JoinOffer { lib: a.lib_id(), relay: String::new(), keys: a.store().keys().unwrap(), ..Default::default() };
+    let b = Session::create_joined_as(&t.0.join("c"), &t.0.join("app-c"), &offer, "password1", Some(Role::Cache)).unwrap();
+    assert_eq!((b.my_role(), b.own_role()), (Role::Cache, Role::Cache));
+    let plain = Session::create_joined(&t.0.join("d"), &t.0.join("app-d"), &offer, "password1").unwrap();
+    assert_eq!(plain.my_role(), Role::Archive);
+    assert_eq!(crate::sync::LibSync::role_of(&t.0.join("app-d"), &t.0.join("d")), None, "nothing was asked, nothing is kept");
 }
 
 /// Records request/answer pairs and the events of a real session for the web
@@ -2459,7 +2513,7 @@ fn open_copy_defaults_on_and_is_saved() {
     let old = t.0.join("app-old");
     std::fs::create_dir_all(&old).unwrap();
     std::fs::write(old.join("config.json"), br#"{"lang":"ko"}"#).unwrap();
-    let c3 = Control::owned(Options { app: old, sync: false, dpapi: false, relay: None });
+    let c3 = Control::owned(Options { app: old, sync: false, dpapi: false, relay: None, roles: false });
     assert_eq!(ok(&c3, json!({"cmd": "settings"}))["open_copy"], true);
 }
 

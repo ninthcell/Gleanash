@@ -311,7 +311,7 @@ impl Shell {
     /// The dispatcher in owned mode on the profile in `app_dir`.
     pub fn new(app_dir: PathBuf, args: Args, sync: bool, dpapi: bool) -> Arc<Shell> {
         let _ = std::fs::create_dir_all(&app_dir);
-        let control = Control::owned(Options { app: app_dir.clone(), sync, dpapi, relay: args.relay.clone() });
+        let control = Control::owned(Options { app: app_dir.clone(), sync, dpapi, relay: args.relay.clone(), roles: false });
         let prefs = std::fs::read(app_dir.join(PREFS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let s = Shell {
             control,

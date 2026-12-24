@@ -797,7 +797,7 @@ fn a_revocation_that_cannot_be_saved_downloads_nothing() {
 // ---------------------------------------------------------------- the commands
 
 fn opts(fx: &Fx) -> Options {
-    Options { app: fx.app.clone(), sync: false, dpapi: false, relay: None }
+    Options { app: fx.app.clone(), sync: false, dpapi: false, relay: None, roles: false }
 }
 
 fn next_update(rx: &Receiver<Event>, secs: u64, mut f: impl FnMut(&Value) -> bool) -> Value {

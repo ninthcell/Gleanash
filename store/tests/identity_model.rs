@@ -6,7 +6,9 @@
 //! reconciles shown to peers, deltas and full reconciles received from
 //! peers (so a peer can show a store more of its own id than it wrote),
 //! rotations, compactions, power cuts at any byte of the journal at or after
-//! the fsynced length, clean closes, reopenings, saved copies of folders,
+//! the fsynced length, clean closes, reopenings, folders put down while they
+//! stay open (`Store::rest`: to the model a close, and the next change an
+//! open), saved copies of folders,
 //! copies restored in place, and copies placed at another path or on another
 //! computer (another app-data folder). The disk is modelled by file contents
 //! (`sync: false`): "fsynced" is the journal length when the last flush,
@@ -17,7 +19,8 @@
 //!   fetches) is recorded under its dot; one dot never shows two different
 //!   writes, and no peer ever sees `Collision`.
 //! - **U2 / U6**: after a power cut and reopening, the folder continues under
-//!   a new id (only a clean close keeps it: `cleanRule`, VERIFY_FINDINGS A9)
+//!   a new id (only a clean close, or a rest with no change after it, keeps
+//!   it: `cleanRule`, VERIFY_FINDINGS A9)
 //!   and its vector covers every own dot it showed under the old one (hello
 //!   vector, deltas).
 //! - **D1 / D2 / D5 / D7**: after a power cut at byte `c` (the rest cut off,
@@ -151,6 +154,8 @@ struct Stats {
     restores: usize,
     places: usize,
     compactions: usize,
+    rests: usize,
+    kept: usize,
 }
 
 struct World {
@@ -306,9 +311,13 @@ impl World {
     fn cut(&mut self, i: usize, rng: &mut Rng, at: &str) {
         let sl = &mut self.slots[i];
         let before_dev = sl.s().device();
+        let resting = sl.s().is_resting();
         sl.store.take().unwrap().crash();
         let len = jlen(&sl.dir);
         assert!(sl.dur <= len, "{at}: fsynced length beyond the file");
+        if resting {
+            assert_eq!(sl.dur, len, "{at}: marked clean with an unfsynced tail");
+        }
         let c = sl.dur + (rng.next() % (len - sl.dur + 1));
         if c < len {
             self.st.torn += 1;
@@ -331,9 +340,15 @@ impl World {
         let s = Store::open(&sl.dir, &sl.app, opts()).unwrap_or_else(|e| panic!("{at}: open after a cut at {c} of {len}: {e}"));
         // D1 / D2 / D5: exactly the state after the last whole unit.
         assert_eq!(state(&s), want, "{at}: cut at byte {c} of {len} (fsynced {}): not the state after the last whole unit", sl.dur);
-        // A9: not closed cleanly, so a new id; U2 / U6: every own dot shown
+        // A9: not closed cleanly, so a new id (put down with nothing changed
+        // since: closed cleanly, the id stays); U2 / U6: every own dot shown
         // under the old id is still there.
-        assert_eq!(s.rotated_on_open(), Some(before_dev.as_str()), "{at}: kept the id after a power cut");
+        if resting {
+            assert_eq!(s.rotated_on_open(), None, "{at}: a new id although it had been put down");
+            self.st.kept += 1;
+        } else {
+            assert_eq!(s.rotated_on_open(), Some(before_dev.as_str()), "{at}: kept the id after a power cut");
+        }
         if sl.shown.0 == before_dev {
             assert!(s.with(|r| r.vector().get(&before_dev)) >= sl.shown.1, "{at}: lost own dot {} that was shown", sl.shown.1);
         }
@@ -382,7 +397,13 @@ fn run(seed: u64, steps: usize, unclean: bool, st: &mut Stats) -> Result<(), (St
                 w.st.commits += 1;
             } else if roll < 36 && !open.is_empty() {
                 let i = open[rng.below(open.len())];
-                w.slots[i].s().flush_now().unwrap();
+                if rng.chance(50) {
+                    w.slots[i].s().rest().unwrap();
+                    assert!(w.slots[i].s().is_resting());
+                    w.st.rests += 1;
+                } else {
+                    w.slots[i].s().flush_now().unwrap();
+                }
                 w.slots[i].synced();
             } else if roll < 52 && !open.is_empty() {
                 let i = open[rng.below(open.len())];
@@ -540,6 +561,8 @@ fn run(seed: u64, steps: usize, unclean: bool, st: &mut Stats) -> Result<(), (St
     st.restores += s2.restores;
     st.places += s2.places;
     st.compactions += s2.compactions;
+    st.rests += s2.rests;
+    st.kept += s2.kept;
     let _ = std::fs::remove_dir_all(&base);
     result
 }
@@ -556,8 +579,8 @@ fn identity_and_durability_follow_the_model() {
         }
     }
     eprintln!(
-        "identity model: {seeds} seeds x {steps} steps: {} commits, {} writes shown, {} received ({} full), {} rotations, {} power cuts ({} inside the unfsynced tail, {} of them garbled), {} copies, {} restores, {} placed elsewhere, {} compactions{}",
-        st.commits, st.shown, st.received, st.fulls, st.rotations, st.cuts, st.torn, st.garbled, st.copies, st.restores, st.places, st.compactions,
+        "identity model: {seeds} seeds x {steps} steps: {} commits, {} writes shown, {} received ({} full), {} rotations, {} power cuts ({} inside the unfsynced tail, {} of them garbled), {} copies, {} restores, {} placed elsewhere, {} compactions, {} put down ({} cuts kept the id){}",
+        st.commits, st.shown, st.received, st.fulls, st.rotations, st.cuts, st.torn, st.garbled, st.copies, st.restores, st.places, st.compactions, st.rests, st.kept,
         if unclean { "; open folders copied too" } else { "" }
     );
 }

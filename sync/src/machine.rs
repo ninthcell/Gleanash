@@ -3982,7 +3982,7 @@ impl Machine {
         let best = self
             .peers
             .iter()
-            .filter(|(_, p)| p.ready() && p.kind == "desktop")
+            .filter(|(_, p)| p.ready() && p.kind != "web")
             .max_by_key(|(_, p)| (p.path == Path::Direct, p.fetch_running.len() == 0))
             .map(|(k, _)| k.clone());
         match best {

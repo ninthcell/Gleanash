@@ -105,6 +105,10 @@ pub struct LibSync {
     /// Relays this device left because another device's change beat its own at the
     /// same time (§3.7), with the deadline: it stays reachable there for that long.
     pub prev: Vec<crate::relaymove::OldRelay>,
+    /// The role the person chose for this device, where the app asks (iOS). The device record says the same to the
+    /// others; this copy is there when the record is not (the start of a library, the start of a follow).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<Role>,
 }
 
 fn lib_file(app: &Path, lib_dir: &Path, suffix: &str) -> PathBuf {
@@ -120,6 +124,17 @@ impl LibSync {
             let _ = l.save(app, lib_dir);
         }
         l
+    }
+    /// The role chosen for this device, without making the file.
+    pub fn role_of(app: &Path, lib_dir: &Path) -> Option<Role> {
+        let b = std::fs::read(lib_file(app, lib_dir, ".json")).ok()?;
+        serde_json::from_slice::<LibSync>(&b).ok()?.role
+    }
+    /// Keep the role the person chose (`None`: nothing was asked, nothing is written).
+    pub fn set_role(app: &Path, lib_dir: &Path, role: Option<Role>) {
+        if role.is_some() {
+            LibSync::update(app, lib_dir, |l| l.role = role);
+        }
     }
     pub fn save(&self, app: &Path, lib_dir: &Path) -> Result<(), String> {
         let p = lib_file(app, lib_dir, ".json");
@@ -183,7 +198,7 @@ pub struct Peer {
     pub device: String,
     /// From its device record (§5.3).
     pub name: String,
-    /// "desktop" / "web".
+    /// "desktop" / "ios" / "web".
     pub kind: String,
     pub role: Option<Role>,
     /// Direct connection (LAN / NAT traversal) rather than the relay tunnel.
@@ -279,6 +294,8 @@ impl PeerStatus {
 #[derive(Default)]
 pub struct LiveState {
     node: Mutex<Option<(Node, SyncOpts)>>,
+    /// How the engine ran when [`Session::pause_sync`] stopped it.
+    paused: Mutex<Option<SyncOpts>>,
     status: Mutex<PeerStatus>,
     /// Blobs a user asked for that no connected device has.
     unavailable: Mutex<HashSet<(String, bool)>>,
@@ -393,9 +410,9 @@ impl Session {
         self.info_devices()
     }
 
-    /// This device's role, from its device record (desktop default: archive).
+    /// This device's role, from its device record.
     pub fn my_role(&self) -> Role {
-        self.devices().into_iter().find(|d| d.this).map(|d| d.doc.role).unwrap_or(Role::Archive)
+        self.devices().into_iter().find(|d| d.this).map(|d| d.doc.role).unwrap_or_else(|| self.own_role())
     }
 
     /// Start (or restart) the engine. No relay: offline, nothing started.
@@ -417,6 +434,7 @@ impl Session {
         *lock(&self.live.role) = Some(role);
         let (tx, rx) = channel::<Note>();
         let mut c = NodeConfig::new(o.relay.trim(), RoomSecrets::from_dk(&self.dk()));
+        c.kind = crate::session::DEVICE_KIND.into();
         c.instance = Some(o.instance.clone());
         c.direct = o.direct;
         c.stun = o.stun.clone();
@@ -527,6 +545,7 @@ impl Session {
 
     /// Stop the engine (say bye to peers, close the transport).
     pub fn stop_sync(&self) {
+        *lock(&self.live.paused) = None;
         let n = lock(&self.live.node).take();
         if let Some((node, _)) = n {
             node.stop();
@@ -535,6 +554,20 @@ impl Session {
             st.peers.clear();
             st.transfers.clear();
         }
+    }
+
+    /// Leave the relay for a while (an app in the background): the engine stops as in [`Session::stop_sync`], and
+    /// [`Session::resume_sync`] starts it as it was. Any other start or stop in between takes over.
+    pub fn pause_sync(&self) {
+        let o = self.sync_opts();
+        self.stop_sync();
+        *lock(&self.live.paused) = o;
+    }
+
+    /// After [`Session::pause_sync`]; nothing to do when it was not paused.
+    pub fn resume_sync(&self) -> Res<()> {
+        let o = lock(&self.live.paused).take();
+        o.map_or(Ok(()), |o| self.start_sync(o))
     }
 
     /// "Compare again" after a divergence: reconnect, every peer starts over
@@ -547,8 +580,10 @@ impl Session {
         }
     }
 
+    /// How the engine runs, or will again when the pause ends.
     pub fn sync_opts(&self) -> Option<SyncOpts> {
-        lock(&self.live.node).as_ref().map(|(_, o)| o.clone())
+        let o = lock(&self.live.node).as_ref().map(|(_, o)| o.clone());
+        o.or_else(|| lock(&self.live.paused).clone())
     }
 
     pub fn set_visible(&self, on: bool) {
