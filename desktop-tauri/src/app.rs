@@ -1380,8 +1380,12 @@ fn mac_policy<R: Runtime>(app: &AppHandle<R>, accessory: bool) {
 }
 
 /// macOS: the app in front. An app that was `Accessory` is not active when the window comes back; the window alone would open behind.
+/// A test's window (`--pos`) leaves the front to whoever has it.
 #[cfg(target_os = "macos")]
 fn mac_activate<R: Runtime>(app: &AppHandle<R>) {
+    if app.try_state::<Arc<Shell>>().is_some_and(|s| s.args.pos.is_some()) {
+        return;
+    }
     let _ = app.run_on_main_thread(|| {
         if let Some(mtm) = objc2::MainThreadMarker::new() {
             #[allow(deprecated)] // `activate()` is macOS 14; the app runs from 13

@@ -4,8 +4,9 @@
 //                                  [--out DIR] [--port-base N] [--browser EXE] [--no-build]
 //                                  [--base REF] [--changed a,b] [--check-map]    (affected)
 //                                  [--no-cache] [--cache-dir DIR]                (fast, affected)
-//   macOS: `node tools/sweep.mjs affected` too. The Rust suites become one `mac:rust` (tools/sweep-mac-rust.mjs), the
-//   suites that need Windows are skipped and counted, the browser is Chrome (or SWEEP_BROWSER); Windows is as before.
+//   macOS: `node tools/sweep.mjs affected` too. The Rust suites become one `mac:rust` (tools/sweep-mac-rust.mjs), `mac:app` drives
+//   the app itself (desktop-tauri/tools/e2e-mac.mjs), the suites that need Windows are skipped and counted, the browser is Chrome
+//   (or SWEEP_BROWSER); Windows is as before.
 //   tools/sweep fast          (Git Bash)      tools\sweep.ps1 fast   (PowerShell)
 //   tools/rx --get target/sweep tools/sweep fast        (on renderpc)
 //   tools/rx --get target/sweep "tools/sweep affected --base $(git merge-base HEAD origin/main)"
@@ -430,6 +431,8 @@ function suites(t) {
   for (const n of Object.keys(S)) if (/^(rs|rel):/.test(n)) delete S[n];
   // Builds first (`build:mac-rust`, no limit but its own), so its 40 minutes are for the tests; the fast tier's 8-minute cap is not for it.
   S["mac:rust"] = { kind: "cmd", argv: [process.execPath, "tools/sweep-mac-rust.mjs"], weight: 6, timeout: 40 };
+  // The app in its real WKWebView, its window off the screen: previews, viewers, the PDF frame, the board, what the window lets through.
+  S["mac:app"] = nodeT("desktop-tauri/tools/e2e-mac.mjs", [], { weight: 2, timeout: 10 });
   return S;
 }
 
@@ -447,15 +450,15 @@ function builds(chosen) {
   // The gui suites run the release shell, which carries web/dist as it is: a dist left
   // from an older checkout (a worktree that is used again, like main-full) ran the shell
   // with an old screen (`DS.plainCopies is not a function`). So for them it is
-  // built every time; web/build.mjs writes only changed files, so cargo rebuilds only then.
+  // built every time; web/build.mjs writes only changed files, so cargo rebuilds only then. The same for mac:app.
   const guiShell = need(/^gui:(tauri_e2e|plain_e2e|webdrop_e2e|board_window|mvhevc_e2e)/) && haveDesktop();
-  if (guiShell || (need(/^rs:|^mac:rust|^web:member_flow/) && !fs.existsSync(path.join(ROOT, "web", "dist", "index.html")))) B.push(["build:web-dist", { kind: "cmd", argv: [process.execPath, "web/build.mjs"] }]);
+  if (guiShell || need(/^mac:app/) || (need(/^rs:|^mac:rust|^web:member_flow/) && !fs.existsSync(path.join(ROOT, "web", "dist", "index.html")))) B.push(["build:web-dist", { kind: "cmd", argv: [process.execPath, "web/build.mjs"] }]);
   if (need(/^rs:/)) B.push(["build:rust-debug", { kind: "cargo-build", profile: "debug" }]);
   // mac:rust: the workspace's test binaries, in debug, so that tools/sweep-mac-rust.mjs finds them built (a first build on a Mac takes a while).
   if (need(/^mac:rust/)) B.push(["build:mac-rust", { kind: "cmd", argv: ["cargo", "test", "--workspace", "--no-run"], timeout: 60 }]);
   if (need(/^rel:/)) B.push(["build:rust-simcheck", { kind: "cargo-build", profile: "simcheck" }]);
   if (names.some(usesWasm)) B.push(["build:wasm", { kind: "cmd", argv: [process.execPath, "--input-type=module", "-e", "import('./web/wasm.mjs').then((m) => m.buildWasm())"] }]);
-  if (need(/^web:(desktop_e2e|erase_e2e|relay_qr_e2e|relay_migration_e2e|member_flow|restore_e2e)|^desk:|^gui:update_window/)) B.push(["build:desktop-debug", { kind: "cmd", argv: ["cargo", "build", "-p", "gleanash-desktop"] }]);
+  if (need(/^web:(desktop_e2e|erase_e2e|relay_qr_e2e|relay_migration_e2e|member_flow|restore_e2e)|^desk:|^gui:update_window|^mac:app/)) B.push(["build:desktop-debug", { kind: "cmd", argv: ["cargo", "build", "-p", "gleanash-desktop"] }]);
   if (need(/^web:(sync_flow|scale|relay_rescue|only_here_hearsay)/)) B.push(["build:syncpeer", { kind: "cmd", argv: ["cargo", "build", "-p", "gleanash-sync", "--features", "native", "--release", "--example", "syncpeer"] }]);
   if (need(/^net:|^web:pwa_flow/)) B.push(["build:netpeer", { kind: "cmd", argv: ["cargo", "build", "-p", "gleanash-net", "--release", "--example", "netpeer"] }]);
   if (guiShell) B.push(["build:tauri-release", { kind: "cmd", argv: ["cargo", "build", "--release", "-p", "gleanash-desktop", "--features", "test-hooks"] }]);
@@ -773,7 +776,7 @@ if (tier !== "full" && !flag("no-cache")) {
     const norm = (a) => String(a).split(process.execPath).join("<node>").split(EDGE).join("<edge>").replace(/\\/g, "/").split(ROOT.replace(/\\/g, "/")).join("<root>");
     const keyer = makeKeyer({
       files: wf.files, fastSuites: suites("fast"), norm,
-      tools: (spec) => ({ rustc: toolchain.rustc, node: toolchain.node, platform: process.platform, edge: spec.argv && spec.argv.includes(EDGE) ? (edge ??= edgeVersion(EDGE)) : undefined }),
+      tools: (spec) => ({ rustc: toolchain.rustc, node: toolchain.node, platform: DARWIN ? `darwin ${os.release()}` : process.platform, edge: spec.argv && spec.argv.includes(EDGE) ? (edge ??= edgeVersion(EDGE)) : undefined }),
     });
     const who = process.env.RX_NAME || path.basename(ROOT);
     store.who = who;

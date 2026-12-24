@@ -103,6 +103,9 @@ export const NONE = [
   { p: "web/tests/**", why: "a test that only full runs (the fast ones name their script themselves)" },
   { p: "desktop-tauri/tools/e2e-mvhevc.mjs", why: "full only (gui:mvhevc_e2e)" },
   { p: "desktop-tauri/tools/**", why: "desktop e2e tools: full only" },
+  { p: "desktop-tauri/tauri.macos.conf.json", why: "the Mac app only (mac:app, on a Mac)" },
+  { p: "desktop-tauri/Info.plist", why: "the Mac app only (mac:app, on a Mac)" },
+  { p: "desktop-tauri/macos/**", why: "the Mac app only (mac:app, on a Mac)" },
   { p: "desktop-tauri/results/**", why: "measurement results" },
   { p: "desktop-tauri/dev/**", why: "the dev page of the shell" },
   { p: "desktop-tauri/tests/**", why: "desktop-tauri tests: full only" },
@@ -270,6 +273,16 @@ export function suiteInputs(name, spec) {
     }
     add(["**/*.rs"], "the tests of the workspace: a Rust file");
     add([...new Set(Object.values(RUST_EXTRA).flat())].filter((p) => !p.startsWith("web/js/")), "a data file a Rust test reads");
+    return out;
+  }
+  // mac:app (macOS only): the debug desktop app with the page in it, what only the Mac app reads, and the files it adds.
+  if (name === "mac:app") {
+    add(["desktop-tauri/tools/e2e-mac.mjs", "desktop-tauri/tools/mac-app.mjs"], "its own script");
+    add(["desktop-tauri/tauri.macos.conf.json", "desktop-tauri/Info.plist", "desktop-tauri/macos/**"], "the Mac app's settings");
+    add(PAGE, "the page in the app");
+    add(["web/demo/nga-107104.webp", "docs/whitepaper/sync.pdf"], "a file it adds");
+    addCrates("wasm", "core.wasm in the page", { native: false, dev: false });
+    addCrates("desktop", "the app it runs", { native: true });
     return out;
   }
   const rust = /^(?:rs|rel):([^/]+)\/(.+)$/.exec(name);
