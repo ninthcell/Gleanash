@@ -200,8 +200,9 @@ function openChangePassword() {
 /** Logging out wipes this device's copy: say first how much exists nowhere else. */
 function logout() {
   // A public-PC session ends instead: it has nothing on disk to erase (5i-publicpc.js).
-  if (L.demo) return void demoEndAsk(); // "end the demo" (5j-demoui.js): nothing is on disk to erase
+  if (DS.isDemo()) return void demoEndAsk(); // "end the demo" (5j-demoui.js): nothing is on disk to erase
   if (publicPc()) { closeAll(); setTimeout(publicPcEndAsk, 300); return; }
+  if (APP() && DS.me().role === "archive") { closeAll(); setTimeout(appArchiveWipe, 300, true); return; } // 5k-app.js
   const lo = DS.localOnly();
   const only = lo.total;
   const c = DS.counts(), total = c.all + c.trash;
@@ -221,9 +222,9 @@ function logout() {
       <p class="gate-body" id="lo-text" data-only="${only}" data-recheck="${lo.recheck ? 1 : 0}" data-pictures="${lo.pictures}" data-edits="${lo.edits}" data-addresses="${lo.addresses}" data-writes="${lo.writes}">${only > 0
         ? `<b class="warn-text">${parts.map(esc).join("<br>")}</b>`
         : t("이 기기에 저장된 스크랩북(항목 {0}개)와 키를 지웁니다. 다시 쓰려면 다른 기기에서 '기기 추가'로 연결하세요.", total)}</p>
-      <p class="wipe-hint" id="lo-member">${t("로그아웃해도 이 기기는 스크랩북의 구성원으로 남습니다. 다른 기기의 기기 목록에서 이 기기의 '연결 끊기'를 하세요. 공용 컴퓨터라면 꼭 하세요.")}</p>
-      <p class="wipe-hint" id="lo-copies">${t("다운로드 폴더에 저장한 파일과 클립보드 기록은 로그아웃해도 지워지지 않습니다. 직접 지워 주세요.")}</p>
-      <p class="wipe-hint">${t("앱 아이콘만 지우면 이 기기의 데이터가 남을 수 있습니다. 먼저 로그아웃한 뒤 앱을 지우세요.")}</p>
+      <p class="wipe-hint" id="lo-member">${NATIVE() ? t("로그아웃해도 이 기기는 스크랩북의 구성원으로 남습니다. 다른 기기의 기기 목록에서 이 기기의 '연결 끊기'를 하세요.") : t("로그아웃해도 이 기기는 스크랩북의 구성원으로 남습니다. 다른 기기의 기기 목록에서 이 기기의 '연결 끊기'를 하세요. 공용 컴퓨터라면 꼭 하세요.")}</p>
+      ${NATIVE() ? "" : `<p class="wipe-hint" id="lo-copies">${t("다운로드 폴더에 저장한 파일과 클립보드 기록은 로그아웃해도 지워지지 않습니다. 직접 지워 주세요.")}</p>
+      <p class="wipe-hint">${t("앱 아이콘만 지우면 이 기기의 데이터가 남을 수 있습니다. 먼저 로그아웃한 뒤 앱을 지우세요.")}</p>`}
       <div class="notice danger" id="lo-err" role="alert" hidden></div>
       <div class="actions"><button class="btn" id="lo-no">${t("취소")}</button><button class="btn danger" id="lo-yes">${ico("logout")}${only > 0 && !lo.recheck ? t("항목 {0}개와 함께 지우고 로그아웃", only) : t("지우고 로그아웃")}</button></div>`,
       // Once the wipe has started the library is closed in this page: the sheet stays until it is done or the tab goes.

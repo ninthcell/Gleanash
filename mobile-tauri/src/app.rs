@@ -21,6 +21,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 pub const MAIN: &str = "main";
@@ -108,6 +109,11 @@ fn make_window(app: &AppHandle) -> tauri::Result<()> {
     let w = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .initialization_script(page::init_script())
         .initialization_script(FREEZE_PROTOTYPE)
+        .on_page_load(|_, p| {
+            if p.event() == PageLoadEvent::Started {
+                READY.store(false, Ordering::SeqCst);
+            }
+        })
         // Only the embedded pages; a link opens in the browser (`open_url`).
         .on_navigation(may_navigate)
         .on_new_window(|url, _| {
@@ -154,7 +160,7 @@ async fn shell(app: AppHandle, shell: State<'_, Arc<Shell>>, pool: State<'_, Arc
     match op.as_str() {
         "info" => Ok(json!({"proto": page::BASE, "app": "gleanash-mobile", "version": gleanash::update::exe_version(), "test": gleanash::TEST_HOOKS, "shares": group_dir().is_some()})),
         "ready" => {
-            // The page listens now: what was shared while the app was away may have come in before it did.
+            READY.store(true, Ordering::SeqCst);
             import_inbox(&app);
             Ok(Value::Null)
         }
@@ -269,9 +275,16 @@ fn group_dir() -> Option<PathBuf> {
     Some(PathBuf::from(url.path()?.to_string()))
 }
 
+/// The page has the scrapbook on screen and listens (`shell ready`). What was shared waits for it: it is the page that says
+/// what came in, or why it could not.
+static READY: AtomicBool = AtomicBool::new(false);
+
 /// Add what waits in the inbox, in a thread of its own, and tell the page. Fine to call at any time: with nothing there, no
-/// scrapbook open, or a run under way it does nothing.
+/// scrapbook open, no page to tell, or a run under way it does nothing.
 fn import_inbox(app: &AppHandle) {
+    if !READY.load(Ordering::SeqCst) {
+        return;
+    }
     let (app, shell) = (app.clone(), app.state::<Arc<Shell>>().inner().clone());
     std::thread::spawn(move || {
         let Some(group) = group_dir() else { return };

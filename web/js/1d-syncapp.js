@@ -800,13 +800,13 @@ function syncStatusChanged() {
 // A phone stops the page when its screen turns off, and with it the sync: after a trip, the person would have to keep
 // tapping the screen until every new photo reached the PC. While originals added here are waiting and an archive is
 // connected that can take some of them, the screen is kept on (Screen Wake Lock); when the last one has gone, the
-// person is told they may close the app. Nothing on the desktop, in a browser without the API, or while paused.
+// person is told they may close the app. Nothing on the desktop, without the API, or while paused.
 const WAKE = { lock: null, asking: false, want: false, held: false };
 function syncWakeUpdate() {
-  if (DESK() || L.demo || typeof navigator === "undefined" || !navigator.wakeLock) return;
-  const st = SYNC.st, lo = L.lastLo || { pictures: 0, blocked: { n: 0 } };
+  if (DESK() || DS.isDemo() || typeof navigator === "undefined" || !navigator.wakeLock) return;
+  const lo = (NATIVE() ? DS.localOnly() : L.lastLo) || { pictures: 0, blocked: { n: 0 } };
   const n = lo.pictures || 0, blocked = (lo.blocked && lo.blocked.n) || 0;
-  const archive = !!(st && st.peers && st.peers.some((p) => p.role === "archive" && p.sync !== "hello"));
+  const archive = ((NATIVE() ? DS.sync() : SYNC.st || {}).peers || []).some((p) => p.role === "archive" && p.sync !== "hello");
   const want = n > blocked && archive && !SYNC.holdOriginals;
   WAKE.want = want;
   if (want) WAKE.held = true;

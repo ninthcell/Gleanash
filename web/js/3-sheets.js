@@ -272,16 +272,16 @@ function openFolderPicker(selected, onDone, title = t("폴더"), partial = []) {
 
 // ------------------------------------------------------------------ the web address of an item
 /**
- * "원본 링크에서 보기" for address `u`, "" when it is no web address: in Gleanash Go a link into a new tab; in the desktop
+ * "원본 링크에서 보기" for address `u`, "" when it is no web address: in Gleanash Go a link into a new tab; in a native
  * app (its window never follows links) a button that has the shell open the default browser (the click handler below).
  */
 function sourceLink(u, cls) {
   if (!webUrl(u)) return "";
   const body = `${ico("link")}<span>${t("원본 링크에서 보기")}</span>`;
-  return DESK() ? `<button type="button" class="${cls} src-link" data-src-url="${esc(u)}">${body}</button>`
+  return NATIVE() ? `<button type="button" class="${cls} src-link" data-src-url="${esc(u)}">${body}</button>`
     : `<a class="${cls} src-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
 }
-/** The default browser opens `u` (desktop). A refusal is said: an address naming a variable of this computer (`%NAME%`). */
+/** The default browser opens `u` (a native app). A refusal is said: an address naming a variable of this computer (`%NAME%`). */
 const openSource = (u) => DS.openUrl(u).catch((e) => toast(e.message, "err"));
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest("[data-src-url]");
@@ -339,6 +339,7 @@ async function shareItem(it) {
       toast(t("클립 구간이 아니라 원본 전체를 공유합니다"));
       it = o;
     }
+    if (NATIVE() && it.ext !== "url") return void (await appShareOut(it)); // 5k-app.js
     if (it.ext !== "url" && navigator.canShare) {
       const blob = await originalBlobFetched(it);
       const file = new File([blob], itemFileName(it), { type: blob.type });
@@ -512,7 +513,7 @@ function infoHtml(it, desk = false) {
     ${rest}
     <div class="actions" style="margin-top:0">
       <div class="i-src wide${paper ? " pair" : ""}" id="i-src">${sourceLink(it.url, srcClass(it, false))}${paper ? refindBtnHtml(it, "btn st", "i-refind") : ""}</div>
-      ${!isLink(it) && !it.board ? `<button class="btn st" id="i-save">${ico("download")}${esc(it.clip ? clipOutLabel(it, "save") : t("저장"))}</button>` : ""}
+      ${!isLink(it) && !it.board && !NATIVE() /* (the share sheet has "save") */ ? `<button class="btn st" id="i-save">${ico("download")}${esc(it.clip ? clipOutLabel(it, "save") : t("저장"))}</button>` : ""}
       ${it.deleted ? `<button class="btn st" id="i-restore">${ico("restore")}${t("복원")}</button><button class="btn danger st" id="i-del">${ico("trash")}${t("영구 삭제")}</button>`
                    : `<button class="btn st" id="i-trash">${ico("trash")}${t("휴지통")}</button>`}
     </div>`;

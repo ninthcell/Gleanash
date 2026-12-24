@@ -482,8 +482,11 @@ pub fn archive_warning(s: &Session, now: u64) -> Option<String> {
     if backed {
         return None;
     }
-    let name = if archives[0].doc.name.is_empty() { tr("데스크톱").to_string() } else { archives[0].doc.name.clone() };
-    Some(format!("{} {}", trf!("원본은 보관 기기 '{0}'에만 있습니다. 그 컴퓨터를 잃으면 원본도 잃습니다.", name), tr("다른 컴퓨터에도 Gleanash를 설치해 연결하거나, 그 컴퓨터에서 백업을 설정하세요.")))
+    // A phone or tablet has no backup to set up.
+    let phone = archives[0].doc.kind == "ios";
+    let name = if !archives[0].doc.name.is_empty() { archives[0].doc.name.as_str() } else if phone { "iOS" } else { tr("데스크톱") };
+    let help = if phone { tr("컴퓨터에 Gleanash를 설치하고 이 스크랩북에 연결하면 모든 원본이 그 컴퓨터로 복사됩니다.") } else { tr("다른 컴퓨터에도 Gleanash를 설치해 연결하거나, 그 컴퓨터에서 백업을 설정하세요.") };
+    Some(format!("{} {help}", trf!("원본은 보관 기기 '{0}'에만 있습니다. 그 기기를 잃으면 원본도 잃습니다.", name)))
 }
 
 fn archive_notice(s: &Session, now: u64) {

@@ -645,7 +645,7 @@ html.has-tb .login, html.has-tb .gate { padding-top: calc(var(--tbh, 0px) + 20px
 .welcome-more a:not(.btn) { color: inherit; text-decoration: underline; }
 .login .join-note { text-align: left; font-size: 13.5px; line-height: 1.5; }
 .login .join-public { margin: 0; padding: 0 4px; }
-.login .join-public small { display: block; margin-top: 3px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+.login .join-public small, .role-pick small { display: block; margin-top: 3px; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
 /* The public-PC session (web/js/5i-publicpc.js). The lock's cover is a sibling of <body>: nothing under it is drawn. */
 html.pub-locked body, html.pub-locked body * { visibility: hidden !important; }
 #pub-lock { position: fixed; inset: 0; z-index: 1000; overflow: auto; color: var(--ink); background: linear-gradient(170deg, var(--bg-0) 0%, var(--bg-1) 55%, var(--bg-2) 100%); font: 15px/1.35 var(--font); word-break: keep-all; overflow-wrap: break-word; }

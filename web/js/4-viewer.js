@@ -241,8 +241,8 @@ function openViewer(index, opts = {}) {
   /** What a link item's slide is drawn from: unchanged, it is left alone (a player goes on playing). */
   const linkKey = (it) => JSON.stringify([it.url, it.name, it.has_thumb, it.fk, it.pending]);
   let drawn = "";
-  /** The button of a file card: save (phone) or open with the default app / export (desktop). */
-  const saveLabel = (it) => (!DESK() ? t("저장") : openableItem(it) ? t("기본 앱으로 열기") : t("내보내기…"));
+  /** The button of a file card: save (the web), the share sheet (the iPhone app), or open with the default app / export (desktop). */
+  const saveLabel = (it) => (!DESK() ? (NATIVE() ? t("공유") : t("저장")) : openableItem(it) ? t("기본 앱으로 열기") : t("내보내기…"));
   const saveClick = (it) => {
     if (DESK() && !openableItem(it)) return exportItems([it.id]);
     (DESK() ? DS.openExternal(it.id) : DS.save(it)).catch((e) => toast(e.message, "err"));
@@ -361,7 +361,7 @@ function openViewer(index, opts = {}) {
     if (!alive()) return;
     const ok = await askConfirm({ title: t("PDF의 링크 열기"), body: u, ok: t("열기"), icon: "globe" });
     if (!ok || !alive()) return;
-    if (DESK() && DS.openUrl) return openSource(u);
+    if (NATIVE()) return openSource(u);
     const w = window.open(u, "_blank", "noopener,noreferrer");
     if (!w) {
       const a = document.createElement("a");
@@ -733,7 +733,7 @@ function openViewer(index, opts = {}) {
       finished: () => { fin = true; },
       onProgress(info) {
         if (cur || busy || dead || !ok()) return;
-        if (!(DESK() ? info.partial : info.total > 0)) return;
+        if (!(NATIVE() ? info.partial : info.total > 0)) return;
         if (Date.now() - last < 300) return; // the web answers null until the header is here: look again soon
         last = Date.now();
         busy = true;
@@ -1119,7 +1119,7 @@ function openViewer(index, opts = {}) {
       ${it.clip ? `<button class="nav st" id="v-orig2">${ico("clip")}<span class="lbl">${t("원본 열기")}</span></button>` : ""}
       ${it.board ? "" /* a board is no file */ : `<button class="nav st" id="v-share">${ico("share")}<span class="lbl">${it.clip ? esc(clipOutLabel(it, "share")) : t("공유")}</span></button>
       <button class="nav st" id="v-copy">${ico("copy")}<span class="lbl">${t("복사")}</span></button>`}
-      ${it.ext !== "url" && !it.board ? `<button class="nav st" id="v-save">${ico("download")}<span class="lbl">${it.clip ? esc(clipOutLabel(it, "save")) : t("저장")}</span></button>` : ""}
+      ${it.ext !== "url" && !it.board && !NATIVE() /* (the share sheet has "save") */ ? `<button class="nav st" id="v-save">${ico("download")}<span class="lbl">${it.clip ? esc(clipOutLabel(it, "save")) : t("저장")}</span></button>` : ""}
       <button class="nav st" id="v-trash">${ico(it.deleted ? "restore" : "trash")}<span class="lbl">${it.deleted ? t("복원") : t("휴지통")}</span></button>
     </div>`, null, { label: t("더 보기") });
     const then = (fn) => () => { closeTop(); setTimeout(fn, 280); };

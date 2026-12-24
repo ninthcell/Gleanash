@@ -6,8 +6,12 @@
 // layout (7-desktop.js) uses the same grid, list model, sheets and data source
 // in a wide window.
 let gridEl, mainEl;
-/** The desktop layout is in use (the Tauri shell). */
+/** The desktop layout is in use (the Windows and Mac apps). */
 const DESK = () => !!(DS && DS.caps.desktop);
+/** A native app: the library is its backend's, and nothing of a browser (its storage, the service worker, installing) applies. */
+const NATIVE = () => !!(DS && DS.kind === "tauri");
+/** The iPhone app: the phone's screens on the native backend (5k-app.js). */
+const APP = () => NATIVE() && !DESK();
 /** What the grid scrolls in: the window on the phone, the grid's own pane on the desktop. */
 const scroller = () => (DESK() ? $("#main") : null);
 const scrollTop0 = () => { const s = scroller(); if (s) s.scrollTop = 0; else window.scrollTo(0, 0); };
@@ -179,7 +183,7 @@ function renderBar() {
   }
   const title = viewName();
   head.innerHTML = `${S.view !== "all" ? `<button class="back st" id="b-allview">${ico("back")}${esc(viewName("all"))}</button>` : ""}
-    <h1 id="lh-h1">${esc(title)}</h1>${L.demo ? demoPillHtml() : syncIndicatorHtml()}${publicPcUnsentHtml()}`; // (the demo has no sync status: its pill stands there)
+    <h1 id="lh-h1">${esc(title)}</h1>${DS.isDemo() ? demoPillHtml() : syncIndicatorHtml()}${publicPcUnsentHtml()}`; // (the demo has no sync status: its pill stands there)
   const allv = $("#b-allview");
   if (allv) allv.onclick = () => setView("all");
   const bs = $("#b-sync");
@@ -267,18 +271,19 @@ function onSourceEvent(ev) {
   } else if (ev.t === "sync") {
     renderSyncIndicator();
     renderSyncSheet();
-    if (DESK()) deskSyncChanged();
+    if (DESK()) deskSyncChanged(); else if (NATIVE()) appSyncChanged();
   } else if (ev.t === "member") onMemberChanged();
   else if (ev.t === "notice" && ev.text) toast(ev.text);
   else if (ev.t === "blob") reloadThumb(ev.id);
   else if (DESK()) deskEvent(ev);
+  else if (NATIVE()) appEvent(ev);
 }
 
 const emptyHtml = (icon, body) => `<div class="empty"><span class="em">${ico(icon)}</span>${body}</div>`;
 function renderContent() {
   const c = $("#content");
   // The direct connection card stays on the library's screen until it is closed (5h-lanhelp.js).
-  const lanCard = !DESK() && !S.selecting && S.view !== "tags" && S.view !== "trash" ? lnaCardHtml() : "";
+  const lanCard = !NATIVE() && !S.selecting && S.view !== "tags" && S.view !== "trash" ? lnaCardHtml() : "";
   if (S.view === "tags") {
     const tags = tagCounts();
     c.innerHTML = tags.length
@@ -303,7 +308,7 @@ function renderContent() {
   }
   if (!S.list.length) {
     const msg = S.search ? t("검색 결과가 없습니다") : S.view === "trash" ? t("휴지통이 비어 있습니다") : t("아직 항목이 없습니다");
-    const hint = DESK() ? t("파일을 창에 끌어다 놓거나 Ctrl+V로 붙여넣을 수 있습니다") : t("다른 앱에서 <b>공유 → Gleanash Go</b>로도 저장할 수 있습니다");
+    const hint = DESK() ? t("파일을 창에 끌어다 놓거나 Ctrl+V로 붙여넣을 수 있습니다") : NATIVE() ? t("다른 앱에서 <b>공유 → Gleanash</b>로도 저장할 수 있습니다") : t("다른 앱에서 <b>공유 → Gleanash Go</b>로도 저장할 수 있습니다");
     c.innerHTML = lanCard + emptyHtml(S.view === "trash" ? "trash" : S.search ? "search" : "image", `<p>${msg}</p>${
       !S.search && S.view !== "trash" ? `<button class="btn primary st" id="empty-up">${ico("plus")}${t("사진 올리기")}</button>${publicPc() ? `<p class="note-line" id="pub-add-why" hidden>${esc(publicAddWhy())}</p>` : ""}${
         // An empty library on the desktop: bring an Eagle library in (7b-eagle.js).
@@ -756,10 +761,10 @@ function cardExtras(it) {
   return `${cardBadge(it)}<div class="name">${esc(it.name)}</div><div class="check"></div>${cardLink(it)}${cardMarks(it)}`;
 }
 /**
- * Only on this device: originals added here that no archive has confirmed yet, from the web app's sync state
- * (updateLocalOnly). A warning about the browser's best-effort storage, so the desktop (an archive) never shows it.
+ * Only on this device: originals added to a cache that no archive has confirmed yet (the web app's sync state,
+ * updateLocalOnly; the iPhone app's sync status). An archive never shows it.
  */
-const cardOnlyHere = (it) => !DESK() && recordsOf(it).some((id) => L.onlyHere.has(id));
+const cardOnlyHere = (it) => { const here = DS.onlyHere(); return here.size > 0 && recordsOf(it).some((id) => here.has(id)); };
 /**
  * The card marks: round state marks top left, and the rating as small stars bottom right. "Only on this device" is
  * always drawn (the original is at risk until an archive has it, whatever the view option says); the rest

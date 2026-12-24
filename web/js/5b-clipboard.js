@@ -161,7 +161,7 @@ async function pastedContent({ files = [], entries = [], html = "", text = "", l
   if (!urls.length && src) urls.push(src);
   // One picture's address (several addresses are a list of links, kept as they are).
   const picture = urls.length <= 1 ? src || pictureUrl(urls[0]) : "";
-  if (picture) {
+  if (picture && !NATIVE()) { // (a native app's backend fetches an address itself, whatever its site says to a page)
     // A video page stays a link, whatever thumbnail was dragged.
     const page = [link, urls[0]].find((u) => embedLink(u));
     if (page) return { files: [], urls: [page] };
@@ -189,6 +189,7 @@ async function addFromClipboard(snap) {
   const { files, urls } = await pastedContent(snap, receivingPicture);
   if (files.length) return uploadFiles(files, meta);
   if (!urls.length) return toast(t("클립보드에 붙여넣을 그림, 파일, 웹 주소가 없습니다"));
+  if (NATIVE()) return appAddAddresses(urls, meta); // 5k-app.js
   // Web addresses become address-only items; a desktop downloads the pictures later.
   if (urls.length === 1) return importUrl(urls[0], "", "", meta);
   if (!(await confirmTemporaryAdd())) return;
@@ -298,7 +299,7 @@ function copyItem(it) {
   }
   if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === "undefined") return toast(t("이 브라우저는 그림 복사를 지원하지 않습니다"));
   // The picture is still being decrypted: hand the browser a promise right away.
-  const png = originalBlob(it).then(asPng); // the phone source's own copy (HWasmSource.copy)
+  const png = (NATIVE() ? appPicture(it) : originalBlob(it)).then(asPng); // the phone source's own copy (HWasmSource.copy)
   navigator.clipboard.write([new ClipboardItem({ "image/png": png })]).then(
     () => toast(t("'{0}'을(를) 복사했습니다", it.name)),
     (e) => toast(t("복사하지 못했습니다: {0}", e && e.message ? e.message : e)),

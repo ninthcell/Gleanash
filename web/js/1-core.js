@@ -202,10 +202,10 @@ const SHELL_PLATFORM = (() => {
   if (/Android/i.test(ua)) return "android";
   return "web";
 })();
-// An installed iOS app keeps its top buttons below the blur the system draws
+// An iOS app (the native one, or the web app installed) keeps its top buttons below the blur the system draws
 // over the top of the screen (style.css, html.ios-app).
 // A Safari tab, Android and the desktop window keep their own chrome.
-if (SHELL_PLATFORM === "ios" && (navigator.standalone === true ||
+if (SHELL_PLATFORM === "ios" && (GL_PLATFORM === "ios" || navigator.standalone === true ||
   !!(window.matchMedia && matchMedia("(display-mode: standalone)").matches))) document.documentElement.classList.add("ios-app");
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -324,12 +324,12 @@ function embedLink(u) {
   return null;
 }
 /**
- * `embedLink` where this app can show the player (▶), else null. The Mac app cannot show YouTube's: a frame in a page of
- * `tauri://localhost` sends no Referer, and without one YouTube refuses to play (error 153). Its items open in the browser.
+ * `embedLink` where this app can show the player (▶), else null. The Mac and iPhone apps cannot show YouTube's: a frame in a page
+ * of `tauri://localhost` sends no Referer, and without one YouTube refuses to play (error 153). Its items open in the browser.
  */
 function playableLink(u) {
   const e = embedLink(u);
-  return e && MAC && e.site === "youtube" ? null : e;
+  return e && APPLE_APP && e.site === "youtube" ? null : e;
 }
 
 // ------------------------------------------------------------------ opening an original with the default app

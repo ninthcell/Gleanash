@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ the data source (docs/ARCHITECTURE.md §7)
 // The one place the screens get data from and perform actions. Two
-// implementations with the same surface:
+// implementations with the same surface (and 1f-appsource.js, what the iPhone app lays over the second):
 //   HWasmSource  (this file): the phone / PWA — the library in this page
 //                (1b-session.js on core.wasm, HStore, HNet, 1d/1e sync and membership)
 //   HTauriSource (1g-tauri.js): the desktop shell — the native session behind
@@ -64,6 +64,7 @@
 //   fetchOriginal(it, on)            bring the original here; on("fetching"|"direct"|"offline"|"nospace", info); .cancel() (the engine decides the path)
 //   originalState(it)                promise of the inspector's one line ("이 기기에 있음" …)
 //   pendingState(id) localOnly() info()
+//   onlyHere()                       the entries whose original is only on this device (a Set of ids; empty on an archive)
 //   edit(ids, e)                     element operations: {name, star, annotation, url, add_tags, remove_tags,
 //                                    add_folders, remove_folders, move_folder, trash} (the desktop's ItemEdit)
 //   deleteForever(ids) emptyTrash() tidy(id)
@@ -87,7 +88,7 @@
 //                                    the originals that may be dropped now {count, bytes}; drop them
 //   recentlyDeleted()                promise of rows {id, kind: "item"|"folder", name, locked, at, days_left}
 //   restoreDeleted(ids) forgetDeleted(ids)   "되살리기" (promise of the ids brought back) / "지금 지우기"
-//   archives()                       [{id, name}] devices with the archive role
+//   archives()                       [{id, name, kind}] devices with the archive role
 //   unseenArchives()                 [{name, days}] archives this cache has not connected to for 7 days or more
 // The desktop only (caps.backup): backupState() backup() setBackup(dest, every) backupNow()
 //   missingOriginals() newLibraryFromBackup({backup, dir, password, day?, newPassword?}) moveToNewLibrary({dir, newPassword}) moveToNewLibraryProbe()
@@ -355,6 +356,7 @@ const HWasmSource = (() => {
     },
     refindPdf: (it) => syncRefindPdf(it.id, it.url),
     localOnly: () => { updateLocalOnly(); return syncLocalOnly(); },
+    onlyHere: () => L.onlyHere,
     info() {
       if (!L.store || !L.store.h) return null;
       try { const i = L.store.info(); return { device: i.device, counter: i.counter, digest: i.digest, backend: L.store.blobs.backend, leader: !!L.store.leader }; } catch (_) { return null; }
@@ -449,6 +451,8 @@ const HWasmSource = (() => {
     },
     // ---- adding (the phone adds File objects from the picker, a share, a paste or a drop)
     addFile: (file, meta) => { if (L.demo) demoNoteAdded(); return uploadOne(file, meta); }, // (a picture added to the demo is lost with the tab: 5j-demoui.js asks once)
+    /** The last `addFile` met an entry that was there. */
+    lastAddMerged: () => !!L.lastAddMerged,
     addAddress: (url, meta) => addAddress(url, meta),
     // ---- writing
     edit: (ids, e) => editItems(ids, e),
@@ -499,7 +503,7 @@ const HWasmSource = (() => {
     restoreDeleted: (ids) => restoreDeleted(ids),
     forgetDeleted: (ids) => forgetDeleted(ids),
     unseenArchives: () => unseenArchives(),
-    archives: () => archiveDevices().map(([id, d]) => ({ id, name: d.name || deviceKindLabel(d.kind) })),
+    archives: () => archiveDevices().map(([id, d]) => ({ id, name: d.name || deviceKindLabel(d.kind), kind: d.kind })),
     // ---- files out
     save: (it) => saveOriginal(it),
     share: (it) => shareItem(it),
