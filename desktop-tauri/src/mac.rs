@@ -4,11 +4,11 @@
 //! Public AppKit API only. No transparent window and no `macOSPrivateApi` (App Review 2.5.1, §7): the board's
 //! opacity is `NSWindow.alphaValue` of an ordinary opaque window.
 
-use block2::RcBlock;
+use block2::{DynBlock, RcBlock};
 use gleanash::i18n::tr;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Bool};
-use objc2::{define_class, msg_send, MainThreadOnly};
+use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+use objc2::{define_class, msg_send, sel, MainThreadOnly};
 use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
@@ -16,7 +16,7 @@ use objc2_user_notifications::{
 };
 use std::sync::{Arc, OnceLock};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Runtime, WebviewWindow};
 
 /// Ids of the items that the shell itself answers (`app::mac_menu_event`). Prefixed: the tray's menu has an own `quit`.
 pub const M_QUIT: &str = "m_quit";
@@ -130,6 +130,56 @@ pub fn clear_web_data<R: Runtime>(app: &AppHandle<R>, wait: std::time::Duration)
     })
     .map_err(|e| e.to_string())?;
     rx.recv_timeout(wait).map_err(|_| "the window's website data was not removed in time".to_string())?
+}
+
+// ---- whose navigation the window's rule is about
+
+type DecidePolicy = unsafe extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject, *mut AnyObject, &DynBlock<dyn Fn(isize)>);
+
+/// wry's own `webView:decidePolicyForNavigationAction:decisionHandler:`, which asks `app::may_navigate`.
+static WRY_DECIDES: OnceLock<DecidePolicy> = OnceLock::new();
+
+/// Ask `app::may_navigate` about the window's own page only, as WebView2 does. WKWebView asks its delegate about every frame and
+/// every new window too, and wry passes on nothing but the address: the players of link items would be refused, and so would the
+/// links in them that open the browser (`on_new_window` comes after this question). Call it once the window is made.
+pub fn rule_for_the_top_frame<R: Runtime>(w: &WebviewWindow<R>) {
+    let _ = w.with_webview(|v| {
+        let v = v.inner().cast::<AnyObject>();
+        if v.is_null() || WRY_DECIDES.get().is_some() {
+            return;
+        }
+        // SAFETY: the live WKWebView on the main thread. Its delegate is wry's, whose method has the signature of `DecidePolicy`
+        // (the protocol's: two objects, a block that takes an NSInteger); the replacement has the same one and calls it.
+        unsafe {
+            let delegate: Option<Retained<AnyObject>> = msg_send![&*v, navigationDelegate];
+            let Some(delegate) = delegate else { return };
+            let Some(m) = delegate.class().instance_method(sel!(webView:decidePolicyForNavigationAction:decisionHandler:)) else { return };
+            let _ = WRY_DECIDES.set(std::mem::transmute::<Imp, DecidePolicy>(m.implementation()));
+            m.set_implementation(std::mem::transmute::<DecidePolicy, Imp>(decide_policy));
+        }
+    });
+}
+
+/// A frame inside the page goes where it goes (what may be framed is the CSP's `frame-src`, what a frame may do its `sandbox`), and
+/// a new window is `on_new_window`'s to answer. The top frame, and a download anywhere, are wry's.
+unsafe extern "C-unwind" fn decide_policy(this: &AnyObject, cmd: Sel, view: *mut AnyObject, action: *mut AnyObject, done: &DynBlock<dyn Fn(isize)>) {
+    /// `WKNavigationActionPolicyAllow`
+    const ALLOW: isize = 1;
+    // SAFETY: WebKit's `WKNavigationAction`, alive for this call; `targetFrame` is nil for a new window.
+    let inner = unsafe {
+        let download: Bool = msg_send![&*action, shouldPerformDownload];
+        let frame: Option<Retained<AnyObject>> = msg_send![&*action, targetFrame];
+        let top = frame.is_some_and(|f| {
+            let main: Bool = msg_send![&*f, isMainFrame];
+            main.as_bool()
+        });
+        !top && !download.as_bool()
+    };
+    match WRY_DECIDES.get() {
+        // SAFETY: the implementation this one replaced, with its own arguments.
+        Some(wry) if !inner => unsafe { wry(this, cmd, view, action, done) },
+        _ => done.call((ALLOW,)),
+    }
 }
 
 // ---- the process runs from an `.app`?
@@ -420,5 +470,90 @@ mod tests {
         let g = got.clone();
         notify("t", "b", "i", || {}, move |n| *g.lock().unwrap() = Some(n));
         assert_eq!(*got.lock().unwrap(), Some(Notice::Failed));
+    }
+}
+
+/// Tests only, never in a release build: the page of the running app. WKWebView has no debugging port, so a test asks for a
+/// value or a picture of the page over the control channel.
+#[cfg(debug_assertions)]
+pub mod page_test {
+    use super::*;
+    use serde_json::{json, Value};
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+    use std::time::Duration;
+    use tauri::WebviewWindow;
+
+    /// How long a test waits for the page's answer.
+    const LIMIT: Duration = Duration::from_secs(30);
+
+    /// The page draws and counts as visible although its window is off the screen or behind others, so a test needs no
+    /// window in the person's way (`_setWindowOcclusionDetectionEnabled:`, what WebKit's own tests use).
+    pub fn keep_drawing<R: Runtime>(w: &WebviewWindow<R>) {
+        let _ = w.with_webview(|v| {
+            let v = v.inner().cast::<AnyObject>();
+            if v.is_null() {
+                return;
+            }
+            // SAFETY: the live WKWebView, on the main thread; asked whether it has the method.
+            unsafe {
+                let has: Bool = msg_send![&*v, respondsToSelector: objc2::sel!(_setWindowOcclusionDetectionEnabled:)];
+                if !has.as_bool() {
+                    return;
+                }
+                let _: () = msg_send![&*v, _setWindowOcclusionDetectionEnabled: Bool::NO];
+                // WebKit looks again when the window's occlusion changes; it does not change here, so it is told so.
+                let window: *mut AnyObject = msg_send![&*v, window];
+                if let Some(center) = AnyClass::get(c"NSNotificationCenter").filter(|_| !window.is_null()) {
+                    let center: Retained<AnyObject> = msg_send![center, defaultCenter];
+                    let name = NSString::from_str("NSWindowDidChangeOcclusionStateNotification");
+                    let _: () = msg_send![&*center, postNotificationName: &*name, object: window];
+                }
+            }
+        });
+    }
+
+    /// The value of `js` in the page's main frame, `{value}`; null for what is not JSON, a promise and an exception.
+    pub fn eval<R: Runtime>(w: &WebviewWindow<R>, js: String) -> Value {
+        let (tx, rx) = channel();
+        let asked = w.eval_with_callback(js, move |v| {
+            let _ = tx.send(v);
+        });
+        match asked {
+            Err(e) => json!({"error": e.to_string()}),
+            Ok(()) => match rx.recv_timeout(LIMIT) {
+                Ok(v) => json!({"value": serde_json::from_str::<Value>(&v).unwrap_or(Value::Null)}),
+                // wry keeps a script given before the page has loaded for later, and drops who asked.
+                Err(RecvTimeoutError::Disconnected) => json!({"error": "no page yet"}),
+                Err(RecvTimeoutError::Timeout) => json!({"error": "timeout"}),
+            },
+        }
+    }
+
+    /// What the page shows, frames included, as a TIFF file at `path`: `{ok}` or `{error}`.
+    pub fn shot<R: Runtime>(w: &WebviewWindow<R>, path: std::path::PathBuf) -> Value {
+        let (tx, rx) = channel::<Result<(), String>>();
+        let asked = w.with_webview(move |v| {
+            let v = v.inner().cast::<AnyObject>();
+            let done = RcBlock::new(move |image: *mut AnyObject, error: *mut NSError| {
+                // SAFETY: an `NSImage` or an `NSError` that lives for this call.
+                let r = unsafe {
+                    if image.is_null() {
+                        Err(error.as_ref().map_or("no picture".to_string(), |e| e.localizedDescription().to_string()))
+                    } else {
+                        let tiff: Option<Retained<objc2_foundation::NSData>> = msg_send![&*image, TIFFRepresentation];
+                        tiff.ok_or("no bitmap".to_string()).and_then(|t| std::fs::write(&path, t.to_vec()).map_err(|e| e.to_string()))
+                    }
+                };
+                let _ = tx.send(r);
+            });
+            // SAFETY: the live WKWebView, on the main thread.
+            unsafe {
+                let _: () = msg_send![&*v, takeSnapshotWithConfiguration: std::ptr::null::<AnyObject>(), completionHandler: &*done];
+            }
+        });
+        match asked.map_err(|e| e.to_string()).and_then(|()| rx.recv_timeout(LIMIT).map_err(|_| "timeout".to_string())) {
+            Ok(Ok(())) => json!({"ok": true}),
+            Ok(Err(e)) | Err(e) => json!({"error": e}),
+        }
     }
 }

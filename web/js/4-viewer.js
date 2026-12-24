@@ -177,7 +177,7 @@ function openViewer(index, opts = {}) {
   const audioHero = (it) => `<div class="aud-hero">${ico("music")}<p class="aud-name"><b>${esc(it.name)}</b></p><p class="aud-sub"><span>${esc((it.ext || "").toUpperCase())}</span><span class="aud-len"></span></p></div>`;
   /**
    * A link item: the preview large, under it the title, the site and "원본 링크에서 보기";
-   * without a preview the link card. On an address `embedLink` knows, `.lk-media` has ▶ and is where the player goes
+   * without a preview the link card. On an address `playableLink` knows, `.lk-media` has ▶ and is where the player goes
    * (with or without a preview).
    */
   const linkSlide = (it) => {
@@ -193,15 +193,15 @@ function openViewer(index, opts = {}) {
   };
   // ---- the site's embedded player. Nothing is asked of the site until ▶ is pressed; the next `render` (another
   // slide) and closing the viewer take the iframe out.
-  /** ▶ on a link item whose address has an official embed, or without a network the note; "" otherwise. */
+  /** ▶ on a link item whose address has a player this app can show, or without a network the note; "" otherwise. */
   const playHtml = (it) => {
-    if (!embedLink(it.url)) return "";
+    if (!playableLink(it.url)) return "";
     return navigator.onLine === false ? `<p class="lk-offline">${t("인터넷에 연결하면 볼 수 있습니다")}</p>`
       : `<button type="button" class="lk-play" aria-label="${t("재생")}">${ico("play")}</button>`;
   };
   /** The player takes the preview's place. Its address is the one `embedLink` built, never the item's own. */
   const startEmbed = () => {
-    const it = seq.list[idx], e = it && isLink(it) && embedLink(it.url);
+    const it = seq.list[idx], e = it && isLink(it) && playableLink(it.url);
     const box = track.children[1] && track.children[1].querySelector(".lk-media");
     if (!e || !box || box.querySelector("iframe")) return;
     const f = document.createElement("iframe");

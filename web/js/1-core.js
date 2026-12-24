@@ -320,6 +320,14 @@ function embedLink(u) {
   }
   return null;
 }
+/**
+ * `embedLink` where this app can show the player (▶), else null. The Mac app cannot show YouTube's: a frame in a page of
+ * `tauri://localhost` sends no Referer, and without one YouTube refuses to play (error 153). Its items open in the browser.
+ */
+function playableLink(u) {
+  const e = embedLink(u);
+  return e && MAC && e.site === "youtube" ? null : e;
+}
 
 // ------------------------------------------------------------------ opening an original with the default app
 // The twin of `OPENABLE_EXTS` and `openable` (src/backend.rs; a test there keeps the lists equal): the desktop hands

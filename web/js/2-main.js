@@ -749,7 +749,7 @@ function cardBadge(it) {
 /** A link item: the link sign bottom left, a small play sign in the middle when its address has a player. */
 function cardLink(it) {
   if (!isLink(it)) return "";
-  return `<span class="c-link" role="img" aria-label="${t("링크")}" title="${t("링크")}">${ico("link")}</span>${embedLink(it.url) ? `<span class="c-play" aria-hidden="true">${ico("play")}</span>` : ""}`;
+  return `<span class="c-link" role="img" aria-label="${t("링크")}" title="${t("링크")}">${ico("link")}</span>${playableLink(it.url) ? `<span class="c-play" aria-hidden="true">${ico("play")}</span>` : ""}`;
 }
 /** What lies over the picture: the video/GIF badge, the name, the link signs, the check and the marks (cardMarks). */
 function cardExtras(it) {
