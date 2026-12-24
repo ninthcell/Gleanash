@@ -1,15 +1,17 @@
-//! A picture decoded by Windows Imaging Component (WIC): the fallback for
-//! formats the `image` crate does not read (TIFF, AVIF, HEIC/HEIF, JXL, ICO).
+//! A picture decoded by the system's own codecs, Windows Imaging Component
+//! (WIC) on Windows and ImageIO on macOS: the fallback for formats the `image`
+//! crate does not read (TIFF, AVIF, HEIC/HEIF, JXL, ICO).
 //!
 //! Why: the web UI can make a preview of some of those from the original in
-//! the page (`web/js/5h-video.js`), but only where WebView2 decodes them and
-//! only once a card is on screen (AVIF and ICO, not TIFF, HEIC or JXL). WIC
-//! reads whatever codecs the PC has installed: TIFF and ICO come with Windows,
-//! AVIF needs the AV1 Video Extension, HEIC/HEIF the HEIF Image Extensions,
-//! JXL whatever the Windows version or the store provides. Without a codec the
-//! call gives `None` and the page's fallback still runs.
+//! the page (`web/js/5h-video.js`), but only where the webview decodes them and
+//! only once a card is on screen (WebView2: AVIF and ICO, not TIFF, HEIC or
+//! JXL). WIC reads whatever codecs the PC has installed: TIFF and ICO come with
+//! Windows, AVIF needs the AV1 Video Extension, HEIC/HEIF the HEIF Image
+//! Extensions, JXL whatever the Windows version or the store provides. ImageIO
+//! has its codecs with the system (AVIF since macOS 13, JXL since macOS 14).
+//! Without a codec the call gives `None` and the page's fallback still runs.
 //!
-//! How: the bytes go into an in-memory stream (`IWICStream::InitializeFromMemory`),
+//! How, on Windows: the bytes go into an in-memory stream (`IWICStream::InitializeFromMemory`),
 //! the first frame is decoded (`IWICBitmapDecoder::GetFrame(0)`), its
 //! orientation (EXIF / `System.Photo.Orientation`) is read, and the frame is
 //! converted to straight 32-bit RGBA (`IWICFormatConverter`) and copied out
@@ -19,21 +21,176 @@
 //! with a time limit so a codec that hangs never holds an import. Nothing is
 //! ever scaled here: `backend::preview_of` makes the 640 px preview.
 //!
-//! Elsewhere `decode` is `None` (macOS would do the same with ImageIO).
+//! How, on macOS: the same with a `CGImageSource` of the bytes. Its main picture
+//! (of an ICO the largest) is drawn into an sRGB bitmap, so a photo in Display P3
+//! keeps its colours in a preview that names no colour space, and turned by the
+//! source's orientation. ImageIO also reads PDF and SVG, whose previews are the page's
+//! work (`web/js/4e-pdf.js`, `svgPreviewFrom`), and many formats nobody asked for:
+//! only the listed types are decoded (`imp::TYPES`).
+//!
+//! Elsewhere `decode` is `None`.
 
 use image::DynamicImage;
 
-/// The picture in `bytes` decoded with WIC and turned as its orientation says,
-/// or `None` (not Windows, no codec for the format, a damaged file, too slow).
+/// The picture in `bytes` decoded by the system and turned as its orientation says, with an
+/// alpha channel only when some of it is transparent; or `None` (no such system, no codec for
+/// the format, a damaged file, too slow).
 pub fn decode(bytes: &[u8]) -> Option<DynamicImage> {
-    imp::decode(bytes)
+    imp::decode(bytes).map(without_idle_alpha)
 }
 
-#[cfg(not(windows))]
+/// Both systems hand over RGBA whatever the file holds. A picture that is opaque everywhere loses
+/// the channel here: `backend::preview_of` makes a JPEG of it, and a PNG (several times the size for a
+/// photo) only of one that needs its alpha.
+fn without_idle_alpha(img: DynamicImage) -> DynamicImage {
+    match img {
+        DynamicImage::ImageRgba8(p) if p.pixels().all(|p| p[3] == 255) => DynamicImage::ImageRgb8(DynamicImage::ImageRgba8(p).into_rgb8()),
+        img => img,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
     pub fn decode(_: &[u8]) -> Option<DynamicImage> {
         None
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::*;
+    use objc2::rc::autoreleasepool;
+    use objc2_core_foundation::{CFData, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect, CGSize};
+    use objc2_core_graphics::{kCGColorSpaceSRGB, CGBitmapContextCreate, CGColorSpace, CGContext, CGImage, CGImageAlphaInfo};
+    use objc2_image_io::{kCGImagePropertyOrientation, CGImageSource};
+    use std::sync::mpsc::{channel, Sender};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
+
+    /// How long a caller waits for one picture before it gives up on it (as on Windows).
+    const LIMIT: Duration = Duration::from_secs(20);
+    /// The longest side accepted (the same bound as on Windows).
+    const MAX_SIDE: usize = 16384;
+
+    const ICO: &str = "com.microsoft.ico";
+
+    /// What is decoded, by the type ImageIO finds in the bytes (never by a file name): the formats this fallback is for,
+    /// and the `image` crate's own, for a file of theirs it gives up on.
+    pub const TYPES: [&str; 14] = [
+        "public.tiff",
+        "public.heic",
+        "public.heics",
+        "public.heif",
+        "public.avci",
+        "public.avif",
+        "public.avis",
+        "public.jpeg-xl",
+        ICO,
+        "public.jpeg",
+        "public.png",
+        "com.compuserve.gif",
+        "org.webmproject.webp",
+        "com.microsoft.bmp",
+    ];
+
+    type Req = (Vec<u8>, Sender<Option<DynamicImage>>);
+
+    /// One worker thread, one request at a time.
+    fn worker() -> &'static Mutex<Sender<Req>> {
+        static W: OnceLock<Mutex<Sender<Req>>> = OnceLock::new();
+        W.get_or_init(|| {
+            let (tx, rx) = channel::<Req>();
+            std::thread::Builder::new()
+                .name("gl-imageio".into())
+                .spawn(move || {
+                    for (bytes, reply) in rx {
+                        // What ImageIO autoreleases goes with each picture, not with the thread.
+                        let _ = reply.send(autoreleasepool(|_| decode_imageio(bytes)));
+                    }
+                })
+                .expect("the ImageIO thread");
+            Mutex::new(tx)
+        })
+    }
+
+    pub fn decode(bytes: &[u8]) -> Option<DynamicImage> {
+        if bytes.is_empty() {
+            return None;
+        }
+        let (tx, rx) = channel();
+        worker().lock().ok()?.send((bytes.to_vec(), tx)).ok()?;
+        rx.recv_timeout(LIMIT).ok().flatten()
+    }
+
+    fn decode_imageio(bytes: Vec<u8>) -> Option<DynamicImage> {
+        let data = CFData::from_bytes(&bytes);
+        drop(bytes);
+        // SAFETY: plain ImageIO calls on objects made here; no options are passed.
+        let (source, kind) = unsafe {
+            let source = CGImageSource::with_data(&data, None)?;
+            let kind = source.r#type()?.to_string();
+            (source, kind)
+        };
+        if !TYPES.contains(&kind.as_str()) {
+            return None;
+        }
+        // SAFETY: as above; an index out of range gives `None`.
+        let at = |i: usize| unsafe { source.image_at_index(i, None) };
+        let index = if kind == ICO {
+            // Every picture of an icon is the same one at another size, in the file's own order.
+            let area = |i: &usize| at(*i).map_or(0, |p| CGImage::width(Some(&p)) * CGImage::height(Some(&p)));
+            (0..unsafe { source.count() }.min(256)).max_by_key(area)?
+        } else {
+            unsafe { source.primary_image_index() }
+        };
+        let mut img = DynamicImage::ImageRgba8(pixels(&*at(index)?)?);
+        if let Some(o) = image::metadata::Orientation::from_exif(orientation(&source, index)) {
+            img.apply_orientation(o);
+        }
+        Some(img)
+    }
+
+    /// The picture's EXIF orientation (1..=8); ImageIO says a HEIC's or AVIF's own rotation the same way.
+    fn orientation(source: &CGImageSource, index: usize) -> u8 {
+        // SAFETY: the dictionary's keys are CFStrings and its values CF objects (CGImageProperties.h).
+        let value = unsafe {
+            source.properties_at_index(index, None).and_then(|p| {
+                let p: CFRetained<CFDictionary<CFString, CFType>> = CFRetained::cast_unchecked(p);
+                p.get(kCGImagePropertyOrientation)
+            })
+        };
+        let o = value.as_deref().and_then(|v| v.downcast_ref::<CFNumber>()).and_then(CFNumber::as_i64).unwrap_or(1);
+        u8::try_from(o).ok().filter(|o| (1..=8).contains(o)).unwrap_or(1)
+    }
+
+    /// The picture's pixels: sRGB, 8 bits a channel, straight alpha. `None` when it is too large or nothing could be drawn.
+    fn pixels(img: &CGImage) -> Option<image::RgbaImage> {
+        let (w, h) = (CGImage::width(Some(img)), CGImage::height(Some(img)));
+        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE {
+            return None;
+        }
+        let mut data = vec![0u8; w * h * 4];
+        // SAFETY: a constant of CoreGraphics.
+        let space = CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))?;
+        // SAFETY: `data` outlives the context (it is dropped before `data` is read) and holds `w * h * 4` bytes.
+        let ctx = unsafe { CGBitmapContextCreate(data.as_mut_ptr().cast(), w, h, 8, w * 4, Some(&space), CGImageAlphaInfo::PremultipliedLast.0) }?;
+        CGContext::draw_image(Some(&ctx), CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: w as f64, height: h as f64 } }, Some(img));
+        drop(ctx);
+        // A file ImageIO opens and then cannot decode draws nothing and says nothing.
+        if data.chunks_exact(4).all(|p| p[3] == 0) {
+            return None;
+        }
+        // CoreGraphics draws premultiplied only.
+        for p in data.chunks_exact_mut(4) {
+            let a = u32::from(p[3]);
+            if a != 0 && a != 255 {
+                for c in &mut p[..3] {
+                    *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+                }
+            }
+        }
+        image::RgbaImage::from_raw(w as u32, h as u32, data)
     }
 }
 
@@ -140,6 +297,6 @@ mod imp {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "macos")))]
 #[path = "wic_tests.rs"]
 mod wic_tests;

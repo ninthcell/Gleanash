@@ -27,13 +27,13 @@ const VP = {
 const PAGE_PICTURE_MAX = 64 * 1024 * 1024;
 
 /** Pictures the desktop's WebView2 (Chromium) never decodes: reading their originals there would only fail.
- *  Safari decodes them, so the web app still tries. */
+ *  Safari and the Mac app's WKWebView decode them, so the web app and the Mac app still try. */
 const WEBVIEW_UNREADABLE = new Set(["image/heic", "image/heif", "image/tiff"]);
 
 /** A picture the page may make a preview of (not a board, a link or a clip; not too big). */
 const pagePicture = (it) =>
   (it.mime || "").startsWith("image/") && !it.board && !it.clip && it.ext !== "url" && (it.size || 0) <= PAGE_PICTURE_MAX &&
-  !(DS.kind === "tauri" && WEBVIEW_UNREADABLE.has(it.mime));
+  !(DS.kind === "tauri" && !MAC && WEBVIEW_UNREADABLE.has(it.mime));
 
 /** A PDF the page may make a preview of (no board or clip; not too big). */
 const pagePdf = (it) => isPdf(it) && !it.board && !it.clip && !it.pending && (it.size || 0) <= PAGE_PICTURE_MAX;
