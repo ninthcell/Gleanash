@@ -90,6 +90,7 @@ pub(crate) fn tick(s: &Session) {
         (Some(f), None) => {
             *told = Some(f.drive.clone());
             drop(told);
+            s.trim_soon(std::time::Duration::ZERO); // a cache makes room
             s.emit(crate::backend::Reply::Notice(full_text(f, false)));
         }
         (None, Some(_)) => {

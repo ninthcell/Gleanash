@@ -683,6 +683,11 @@ impl Session {
         let s = lock(&self.shown);
         s.items.get(id).or_else(|| s.members.get(id)).cloned()
     }
+    /// Something of [`Session::item_of`], without a copy of the whole.
+    pub(crate) fn peek<R>(&self, id: &str, f: impl FnOnce(&Item) -> R) -> Option<R> {
+        let s = lock(&self.shown);
+        s.items.get(id).or_else(|| s.members.get(id)).map(f)
+    }
     pub(crate) fn info_devices(&self) -> Vec<DeviceRow> {
         lock(&self.shown).info.devices.clone()
     }
@@ -2249,6 +2254,9 @@ pub mod session_files;
 
 #[path = "session_import.rs"]
 pub(crate) mod session_import;
+
+#[path = "session_cache.rs"]
+pub mod session_cache;
 
 impl Drop for Session {
     fn drop(&mut self) {

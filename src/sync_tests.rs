@@ -5,7 +5,7 @@
 //!
 //! One relay for all scenarios: pairing (code, wrong password, the relay
 //! handed on), edits both ways reaching the other window model, previews
-//! back-filled and originals on demand on a cache device, "원본은 ○○에 있음 ·
+//! and originals on demand on a cache device, "원본은 ○○에 있음 ·
 //! 오프라인", archive back-fill on a third device, a password change
 //! propagating, a folder lock hiding items until the folder is opened, device
 //! rotation after copying a library folder, two devices filling the same
@@ -323,7 +323,8 @@ fn scenarios(base: &Path, ws: &str) {
     wait("B's edit in A's window", 10, || a.win.item(&x2.id).is_some_and(|i| i.star == 5 && i.tags == vec!["fromb".to_string()]));
     eprintln!("[1] pairing and edits both ways: ok");
 
-    // ---- previews back-filled on B, originals on demand.
+    // ---- previews on B as it shows them, originals on demand.
+    assert!(b.s.want_preview(&x1.id) && b.s.want_preview(&x2.id));
     wait("previews on B", 30, || [&x1, &x2].iter().all(|x| b.s.store().has_blob(&x.id, BlobKind::Thumb)));
     assert!(b.s.read_file(&x1.id, "thumb").is_ok());
     assert!(!b.s.store().has_blob(&x1.id, BlobKind::Original), "a cache does not back-fill originals");
@@ -335,7 +336,7 @@ fn scenarios(base: &Path, ws: &str) {
     let y = b.s.add_file(&png(30, 50), "fromb.png", None, "").unwrap();
     wait("B's picture reaches A's window and disk", 30, || a.win.item(&y.id).is_some() && a.s.store().has_blob(&y.id, BlobKind::Original));
     wait("B's local-only set empties once the archive has everything", 30, || b.status().local_only.is_empty());
-    eprintln!("[2] previews back-filled, original on demand, cache upload acknowledged: ok");
+    eprintln!("[2] previews and originals on demand, cache upload acknowledged: ok");
 
     // ---- third device C (archive): back-fill of every original.
     let (cd, ca) = d("c");
@@ -891,6 +892,125 @@ fn live_relay_cap() {
     drop(b);
     let _ = std::fs::remove_dir_all(&base);
     eprintln!("[cap2] 4030 shown: ok");
+}
+
+/// A cache (the iPhone app, when the person chose to get originals as they are wanted) and one archive: it fetches the
+/// previews it shows, says what is only on it, and lets go of originals that could come again: all of them when it is
+/// asked to, the ones not opened for the longest time beyond its limit, and none it was not told another device holds.
+#[test]
+fn live_cache() {
+    use crate::session::session_cache::CacheUsage;
+    let base = std::env::temp_dir().join("gleanash-cache-tests").join(gleanash_store::new_id());
+    std::fs::create_dir_all(&base).unwrap();
+    let port: u16 = std::env::var("GLEANASH_TEST_RELAY_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(8877) + 60;
+    since_start();
+    let Some(relay) = Relay::start(port, &base) else { return };
+    let ws = relay.ws.clone();
+    let pw = "password1";
+    let d = |n: &str| (base.join(n).join("lib"), base.join(n).join("appdata"));
+    let (ad, aa) = d("pc");
+    let a = Dev::new(Session::create(&ad, &aa, "Shared", pw).unwrap(), ad.clone(), aa.clone(), &ws);
+    a.s.set_device("PC", None).unwrap();
+    let x: Vec<_> = (0..4u8).map(|i| a.s.add_file(&png(40 * i + 5, 200 + 10 * i as u32), &format!("{i}.png"), None, "").unwrap()).collect();
+    a.start();
+    let (bd, ba) = d("phone");
+    let b = Dev::new(pair(&a, &bd, &ba, pw), bd.clone(), ba.clone(), &ws);
+    assert_eq!(b.s.cache_clear(true), None, "without an engine nobody knows what may go");
+    b.s.set_role(Role::Cache).unwrap();
+    b.start();
+    wait("the phone in sync", 40, || in_sync(&[&a, &b]) && b.win.item(&x[3].id).is_some());
+    let nothing = Some(crate::sync::OnlyHere::default());
+    wait("nothing is only on the phone", 20, || b.status().only_here == nothing);
+    assert_eq!(a.status().only_here, None, "an archive has no such count");
+    wait("the originals it would fetch as an archive", 10, || b.status().originals_missing.count == 4);
+    assert_eq!(b.s.store().missing_blobs(BlobKind::Thumb).len(), 4, "no preview came by itself");
+    assert!(b.s.want_preview(&x[0].id));
+    wait("the preview it shows", 20, || b.s.store().has_blob(&x[0].id, BlobKind::Thumb));
+    eprintln!("[c1] a cache fetches what it shows: ok");
+
+    // ---- added and edited with the PC off.
+    a.stop();
+    wait("the phone is alone", 20, || b.status().peers.is_empty());
+    let y = b.s.add_file(&png(77, 300), "phone.png", None, "").unwrap();
+    b.s.add_address("https://example.invalid/a.png", None).unwrap();
+    b.s.patch(&x[1].id, &gleanash_shared::ItemPatch { name: Some("renamed".into()), ..Default::default() }).unwrap();
+    let len = |id: &str| b.s.store().blob_len(id, BlobKind::Original).unwrap();
+    let only = Some(crate::sync::OnlyHere { ids: [y.id.clone()].into(), bytes: len(&y.id), oldest: y.added, edits: 1, addresses: 1, ..Default::default() });
+    wait("what is only on the phone", 20, || b.status().only_here == only);
+    assert_eq!(b.s.cache_usage().only_here, 0, "as the last status said it");
+    b.s.publish_status(true);
+    assert_eq!(b.s.cache_usage(), CacheUsage { previews: b.s.cache_usage().previews, originals: len(&y.id), only_here: len(&y.id) });
+    assert_eq!(b.s.cache_clear(false), Some((0, 0)), "the only copy stays");
+    b.s.pause_sync();
+    assert_eq!(b.status().only_here, only, "known without the engine too");
+    assert_eq!(b.s.cache_clear(true), None);
+    b.s.resume_sync().unwrap();
+    a.start();
+    wait("the PC has all of it", 40, || b.status().only_here == nothing && a.s.store().has_blob(&y.id, BlobKind::Original));
+    eprintln!("[c2] what is only here, until the archive has it: ok");
+
+    // ---- originals it opened.
+    for i in &x {
+        b.s.ensure_original(&i.id, &|_| {}).unwrap();
+        assert_eq!(b.status().only_here, nothing, "what came from the PC is on the PC");
+    }
+    wait("the PC said that it holds them", 30, || b.s.cache_clear(true).unwrap().0 == 5);
+    let all: Vec<&String> = x.iter().map(|i| &i.id).chain([&y.id]).collect();
+    let total: u64 = all.iter().map(|id| len(id)).sum();
+    assert_eq!(b.s.cache_clear(true), Some((5, total)));
+    {
+        let _replacing = b.s.hold_files();
+        assert_eq!(b.s.cache_clear(false), Some((0, 0)), "not while a file is being replaced");
+    }
+    // Opened hours ago: 0 before 2, 2 before 3, 3 before 1; the phone's own a moment ago.
+    let opened = |id: &str, hours: u64| {
+        let f = std::fs::OpenOptions::new().write(true).open(gleanash_store::original_path(&bd, id)).unwrap();
+        f.set_modified(std::time::SystemTime::now() - Duration::from_secs(hours * 3600)).unwrap();
+    };
+    for (i, hours) in [(0, 5), (1, 1), (2, 3), (3, 2)] {
+        opened(&x[i].id, hours);
+    }
+    let kept = || all.iter().map(|id| b.s.store().has_blob(id, BlobKind::Original)).collect::<Vec<_>>();
+    let limit = |n: u64| {
+        b.s.live.cache_limit.store(n, std::sync::atomic::Ordering::Relaxed);
+        b.s.trim_cache();
+    };
+    limit(total);
+    assert_eq!(kept(), [true; 5], "within the limit");
+    limit(total - 1);
+    assert_eq!(kept(), [false, true, true, true, true], "the one not opened for the longest time");
+    assert!(b.s.read_file(&x[2].id, "original").is_ok());
+    limit(1);
+    assert_eq!(kept(), [false, false, true, false, true], "not what is being looked at");
+    // By itself, a moment after an original came.
+    opened(&x[2].id, 1);
+    b.s.ensure_original(&x[0].id, &|_| {}).unwrap();
+    assert_eq!(b.s.read_file(&x[0].id, "original").unwrap(), png(5, 200), "it came again");
+    wait("the limit is kept without being asked", 30, || kept() == [true, false, false, false, true]);
+    wait("all may go", 30, || b.s.cache_clear(true).unwrap().0 == 2);
+    assert_eq!(b.s.cache_clear(false).unwrap().0, 2);
+    assert_eq!((kept(), b.s.cache_usage().originals), (vec![false; 5], 0));
+    assert!(all.iter().all(|id| a.s.verify_blob(id, BlobKind::Original) == Some(true)), "the archive has every one");
+    assert_eq!(b.status().only_here, nothing);
+    eprintln!("[c3] originals let go and fetched again: ok");
+
+    // ---- an archive for a while: it keeps everything, and what it kept then stays.
+    b.s.live.cache_limit.store(1, std::sync::atomic::Ordering::Relaxed);
+    b.s.set_role(Role::Archive).unwrap();
+    wait("every original on the phone", 60, || kept() == [true; 5] && b.s.store().missing_blobs(BlobKind::Thumb).len() == 1);
+    b.s.trim_cache();
+    assert_eq!((b.s.cache_clear(false), b.status().only_here), (Some((0, 0)), None));
+    b.s.set_role(Role::Cache).unwrap();
+    wait("a cache again", 20, || b.status().only_here == nothing);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!((b.s.cache_clear(false), kept()), (Some((0, 0)), vec![true; 5]), "others may have dropped theirs on its word");
+    eprintln!("[c4] an archive lets go of nothing: ok");
+    for x in [&a, &b] {
+        x.stop();
+    }
+    drop((a, b));
+    drop(relay);
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 /// U6: the official relay R1 dies, A puts R2 in its settings, and B (whose

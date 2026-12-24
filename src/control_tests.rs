@@ -455,6 +455,38 @@ fn originals_missing_counts_locked_ones_and_what_is_arriving() {
     ok(&c, json!({"cmd": "close"}));
 }
 
+/// What a cache says is only on it: in the sync status, and as a view of the list (by record: a merged entry shows when one
+/// of its records is among them). An archive has none.
+#[test]
+fn only_here_is_a_view_on_a_cache() {
+    let t = Tmp::new("onlyhere");
+    let c = ctl(&t);
+    ok(&c, json!({"cmd": "create", "dir": t.0.join("a"), "name": "Shared", "password": "password1"}));
+    let s = c.session().unwrap();
+    let ids: Vec<String> = (0..3u8).map(|i| s.add_file(&png(i, 30 + i as u32, 30), &format!("{i}.png"), None, "").unwrap().id).collect();
+    let list = |view: &str| -> Vec<String> { ok(&c, json!({"cmd": "list", "query": {"view": view, "sort": "Name"}, "offset": 0, "limit": 10}))["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect() };
+    assert_eq!((list("all").len(), list("onlyhere")), (3, vec![]));
+    assert_eq!(ok(&c, json!({"cmd": "sync_status"}))["only_here"], Value::Null, "an archive");
+    let mut st = s.sync_status();
+    st.only_here = Some(crate::sync::OnlyHere { ids: [ids[2].clone(), ids[0].clone()].into(), bytes: 7, oldest: 5, edits: 1, addresses: 2, writes: 3, blocked: (1, 6), recheck: true });
+    let v = peers_json(&st)["only_here"].clone();
+    assert_eq!((v["originals"].clone(), v["bytes"].clone(), v["oldest"].clone(), v["edits"].clone(), v["addresses"].clone(), v["writes"].clone()), (json!(2), json!(7), json!(5), json!(1), json!(2), json!(3)));
+    assert_eq!((v["ids"].as_array().unwrap().len(), v["blocked"].clone(), v["recheck"].clone()), (2, json!({"n": 1, "bytes": 6}), json!(true)));
+    c.feed(&Reply::Peers(st.clone()));
+    assert_eq!(list("onlyhere"), [ids[0].clone(), ids[2].clone()]);
+    // It follows the status, not the library.
+    st.only_here = Some(Default::default());
+    c.feed(&Reply::Peers(st));
+    assert_eq!(list("onlyhere"), Vec::<String>::new());
+    // What it stores, and nobody to ask what may go: no engine runs here.
+    let u = ok(&c, json!({"cmd": "cache_usage"}));
+    let here: u64 = ids.iter().map(|id| s.store().blob_len(id, BlobKind::Original).unwrap()).sum();
+    assert!(u["original"] == here && u["onlyHere"] == 0 && u["thumb"].as_u64().unwrap() > 0, "{u}");
+    let e = c.handle_json(&json!({"v": 1, "id": 1, "cmd": "cache_clear"}).to_string());
+    assert_eq!((e["ok"].clone(), e["code"].clone()), (json!(false), json!("not_ready")));
+    ok(&c, json!({"cmd": "close"}));
+}
+
 /// D1: `disk_free` answers for a folder that is not there yet (its nearest
 /// existing parent), needs no library, and the desktop has no `set_role`.
 #[test]

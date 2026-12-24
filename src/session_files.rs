@@ -190,6 +190,9 @@ impl Session {
         let kind = kind_of(which);
         let fk = self.item_of(id).map(|i| i.fk).filter(|k| !k.is_empty()).ok_or(tr("파일 키가 없습니다"))?;
         let fk = crypto::b64d(&fk).and_then(|b| crypto::key_from(&b)).ok_or(tr("파일 키가 없습니다"))?;
+        if kind == BlobKind::Original && self.is_cache() {
+            self.store.touch_original(id); // the ones not opened for the longest time go first (session_cache.rs)
+        }
         let src: Box<dyn ReadAt + Send + Sync> = match self.store.open_blob(id, kind) {
             Ok(gleanash_store::BlobData::File(f)) => Box::new(f),
             Ok(gleanash_store::BlobData::Mem(b)) => Box::new(b),

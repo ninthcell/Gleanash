@@ -47,7 +47,7 @@ pub const COMMANDS: &[&str] = &[
     "devices", "rename_device", "set_role", "compare_again", "disk_free", "sync_status", "settings", "set_settings", "pair_needs", "pair_offer", "pair_cancel", "open_url",
     "members", "member_state", "removal_targets", "disconnect_members", "repair", "keep_branch", "contest_answer", "wipe",
     // data safety (`backup` answers the archives not seen for a while; nothing is backed up from here)
-    "space", "recently_deleted", "restore_deleted", "forget_deleted", "missing_originals", "backup",
+    "space", "cache_usage", "cache_clear", "recently_deleted", "restore_deleted", "forget_deleted", "missing_originals", "backup",
 ];
 
 /// The settings the page may change; the others are a desktop program's.

@@ -478,6 +478,14 @@ pub enum Request {
         role: Role,
     },
     CompareAgain,
+    /// What this device stores: `{thumb, original, onlyHere}`, in bytes of the sealed files.
+    CacheUsage,
+    /// On a cache: let go of the originals that could come again from an archive; `dry`: only say how many. `{count, bytes}`;
+    /// `not_ready` while the sync engine, which knows, does not run.
+    CacheClear {
+        #[serde(default)]
+        dry: bool,
+    },
     /// Free bytes on the volume that holds `dir` (the nearest existing parent
     /// when it is not there yet); `free` is null when it cannot be told.
     /// No library needs to be open (the connect screen asks before one is).
@@ -1113,6 +1121,13 @@ impl Model {
         }
     }
     fn list(&mut self, q: &Query) -> Arc<Vec<usize>> {
+        if q.view == crate::listing::View::OnlyHere {
+            // It changes with the sync status, not with the library: not kept.
+            let here = self.peers.only_here.as_ref().map(|o| &o.ids);
+            let mut l = select(&self.lib, q);
+            l.retain(|i| here.is_some_and(|h| self.lib.items[*i].records().iter().any(|r| h.contains(r))));
+            return Arc::new(l);
+        }
         if let Some((_, _, l)) = self.lists.iter().find(|(x, r, _)| x == q && *r == self.rev) {
             return l.clone();
         }
@@ -1176,6 +1191,8 @@ fn peers_json(p: &PeerStatus) -> Value {
         "removed_by": p.removed_by, "outvoted": p.outvoted, "waiting": p.waiting, "lost_branch": p.lost_branch, "unknown": p.unknown, "rekeying": p.rekeying, "contested": p.contested,
         "originals_missing": {"count": p.originals_missing.count, "bytes": p.originals_missing.bytes, "partial": p.originals_missing.partial,
             "locked": p.originals_missing.locked, "locked_receiving": p.originals_missing.locked_receiving},
+        "only_here": p.only_here.as_ref().map(|o| json!({"ids": o.ids, "originals": o.ids.len(), "bytes": o.bytes, "oldest": o.oldest, "edits": o.edits, "addresses": o.addresses,
+            "writes": o.writes, "blocked": {"n": o.blocked.0, "bytes": o.blocked.1}, "recheck": o.recheck})),
         "relay_cap": p.relay_cap.map(|(code, at)| json!({"code": code, "at": at})),
         "relay_resting": p.relay_resting,
     })
@@ -2073,6 +2090,17 @@ impl Control {
                 self.need()?.set_role(role).map(|_| Value::Null).map_err(Error::failed)
             }
             R::CompareAgain => self.job(&self.need()?, Job::CompareAgain),
+            R::CacheUsage => {
+                let u = self.need()?.cache_usage();
+                Ok(json!({"thumb": u.previews, "original": u.originals, "onlyHere": u.only_here}))
+            }
+            R::CacheClear { dry } => {
+                let (count, bytes) = self.need()?.cache_clear(dry).ok_or_else(|| Error::new("not_ready", "the sync engine does not run"))?;
+                if !dry {
+                    lock(&self.blobs).clear(); // an open file keeps its room
+                }
+                Ok(json!({"count": count, "bytes": bytes}))
+            }
             R::SyncStatus => {
                 let s = self.need()?;
                 Ok(peers_json(&s.sync_status()))

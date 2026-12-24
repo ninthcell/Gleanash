@@ -522,6 +522,9 @@ pub struct Machine {
     /// `safe_v` alone (hearsay left out): the direct counterpart of
     /// `local_records`, for the per-id recount.
     direct_records: BTreeSet<String>,
+    /// [`Status::local_edits`] and [`Status::local_originals`].
+    local_edits: BTreeSet<String>,
+    local_originals: BTreeSet<String>,
     /// Own writes not on an archive (A13, `Status::local_writes`).
     local_writes: u64,
     /// The store refused a change for lack of space: wait for room, then
@@ -640,6 +643,8 @@ impl Machine {
             shown_only: BTreeSet::new(),
             local_records: BTreeSet::new(),
             direct_records: BTreeSet::new(),
+            local_edits: BTreeSet::new(),
+            local_originals: BTreeSet::new(),
             local_writes: 0,
             space_wait: false,
             file_wait: false,
@@ -693,6 +698,7 @@ impl Machine {
         // Started as a cache after being an archive (the role changed while
         // the engine was down, or a crash came before the demotion's save).
         m.pin_on_demotion(host);
+        m.forget_fetched();
         m
     }
 
@@ -843,6 +849,15 @@ impl Machine {
         self.state.archived = false;
         self.save_now();
     }
+    /// An archive vouches for what it holds, so others may have dropped theirs: where an original came from says nothing about
+    /// where it still is, also when this device is a `cache` again later.
+    fn forget_fetched(&mut self) {
+        if self.cfg.role == Role::Archive && !self.state.fetched.is_empty() {
+            self.state.fetched.clear();
+            self.lo_soon();
+            self.save_soon();
+        }
+    }
     /// Save the whole state now.
     fn save_now(&mut self) {
         self.save_at = None;
@@ -899,9 +914,15 @@ impl Machine {
             .values()
             .chain(self.state.heard.acks.values())
             .flat_map(|m| m.keys())
+            .chain(self.state.fetched.values())
             .filter(|w| w.strip_prefix("m:").is_some_and(|mid| !self.tree.is_member(&at, &mid.to_string())))
             .cloned()
             .collect();
+        if self.state.fetched.values().any(|w| gone.contains(w)) {
+            self.state.fetched.retain(|_, w| !gone.contains(w));
+            self.lo_soon();
+            self.save_soon();
+        }
         for w in gone {
             self.withdraw(&w);
         }
@@ -1015,6 +1036,7 @@ impl Machine {
                     // No longer an archive: pin what it holds before anything
                     // may be dropped (A6).
                     self.pin_on_demotion(&*host);
+                    self.forget_fetched();
                     let peers: Vec<String> = self.peers.keys().cloned().collect();
                     for p in peers {
                         self.send_hello(host, &p);
@@ -2625,6 +2647,7 @@ impl Machine {
                 }
                 changed = true;
             }
+            changed |= self.local_originals.remove(&id);
             // Shown set: its record may be covered by what was heard too.
             if self.shown_only.contains(&id) && !self.local_records.contains(&id) {
                 self.shown_only.remove(&id);
@@ -2664,6 +2687,8 @@ impl Machine {
         let mut shown = BTreeSet::new();
         let mut lr = BTreeSet::new();
         let mut dr = BTreeSet::new();
+        let mut le = BTreeSet::new();
+        let mut og = BTreeSet::new();
         let mut live = BTreeSet::new();
         host.items(&mut |r: &Record| {
             live.insert(r.id.clone());
@@ -2674,14 +2699,21 @@ impl Machine {
             let shown_rec_safe = rec_safe || r.vers.iter().all(|x| shown_safe.covers(&x.dot));
             if !shown_rec_safe {
                 lr.insert(r.id.clone());
+                if r.vers.iter().any(|x| self.state.mine.contains(&x.dot.dev)) {
+                    le.insert(r.id.clone());
+                }
             }
             let acked = Machine::acked_for(acks, host, &r.id);
             let unacked_here = !acked && host.has_blob(&r.id, BlobKind::Original);
             if !rec_safe || unacked_here {
                 lo.insert(r.id.clone());
             }
-            if !shown_rec_safe || (unacked_here && !Machine::acked_for(heard, host, &r.id)) {
+            let unknown_elsewhere = unacked_here && !Machine::acked_for(heard, host, &r.id);
+            if !shown_rec_safe || unknown_elsewhere {
                 shown.insert(r.id.clone());
+            }
+            if unknown_elsewhere && !self.state.fetched.contains_key(&r.id) {
+                og.insert(r.id.clone());
             }
         });
         // A13: every write of this device (any record, deletes too) no
@@ -2692,7 +2724,8 @@ impl Machine {
         let writes: u64 = self.state.mine.iter().map(|d| if *d == me.device { me.counter } else { me.v.get(d) }.saturating_sub(shown_safe.get(d))).sum::<u64>() + self.pending_edits;
         let writes_changed = writes != self.local_writes;
         self.local_writes = writes;
-        let before = self.state.acks.len() + self.state.heard.acks.len() + self.state.unverified.len() + self.state.vouched.len();
+        let kept = |s: &SyncState| s.acks.len() + s.heard.acks.len() + s.unverified.len() + s.vouched.len() + s.fetched.len();
+        let before = kept(&self.state);
         // A record that died loses its acknowledgements: if it comes back
         // (another device's concurrent edit), its original must be
         // acknowledged again before it may be dropped (A5).
@@ -2701,11 +2734,12 @@ impl Machine {
         self.ack_whos = self.state.acks.values().flat_map(|m| m.keys().cloned()).collect();
         // Pins stay while the copy does (a peer may still see the item alive).
         self.state.vouched.retain(|id| host.has_blob(id, BlobKind::Original));
+        self.state.fetched.retain(|id, _| host.has_blob(id, BlobKind::Original));
         // Unverified copies are forgotten only when they are gone (a dead
         // item's files stay for a while, and the item may come back).
         self.state.unverified.retain(|id| host.has_blob(id, BlobKind::Original));
         self.unverified.retain(|k| host.has_blob(&k.0, kind_of(k)));
-        if self.state.acks.len() + self.state.heard.acks.len() + self.state.unverified.len() + self.state.vouched.len() != before {
+        if kept(&self.state) != before {
             self.save_soon();
         }
         // Ids that left the set may come back (an edit revives a deleted
@@ -2714,11 +2748,13 @@ impl Machine {
             p.offered.retain(|id| lo.contains(id));
             p.asked.retain(|id| lo.contains(id));
         }
-        let changed = lo != self.local_only || shown != self.shown_only || lr != self.local_records || writes_changed;
+        let changed = lo != self.local_only || shown != self.shown_only || lr != self.local_records || le != self.local_edits || og != self.local_originals || writes_changed;
         self.local_only = lo;
         self.shown_only = shown;
         self.local_records = lr;
         self.direct_records = dr;
+        self.local_edits = le;
+        self.local_originals = og;
         // Offer what is new, or newly held (an item can be local-only for its
         // record before its original arrives).
         let archives: Vec<String> = self.peers.iter().filter(|(_, p)| p.ready() && p.archive()).map(|(k, _)| k.clone()).collect();
@@ -3681,6 +3717,12 @@ impl Machine {
                     self.lo_soon();
                     return;
                 }
+                if kind == BlobKind::Original && self.cfg.note_fetched && self.cfg.role == Role::Cache {
+                    if let Some(who) = from.as_deref().and_then(|p| self.peers.get(p)).map(|p| p.who().to_string()) {
+                        self.state.fetched.insert(id.to_string(), who);
+                        self.save_soon();
+                    }
+                }
                 self.note(Note::BlobReady { id: id.to_string(), kind });
                 let verified = verdict == Verdict::Good && !fk.is_empty();
                 self.set_unverified(&k, !verified);
@@ -4037,6 +4079,8 @@ impl Machine {
             local_only: self.shown_only.iter().cloned().collect(),
             local_only_blocked: self.local_only_blocked(host),
             local_records: self.local_records.iter().cloned().collect(),
+            local_edits: self.local_edits.iter().cloned().collect(),
+            local_originals: self.local_originals.iter().cloned().collect(),
             heard_clear: self.local_only.difference(&self.shown_only).cloned().collect(),
             local_writes: self.local_writes,
             wanted: self.wants.len(),
@@ -4071,7 +4115,7 @@ impl Machine {
         let mut out = LocalOnlyBlocked::default();
         // What is not shown as only here (an archive holds it, by hearsay) is not blocked.
         for id in self.local_only.iter().filter(|id| self.shown_only.contains(*id)) {
-            if Machine::acked_for(&self.state.acks, host, id) {
+            if Machine::acked_for(&self.state.acks, host, id) || self.state.fetched.contains_key(id) {
                 continue;
             }
             // `blob_len`: the sealed original held here (what `serve_ok` sees).

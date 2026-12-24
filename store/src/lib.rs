@@ -1967,6 +1967,34 @@ impl Store {
         lock(&self.inner.originals).iter().cloned().collect()
     }
 
+    /// The original of `id` was opened: its file is dated now ([`Store::originals_by_use`]).
+    pub fn touch_original(&self, id: &str) {
+        if self.has_blob(id, BlobKind::Original) && self.check(id).is_ok() {
+            let now = std::time::UNIX_EPOCH + Duration::from_millis((self.inner.opts.clock)());
+            let _ = OpenOptions::new().write(true).open(original_path(&self.inner.dir, id)).and_then(|f| f.set_modified(now));
+        }
+    }
+
+    /// Every original held here, the one not opened for the longest time first (stored, or [`Store::touch_original`]).
+    pub fn originals_by_use(&self) -> Vec<HeldOriginal> {
+        let ms = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+        let mut v: Vec<HeldOriginal> = self
+            .original_ids()
+            .into_iter()
+            .filter_map(|id| {
+                let m = std::fs::metadata(original_path(&self.inner.dir, &id)).ok()?;
+                Some(HeldOriginal { len: m.len(), used: m.modified().map_or(0, ms), id })
+            })
+            .collect();
+        v.sort_by(|a, b| a.used.cmp(&b.used).then_with(|| a.id.cmp(&b.id)));
+        v
+    }
+
+    /// Bytes of the previews held here.
+    pub fn previews_len(&self) -> u64 {
+        self.inner.pack.ids().iter().filter_map(|id| self.inner.pack.len_of(id)).sum()
+    }
+
     pub fn has_blob(&self, id: &str, kind: BlobKind) -> bool {
         match kind {
             BlobKind::Thumb => self.inner.pack.has(id),
@@ -2367,6 +2395,16 @@ fn read_part_len(p: &Path) -> Option<u64> {
 fn write_part_len(p: &Path, n: u64) -> std::io::Result<()> {
     let mut f = File::create(p)?;
     space::write_all(&mut f, p, format!("{n} {:x}\n", n ^ 0x9e37_79b9_7f4a_7c15).as_bytes())
+}
+
+/// An original held here ([`Store::originals_by_use`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldOriginal {
+    pub id: String,
+    /// Bytes of the sealed file.
+    pub len: u64,
+    /// When it was stored or last opened (ms since the epoch).
+    pub used: u64,
 }
 
 /// A held blob opened for reading ([`Store::open_blob`]).
