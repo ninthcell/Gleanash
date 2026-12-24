@@ -36,6 +36,7 @@ done
 ID=app.gleanash.dev
 EXE=gleanash-desktop
 APP="$OUT/Gleanash Dev.app"
+VER=$(sed -n 's/^version *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -1)
 
 if [ "$BUILD" = 1 ]; then
   # The build script of gleanash-desktop watches ../web/dist.
@@ -61,7 +62,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleExecutable</key><string>$EXE</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>$VER</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Gleanash (dev): direct connection to your other devices.</string>
