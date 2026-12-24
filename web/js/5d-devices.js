@@ -209,6 +209,7 @@ function logout() {
   closeAll();
   setTimeout(() => {
     const parts = [];
+    if (lo.unknown) parts.push(t("이 기기에만 있는 것이 있는지 아직 확인하지 못했습니다. 다른 기기에 없는 것은 로그아웃하면 되찾을 수 없습니다."));
     if (lo.pictures) parts.push(t("이 기기에만 있는 사진 {0}장은 아직 다른 기기로 넘어가지 않았습니다. 로그아웃하면 지워지고 되찾을 수 없습니다.", lo.pictures));
     // After a disconnect the counts below are everything written here until the archive is met again.
     if (lo.recheck && (lo.edits || lo.addresses || lo.writes)) parts.push(recheckText(), t("확인이 끝나기 전에 로그아웃하면 보관 PC에 없는 변경은 되찾을 수 없습니다."));
@@ -219,7 +220,7 @@ function logout() {
       if (lo.writes) parts.push(t("다른 기기에 아직 보내지 않은 다른 변경(삭제, 폴더, 이름 등) {0}개도 사라집니다.", lo.writes));
     }
     const sh = openSheet(`<h3>${t("로그아웃")}</h3>
-      <p class="gate-body" id="lo-text" data-only="${only}" data-recheck="${lo.recheck ? 1 : 0}" data-pictures="${lo.pictures}" data-edits="${lo.edits}" data-addresses="${lo.addresses}" data-writes="${lo.writes}">${only > 0
+      <p class="gate-body" id="lo-text" data-only="${only}" data-recheck="${lo.recheck ? 1 : 0}" data-pictures="${lo.pictures}" data-edits="${lo.edits}" data-addresses="${lo.addresses}" data-writes="${lo.writes}">${parts.length
         ? `<b class="warn-text">${parts.map(esc).join("<br>")}</b>`
         : t("이 기기에 저장된 스크랩북(항목 {0}개)와 키를 지웁니다. 다시 쓰려면 다른 기기에서 '기기 추가'로 연결하세요.", total)}</p>
       <p class="wipe-hint" id="lo-member">${NATIVE() ? t("로그아웃해도 이 기기는 스크랩북의 구성원으로 남습니다. 다른 기기의 기기 목록에서 이 기기의 '연결 끊기'를 하세요.") : t("로그아웃해도 이 기기는 스크랩북의 구성원으로 남습니다. 다른 기기의 기기 목록에서 이 기기의 '연결 끊기'를 하세요. 공용 컴퓨터라면 꼭 하세요.")}</p>

@@ -2110,9 +2110,11 @@ dependencies = [
 name = "gleanash-shell"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "gleanash",
  "gleanash-store",
  "http",
+ "objc2",
  "serde_json",
  "url",
 ]

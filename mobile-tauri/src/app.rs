@@ -15,7 +15,7 @@ use gleanash_shell::page::{self, may_navigate, FREEZE_PROTOTYPE};
 use gleanash_shell::proto::Pool;
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::ffi::{c_char, c_void, CString};
+use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Sender};
@@ -115,17 +115,24 @@ fn make_window(app: &AppHandle) -> tauri::Result<()> {
                 READY.store(false, Ordering::SeqCst);
             }
         })
-        // Only the embedded pages; a link opens in the browser (`open_url`).
+        // Only the embedded pages; a link opens in the browser ([`gl_new_window`], `open_url`).
         .on_navigation(may_navigate)
-        .on_new_window(|url, _| {
-            if let Some(u) = page::browser_address(url.as_str()) {
-                gleanash::ios::open(u);
-            }
-            tauri::webview::NewWindowResponse::Deny
-        })
         .build()?;
     // SAFETY: `with_webview` runs its closure on the main thread with the live WKWebView.
-    w.with_webview(|w| unsafe { swift::gl_webview(w.inner()) })
+    w.with_webview(|w| unsafe {
+        gleanash_shell::webkit::rule_for_the_top_frame(w.inner());
+        swift::gl_webview(w.inner())
+    })
+}
+
+/// Swift: a link asked for a new window (Tauri's `on_new_window` is never called on iOS).
+#[no_mangle]
+extern "C" fn gl_new_window(address: *const c_char) {
+    // SAFETY: Swift gives a C string that lives until this returns.
+    let address = unsafe { CStr::from_ptr(address) }.to_string_lossy();
+    if let Some(u) = page::browser_address(&address) {
+        gleanash::ios::open(u);
+    }
 }
 
 // ------------------------------------------------------------------ commands
@@ -163,6 +170,8 @@ async fn shell(app: AppHandle, shell: State<'_, Arc<Shell>>, pool: State<'_, Arc
         "ready" => {
             READY.store(true, Ordering::SeqCst);
             import_inbox(&app);
+            // (the page starts anew when its language was changed, and the extension speaks the same one)
+            tauri::async_runtime::spawn_blocking(move || group_dir().map(|g| inbox::publish(&shell, &g)));
             Ok(Value::Null)
         }
         "cancel" => {

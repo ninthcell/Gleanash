@@ -1533,7 +1533,7 @@ pub fn make_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, S
         .additional_browser_args(&browser_args)
         .initialization_script(init_script())
         .initialization_script(FREEZE_PROTOTYPE)
-        // Only the embedded pages; links never navigate the app window. (Frames are not asked here; macOS: `mac::rule_for_the_top_frame`.)
+        // Only the embedded pages; links never navigate the app window. (Frames are not asked here; macOS: `webkit::rule_for_the_top_frame`.)
         .on_navigation(may_navigate)
         .on_new_window({
             let shell = shell.clone();
@@ -1556,8 +1556,9 @@ pub fn make_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, S
     }
     forget_board(app);
     let w = b.build().map_err(|e| e.to_string())?;
+    // SAFETY: `with_webview` runs its closure on the main thread with the live WKWebView.
     #[cfg(target_os = "macos")]
-    crate::mac::rule_for_the_top_frame(&w);
+    let _ = w.with_webview(|v| unsafe { gleanash_shell::webkit::rule_for_the_top_frame(v.inner()) });
     #[cfg(all(target_os = "macos", debug_assertions))]
     if shell.test && shell.args.pos.is_some() {
         crate::mac::page_test::keep_drawing(&w);

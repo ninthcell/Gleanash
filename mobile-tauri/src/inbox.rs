@@ -17,12 +17,13 @@
 //! The other way, `names.json` next to `inbox/` ([`names`]) tells the extension that there is a scrapbook, and which folders
 //! and tags it has. Names only, and none of a locked folder. Both lie readable on the phone, so its backup leaves them out.
 
-use crate::Shell;
+use crate::{lock, Shell};
 use gleanash::control::Control;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
 
 /// The folder of the shares.
 pub const DIR: &str = "inbox";
@@ -229,6 +230,8 @@ pub fn names(control: &Control) -> Option<Value> {
 /// Write [`names`] into the folder shared with the extension. Without a scrapbook on this device the list goes, and with it
 /// what was shared to the one that was here: it would lie there readable for good.
 pub fn publish(shell: &Shell, group: &Path) {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = lock(&ONE);
     let path = group.join(NAMES);
     match names(&shell.control) {
         Some(v) => {

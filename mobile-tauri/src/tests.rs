@@ -67,6 +67,54 @@ pub(crate) fn list(s: &Shell) -> Vec<Value> {
     ok(s, json!({"cmd": "list", "query": {"view": "all"}}))["items"].as_array().unwrap().clone()
 }
 
+/// The same page runs in the same webview as in the Mac app, and is bound by the same policy. (The desktop's file also names
+/// what WebView2 calls the protocols.)
+#[test]
+fn the_page_is_bound_as_in_the_mac_app() {
+    let policy = |file: &str| -> Value {
+        let text = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file)).unwrap();
+        serde_json::from_slice::<Value>(&text).unwrap()["app"]["security"]["csp"].take()
+    };
+    let mut mac = policy("../desktop-tauri/tauri.conf.json");
+    for (what, from) in policy("../desktop-tauri/tauri.macos.conf.json").as_object().unwrap() {
+        mac[what] = from.clone();
+    }
+    for from in mac.as_object_mut().unwrap().values_mut() {
+        *from = from.as_str().unwrap().replace(" http://gl.localhost", "").replace(" http://ipc.localhost", "").into();
+    }
+    assert_eq!(policy("tauri.conf.json"), mac);
+}
+
+/// What the Swift side shows: the share extension's texts are in the shared catalogue, and what iOS says when it asks for a
+/// permission is in the same four languages.
+#[test]
+fn the_swift_sides_texts_are_translated() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let read = |p: &str| std::fs::read_to_string(root.join(p)).unwrap();
+    let words: Value = serde_json::from_str(&read("../i18n/strings.json")).unwrap();
+    let mut n = 0;
+    for e in std::fs::read_dir(root.join("ios/Share")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "swift")) {
+        let code = std::fs::read_to_string(e.path()).unwrap();
+        for (at, call) in code.match_indices("t(\"") {
+            if code[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                continue; // (another function's name)
+            }
+            let text = code[at + call.len()..].split('"').next().unwrap();
+            assert!(["en", "ja", "zh"].iter().all(|l| words[text][l].is_string()), "{:?}: {text}", e.file_name());
+            n += 1;
+        }
+    }
+    assert!(n > 15, "{n}");
+
+    let asked: Value = serde_json::from_str(&read("ios/App/InfoPlist.xcstrings")).unwrap();
+    let plist = read("ios/App/Info.plist");
+    for key in plist.split("<key>").filter_map(|k| k.split("</key>").next()).filter(|k| k.ends_with("UsageDescription")) {
+        let says = |l: &str| asked["strings"][key]["localizations"][l]["stringUnit"]["value"].as_str().unwrap_or_default().to_string();
+        assert!(["ko", "ja", "zh-Hans"].iter().all(|l| !says(l).is_empty()), "{key}");
+        assert!(plist.contains(&format!("<key>{key}</key><string>{}</string>", says("en"))), "{key}: Info.plist says something else");
+    }
+}
+
 #[test]
 fn the_page_may_use_the_phones_commands_and_no_others() {
     let t = Tmp::new("commands");

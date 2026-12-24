@@ -4,9 +4,12 @@
 //!   its worker pool and cancellation. It asks the shell around it through [`Host`].
 //! - [`page`]: the page's origin, where it may navigate, which addresses go to the browser, and what it is told
 //!   before its own scripts run.
+//! - `webkit` (macOS and iOS): whose navigation that rule is about in a WKWebView.
 
 pub mod page;
 pub mod proto;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub mod webkit;
 
 use gleanash::control::Control;
 use std::sync::{Arc, Mutex, MutexGuard};

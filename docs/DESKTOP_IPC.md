@@ -808,7 +808,7 @@ The window navigates only within
 `http://tauri.localhost` (macOS: `tauri://localhost`; scheme, host and port exactly; Tauri 2.13 trusts a
 page by scheme and domain alone, whatever its port). That rule is about the top frame; a frame is bound by
 `frame-src` and its `sandbox`. WebView2 asks it about the top frame only; WKWebView asks about frames and new
-windows too, so on macOS the shell passes on the top frame's alone (`mac::rule_for_the_top_frame`). No new window is ever opened: the address of a
+windows too, so on macOS and iOS the shell passes on the top frame's alone (`shell/src/webkit.rs`). No new window is ever opened: the address of a
 request for one (only a player makes one) goes to the default browser if it is
 `https://` and passes the check of `open_url`; a test run records it as an
 `open_url` mark. The players are other sites' frames and get no command.

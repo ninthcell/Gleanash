@@ -21,6 +21,7 @@ function phoneAppSource({ src, st, call, tr, norm, loadDevices }) {
   const wrongPassword = (e) => e.code === "wrong_password";
   const notReady = (e) => { throw e.code === "not_ready" ? new Error("NotReady") : e; };
   const onlyHereNow = () => (st.sync && st.sync.only_here) || {};
+  const { openDemo } = src;
 
   /** What one call cannot say: the add's other folders, its tags, note and address go to the entry it became. Answers its id. */
   async function finishAdd(r, meta) {
@@ -68,13 +69,15 @@ function phoneAppSource({ src, st, call, tr, norm, loadDevices }) {
     },
     /** The host of the relay a link named when it is not the build's, else "". */
     joinRelayHost: () => (joining ? joining.host : ""),
+    /** The demo. What the page would remember of it (the view, open folders) goes with it, as on the web. */
+    openDemo: async () => { await openDemo(); storagesToMemory(); },
     /** "End the demo": nothing of it stays; the first screen again. */
     endDemo: async () => { await call("close").catch(() => {}); location.replace("/"); },
     /**
      * Take the scrapbook off this device ("log out"). A device the others disconnected has the dispatcher's own command for it,
-     * which leaves the scrapbook's folder in peace until it is really out.
+     * which leaves the scrapbook's folder in peace until it is really out. What the page remembered of it goes too.
      */
-    wipe: () => call(src.member().state === "removed" ? "wipe" : "forget"),
+    wipe: async () => { await call(src.member().state === "removed" ? "wipe" : "forget"); await wipeSiteData(); },
     /** What this device keeps: "archive" (every original) or "cache" (those it opened). */
     setRole: async (role) => { await call("set_role", { role }); loadDevices(); },
     /** Free bytes on this device, or null when unknown. */
@@ -89,13 +92,14 @@ function phoneAppSource({ src, st, call, tr, norm, loadDevices }) {
       if (here.of !== o) here = { of: o, ids: new Set(o.ids || []) };
       return here.ids;
     },
-    /** The same in numbers, as the web app's `syncLocalOnly()` (1d-syncapp.js). */
+    /** The same in numbers, as the web app's `syncLocalOnly()` (1d-syncapp.js). `unknown`: a cache's engine has not said yet. */
     localOnly() {
       const o = onlyHereNow(), n = (k) => o[k] || 0;
       const sum = n("originals") + n("edits") + n("addresses");
       return {
         pictures: n("originals"), edits: n("edits"), addresses: n("addresses"), writes: n("writes"), total: sum || n("writes"), ids: o.ids || [],
         bytes: n("bytes"), oldest: n("oldest"), blocked: o.blocked || { n: 0, bytes: 0 }, recheck: !!o.recheck,
+        unknown: src.me().role !== "archive" && !(st.sync && st.sync.only_here),
       };
     },
     /** An archive: records and originals no other archive has. */
@@ -106,6 +110,14 @@ function phoneAppSource({ src, st, call, tr, norm, loadDevices }) {
     cachedOriginals: () => call("cache_clear", { dry: true }).catch(notReady),
     clearCachedOriginals: () => call("cache_clear").catch(notReady),
 
+    /**
+     * What the screens ask for after they added something, to show it. The backend has sent it by then, and its `refresh` would
+     * empty what the page knows for a moment, the new entry too: only the numbers may be behind.
+     */
+    reload: async () => { st.counts = await call("counts"); },
+    /** Everything read anew ("refresh" in the menu). */
+    refreshAll: () => call("refresh"),
+
     // ---- adding
     /** Add a File of the page (the picker, a paste). `meta`: {folders, tags, annotation, url}. Answers the entry's id. */
     async addFile(file, meta = {}) {
@@ -113,10 +125,11 @@ function phoneAppSource({ src, st, call, tr, norm, loadDevices }) {
       const token = await tr.shell("stage_begin", { name: file.name || t("공유된 파일") });
       try {
         for (let at = 0; at < file.size; at += STAGE_PIECE) await tr.stage(token, at, new Uint8Array(await file.slice(at, at + STAGE_PIECE).arrayBuffer()));
-        const before = src.counts().all;
+        const from = Date.now();
         const r = await call("upload", { files: [token], folder: (meta.folders || [])[0] });
-        merged = !!(r && r.ids && r.ids.length && st.items.has(r.ids[0]) && src.counts().all === before);
-        return await finishAdd(r, { ...meta, url: meta.url || file.sourceUrl || "" });
+        const id = await finishAdd(r, { ...meta, url: meta.url || file.sourceUrl || "" });
+        merged = (st.items.get(id) || { added: from }).added < from;
+        return id;
       } catch (e) {
         tr.shell("stage_drop", { token }).catch(() => {});
         throw e;

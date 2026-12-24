@@ -65,7 +65,23 @@ public func webview(_ pointer: UnsafeMutableRawPointer) {
     #if DEBUG
       view.isInspectable = true
     #endif
+    newWindowsGoOut(view)
   }
+}
+
+/// A link that asks for a new window (`target="_blank"`, also in a frame) goes to the browser, as on a computer. The webview
+/// asks its delegate for the window; wry's has the method on macOS only, and without it nothing happens at all.
+@MainActor private func newWindowsGoOut(_ view: WKWebView) {
+  guard let delegate = view.uiDelegate else { return }
+  let ask = #selector(WKUIDelegate.webView(_:createWebViewWith:for:windowFeatures:))
+  let answer: @convention(block) (AnyObject, WKWebView, WKWebViewConfiguration, WKNavigationAction, WKWindowFeatures) -> WKWebView? = { _, _, _, action, _ in
+    if let address = action.request.url?.absoluteString { address.withCString { gl_new_window($0) } }
+    return nil
+  }
+  guard !delegate.responds(to: ask), class_addMethod(object_getClass(delegate), ask, imp_implementationWithBlock(answer), "@@:@@@@") else { return }
+  // (which methods a delegate has is looked up once, when it is set)
+  view.uiDelegate = nil
+  view.uiDelegate = delegate
 }
 
 // MARK: the share sheet

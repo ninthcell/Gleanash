@@ -197,7 +197,7 @@ async function boardAddSnapshot(b, snap, at) {
     }
     await DS.reload();
     if (failed) toast(t("{0}개는 올리지 못했습니다", failed) + (lastErr ? ": " + lastErr.message : ""), "err", 5000);
-    else if (!files.length) toast(t("지금은 주소만 저장했습니다. 그림은 나중에 받아 옵니다"));
+    else if (!files.length && !NATIVE()) toast(t("지금은 주소만 저장했습니다. 그림은 나중에 받아 옵니다"));
     return ids;
   }, at);
 }

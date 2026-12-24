@@ -772,7 +772,7 @@ function openMoreSheet() {
   const over = (fn) => () => fn();
   on("#v-select", () => { closeTop(); setTimeout(() => setSelecting(true), 50); });
   on("#v-folder", over(() => openFolderSettings(fid)));
-  on("#v-reload", () => { closeTop(); DS.reload(); });
+  on("#v-reload", () => { closeTop(); (DS.refreshAll || DS.reload)(); });
   on("#d-devices", over(openDevices));
   paintTempNotices();
   bindSafetyMore(sh);

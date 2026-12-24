@@ -21,10 +21,12 @@
   <key>GleanashAppGroup</key><string>$(GLEANASH_APP_GROUP)</string>
 
   <!-- The QR code of another device, and the file picker's "take a photo or video" (without these texts iOS ends the app
-       there); saving from the share sheet. -->
+       there); saving from the share sheet; the direct path between two devices. In the app's other languages:
+       InfoPlist.xcstrings. -->
   <key>NSCameraUsageDescription</key><string>Scan the QR code that connects your devices, and add photos and videos you take.</string>
   <key>NSMicrophoneUsageDescription</key><string>Record sound with the videos you add.</string>
   <key>NSPhotoLibraryAddUsageDescription</key><string>Save pictures and videos from your scrapbook to Photos.</string>
+  <key>NSLocalNetworkUsageDescription</key><string>Connects directly to your other devices on the same network to sync faster.</string>
 
   <!-- One window. The shell answers the scene's connection itself, so no delegate class is named here. -->
   <key>UIApplicationSceneManifest</key>
