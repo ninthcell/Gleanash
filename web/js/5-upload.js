@@ -330,7 +330,7 @@ const FOLDER_MEDIA = ["jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif"
 function folderPlan(files) {
   const out = { root: "", media: [], other: [], skipped: 0 };
   for (const f of files) {
-    const parts = composedName(f.webkitRelativePath || f.name).split("/").filter(Boolean);
+    const parts = (f.webkitRelativePath || f.name).split("/").filter(Boolean);
     if (!out.root) out.root = parts.length > 1 ? parts[0] : "";
     const name = parts[parts.length - 1] || "";
     const low = name.toLowerCase();
@@ -343,12 +343,15 @@ function folderPlan(files) {
   return out;
 }
 
-/** The folder for a path below the root: one with that name under that parent if there is one, else a new one. */
+/** The folder for a path below the root: one with that name under that parent if there is one, else a new one. That name is
+ *  one that looks the same (a folder may be stored with the letters of its name apart), the one spelled exactly so first. */
 async function folderFor(made, parent, name) {
   const key = (parent || "") + "/" + name;
   if (made.has(key)) return made.get(key);
-  const have = DS.folders().find((f) => f.name === name && (f.parent || null) === (parent || null) && !isClosed(f.id));
-  const id = have ? have.id : (await DS.createFolder(name, parent || null)).id;
+  const typed = composedName(name);
+  const same = DS.folders().filter((f) => (f.parent || null) === (parent || null) && composedName(f.name) === typed && !isClosed(f.id));
+  const have = same.find((f) => f.name === name) || same[0];
+  const id = have ? have.id : (await DS.createFolder(typed, parent || null)).id;
   made.set(key, id);
   return id;
 }

@@ -65,7 +65,7 @@ There are three goals:
 | `src/pairing.rs` | Adding a device (code, QR of the web link, joining). |
 | `src/dpapi.rs` | App data folder; "open automatically on this Windows account": the data key protected with Windows DPAPI. |
 | `src/backend.rs` | Worker threads between the window and the session (replies to a caller's sink; pictures as plain RGBA `Image`); previews made on this computer. |
-| `src/names.rs` | The names of files and folders that come in, composed (NFC) as a person types them: macOS hands them over with the letters taken apart. The search compares composed text; the web app does the same (`composedName`, `web/js/1-core.js`). |
+| `src/names.rs` | The names of files and folders that come in, composed (NFC) as a person types them: macOS hands them over with the letters taken apart. A search, and an import that looks for the folder of a name, compare composed text, for the names stored apart before; the web app does the same (`composedName`, `web/js/1-core.js`). |
 | `src/clip.rs`, `fetch.rs`, `demo.rs`, `i18n.rs` | Clipboard, downloading web addresses, the built-in demo library, translations (`i18n/strings.json`). |
 | `src/session_files.rs` | Files streaming: opening a held file for ranged reads, streaming it out (export, open, drag), large imports sealed while read, the sync engine's whole-file and per-segment checks. Tests `session_files_tests.rs`. |
 | `src/session_dedupe.rs` | Equal content on the desktop: which record's blob to read for a merged entry, 정리, the hash and palette-share back-fill jobs, groups kept together on lock changes. |

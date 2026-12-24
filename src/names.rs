@@ -1,8 +1,8 @@
 //! Names in the form a person types them. macOS takes the letters of a file's name apart ("é" is an "e" and an accent, "글"
 //! its three jamo). Such a name looks the same, but typing it finds nothing, and a folder with it is not the folder that is
-//! there already. So the names of files and folders are composed (NFC) where they come in, and a search compares composed
-//! text on both sides, for the names a scrapbook has from before. The web app does the same (`composedName`,
-//! web/js/1-core.js).
+//! there already. So the names of files and folders are composed (NFC) where they come in. A scrapbook may have names from
+//! before that, so a search, and an import that looks for the folder of a name, compare composed text on both sides. The
+//! web app does the same (`composedName`, web/js/1-core.js).
 
 use icu_normalizer::ComposingNormalizerBorrowed;
 use std::borrow::Cow;

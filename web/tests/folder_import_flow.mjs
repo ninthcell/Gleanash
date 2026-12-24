@@ -120,6 +120,28 @@ try {
   check(JSON.stringify(await found("스크린샷")) === JSON.stringify(["스크린샷 1"]) && JSON.stringify(await found("스크린샷".normalize("NFD"))) === JSON.stringify(["스크린샷 1"]), "a search finds them, typed or pasted", await found("스크린샷"));
   await t.js(`(async () => { const i = S.lib.items.find((x) => x.name === "ガ"); await DS.edit([i.id], { name: "Cafe\u0301 noir" }); await DS.reload(); })()`);
   check((await found("café")).length === 1, "also an item that has the old form", await found("café"));
+
+  // A folder stored with the old form of its name is still the folder of that name.
+  const apart = (s) => s.normalize("NFD");
+  const make = (name, parent = null) => t.js(`createFolder(${JSON.stringify(name)}, ${JSON.stringify(parent)}).then(async (f) => { await DS.reload(); return f.id; })`);
+  const placeOf = (name) => t.js(`(S.lib.items.find((i) => i.name === ${JSON.stringify(name)}) || {}).folders`);
+  const count = () => t.js(`DS.folders().length`);
+  const old = await make(apart("여행")), sub = await make(apart("바다"), old), had = await count();
+  await run(false, [[apart("여행/바다/파도.png"), 13, T0]]);
+  await run(false, [["여행/바다/모래.png", 14, T0]]);
+  check((await count()) === had, "no second folder that looks the same", (await state()).folders);
+  check(JSON.stringify([await placeOf("파도"), await placeOf("모래")]) === JSON.stringify([[sub], [sub]]), "the files are in the folder that was there, whichever form the disk has", [await placeOf("파도"), await placeOf("모래")]);
+  // Two that look the same: the one named exactly as on the disk.
+  const typed = await make("여행");
+  await run(false, [[apart("여행/하늘.png"), 15, T0]]);
+  await run(false, [["여행/구름.png", 16, T0]]);
+  check(JSON.stringify([await placeOf("하늘"), await placeOf("구름")]) === JSON.stringify([[old], [typed]]), "of two that look the same, the one named as on the disk", { old, typed, sky: await placeOf("하늘"), cloud: await placeOf("구름") });
+  // The filter's search of folders finds the old form too.
+  await t.until(`!document.querySelector(".sheet")`);
+  await t.js(`document.querySelector("#b-filter").click()`);
+  check(await t.until(`!!document.querySelector(".fsheet #fp-q")`), "the filter sheet");
+  const offered = async (q) => { await t.js(`(() => { const i = document.querySelector(".fsheet #fp-q"); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event("input", { bubbles: true })); })()`); return t.js(`[...document.querySelectorAll(".fsheet [data-ffolder]")].map((b) => b.dataset.ffolder)`); };
+  check(JSON.stringify([await offered("바다"), await offered(apart("바다"))]) === JSON.stringify([[sub], [sub]]), "the filter finds the folder by its name, typed or pasted", [await offered("바다"), await offered(apart("바다"))]);
   check(t.errors.length === 0, "no exceptions on the page", t.errors);
 } finally {
   await br.close();

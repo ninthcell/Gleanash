@@ -536,6 +536,41 @@ fn names_as_macos_writes_them_come_in_composed() {
     assert_eq!((found("café"), found("cafe\u{301}"), found("스크린샷")), (1, 1, 2));
 }
 
+/// A folder stored with the letters of its name apart (it came in before names were composed) is still the folder of that
+/// name, in whichever form the disk has it. Where two look the same, the one named exactly as in the source is used.
+#[test]
+fn a_folder_stored_with_its_letters_apart_is_used_again() {
+    let t = Tmp::new("old-names");
+    let (apart, typed) = ("\u{1109}\u{1161}\u{110C}\u{1175}\u{11AB}", "사진");
+    let on_disk = |place: &str, name: &str, sub: &str, seed: u8| {
+        let root = t.dir(place).join(name);
+        std::fs::create_dir_all(root.join(sub)).unwrap();
+        std::fs::write(root.join(sub).join("a.png"), picture(seed, 9, 9)).unwrap();
+        root
+    };
+    let roots = [on_disk("mac", apart, "cafe\u{301}", 1), on_disk("pc", typed, "café", 2)];
+    let counts = |r: &Value| ["added", "merged", "unchanged", "folders_reused", "folders_created"].map(|k| r[k].as_u64().unwrap());
+    for (i, root) in roots.iter().enumerate() {
+        let c = library(&t, &format!("one{i}"));
+        let old = folder(&c, apart, None);
+        let sub = folder(&c, "cafe\u{301}", Some(&old));
+        let r = ok(&c, json!({"cmd": "folder_import", "path": root}));
+        assert_eq!(counts(&r), [1, 0, 0, 2, 0], "{r}");
+        assert_eq!((folders(&c).len(), &items(&c, "all")[0]["folders"]), (2, &json!([sub])));
+    }
+    let c = library(&t, "two");
+    let both = [apart, typed].map(|name| folder(&c, name, None));
+    for (root, id) in roots.iter().zip(&both) {
+        let r = ok(&c, json!({"cmd": "folder_import", "path": root}));
+        assert_eq!(counts(&r), [1, 0, 0, 1, 1], "{r}");
+        assert_eq!(folders(&c).iter().filter(|f| f["parent"] == id.as_str()).count(), 1, "the new folder is in the one named as on the disk");
+    }
+    // An archive of that library, taken into it again: every item is in its folder already.
+    let o = export(&c, &t.dir("out"), "archive_plain", json!({}));
+    let r = ok(&c, json!({"cmd": "archive_import", "path": o["path"], "password": ""}));
+    assert_eq!(counts(&r), [0, 0, 2, 4, 0], "{r}");
+}
+
 // ---------------------------------------------------------------- E3a, E3b → I3
 
 /// The archive of the standard library: E3a (sealed under a password of its own), or E3b (`plain`: none).
