@@ -5,8 +5,9 @@
 //                                  [--base REF] [--changed a,b] [--check-map]    (affected)
 //                                  [--no-cache] [--cache-dir DIR]                (fast, affected)
 //   macOS: `node tools/sweep.mjs affected` too. The Rust suites become one `mac:rust` (tools/sweep-mac-rust.mjs), `mac:app` drives
-//   the app itself (desktop-tauri/tools/e2e-mac.mjs), `web:desktop_e2e` syncs it with Gleanash Go. The suites that need Windows are
-//   skipped and counted, the browser is Chrome (or SWEEP_BROWSER). Windows is as before.
+//   the app itself (desktop-tauri/tools/e2e-mac.mjs), `mac:ios` the iPhone app in a simulator (mobile-tauri/tools/e2e-ios.mjs),
+//   `web:desktop_e2e` syncs the Mac app with Gleanash Go. The suites that need Windows are skipped and counted, the browser is Chrome
+//   (or SWEEP_BROWSER). Windows is as before.
 //   tools/sweep fast          (Git Bash)      tools\sweep.ps1 fast   (PowerShell)
 //   tools/rx --get target/sweep tools/sweep fast        (on renderpc)
 //   tools/rx --get target/sweep "tools/sweep affected --base $(git merge-base HEAD origin/main)"
@@ -304,6 +305,7 @@ function tierSuites(t) {
       "rs:update/vectors": dbg("update/vectors"),
       "rs:release-sign/cli": dbg("release-sign/cli"),
       "rs:shell/lib": dbg("shell/lib"),
+      "rs:mobile/lib": dbg("mobile/lib"),
       // store unit tests, in release here (full runs them in debug). The power-cut test cuts the
       // journal at every byte by default (the cost of fast was mostly this one test); here only at
       // every line end ±1 and every 64th byte (GLEANASH_CUT_STEP, store/src/tests.rs). full: every byte.
@@ -434,9 +436,19 @@ function suites(t) {
   S["mac:rust"] = { kind: "cmd", argv: [process.execPath, "tools/sweep-mac-rust.mjs"], weight: 6, timeout: 40 };
   // The app in its real WKWebView, its window off the screen: previews, viewers, the PDF frame, the board, what the window lets through.
   S["mac:app"] = nodeT("desktop-tauri/tools/e2e-mac.mjs", [], { weight: 2, timeout: 10 });
+  // The iPhone app in a simulator of its own: sharing to it, its photo picker, links. Xcode builds it first (no cap of the fast tier).
+  S["mac:ios"] = { ...nodeT("mobile-tauri/tools/e2e-ios.mjs", [], { weight: 4, timeout: 40 }), needs: iosSimulator() };
   // The app and Gleanash Go over a local relay (on Windows a suite of the full tier): the only one here that syncs the app itself.
   S["web:desktop_e2e"] = browserT("web/tests/desktop_e2e.mjs", ["--port", "@relay"], { timeout: 20 });
   return S;
+}
+
+/** The newest iOS simulator of this Mac, as the folder it is in; without one, what is missing (no such file: the suite is skipped and says so). */
+function iosSimulator() {
+  try {
+    const { runtimes } = JSON.parse(execFileSync("xcrun", ["simctl", "list", "-j", "runtimes", "available"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }));
+    return runtimes.filter((r) => r.name.startsWith("iOS")).at(-1).bundlePath;
+  } catch (_) { return "an iOS simulator (xcodebuild -downloadPlatform iOS)"; }
 }
 
 // Builds, in this order, before any suite (only those the chosen suites need).
@@ -453,9 +465,9 @@ function builds(chosen) {
   // The gui suites run the release shell, which carries web/dist as it is: a dist left
   // from an older checkout (a worktree that is used again, like main-full) ran the shell
   // with an old screen (`DS.plainCopies is not a function`). So for them it is
-  // built every time; web/build.mjs writes only changed files, so cargo rebuilds only then. The same for mac:app.
+  // built every time; web/build.mjs writes only changed files, so cargo rebuilds only then. The same for mac:app and mac:ios.
   const guiShell = need(/^gui:(tauri_e2e|plain_e2e|webdrop_e2e|board_window|mvhevc_e2e)/) && haveDesktop();
-  if (guiShell || need(/^mac:app/) || (need(/^rs:|^mac:rust|^web:member_flow/) && !fs.existsSync(path.join(ROOT, "web", "dist", "index.html")))) B.push(["build:web-dist", { kind: "cmd", argv: [process.execPath, "web/build.mjs"] }]);
+  if (guiShell || need(/^mac:(app|ios)/) || (need(/^rs:|^mac:rust|^web:member_flow/) && !fs.existsSync(path.join(ROOT, "web", "dist", "index.html")))) B.push(["build:web-dist", { kind: "cmd", argv: [process.execPath, "web/build.mjs"] }]);
   if (need(/^rs:/)) B.push(["build:rust-debug", { kind: "cargo-build", profile: "debug" }]);
   // mac:rust: the workspace's test binaries, in debug, so that tools/sweep-mac-rust.mjs finds them built (a first build on a Mac takes a while).
   if (need(/^mac:rust/)) B.push(["build:mac-rust", { kind: "cmd", argv: ["cargo", "test", "--workspace", "--no-run"], timeout: 60 }]);
