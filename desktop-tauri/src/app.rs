@@ -145,7 +145,7 @@ pub async fn shell<R: Runtime>(app: AppHandle<R>, shell: State<'_, Arc<Shell>>, 
     match op.as_str() {
         "info" => {
             let ui = app.state::<Ui<R>>();
-            Ok(json!({"proto": proto::BASE, "app": "gleanash-desktop", "version": env!("CARGO_PKG_VERSION"), "test": shell.test,
+            Ok(json!({"proto": proto::BASE, "app": "gleanash-desktop", "version": gleanash::update::exe_version(), "test": shell.test,
                       "page": shell.args.page, "windows_made": ui.windows_made.load(Ordering::Relaxed), "t0_ms": shell.t0_ms,
                       "invoke": "gl", "events": [crate::app::EV, crate::app::EV_SHELL]}))
         }
