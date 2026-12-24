@@ -67,8 +67,9 @@ GLEANASH_APPDATA=$(mktemp -d) cargo run -p gleanash-desktop   # a temporary prof
 ```
 
 - `.cargo/config.toml` sets `MACOSX_DEPLOYMENT_TARGET=13.0` (the lowest macOS of the Mac app); only Apple builds read it.
-- `packaging/build-mac.sh` makes the universal app and the `.pkg` for the store. Its header names the variables for signing;
-  without them the app is signed ad hoc and runs on that Mac only. `packaging/mac-dev-sandbox.sh` puts a development build in a
+- `packaging/build-mac.sh --relay wss://…` makes the universal app and the `.pkg` for the store. Its header names the variables
+  for signing; without them the app is signed ad hoc and runs on that Mac only, without `--relay` it has no default relay (no
+  sync until an address is typed into the settings). `packaging/mac-dev-sandbox.sh` puts a development build in a
   sandboxed bundle with an id of its own, to try what the sandbox allows.
 - Not on the Mac: the app's own update (the store does it), the window icon and snap overlay, the folder that keeps dragged-out
   files (a drag out hands over file promises, `src/macdrag.rs`) and the player of YouTube links. The tests of these are Windows
@@ -81,8 +82,8 @@ GLEANASH_APPDATA=$(mktemp -d) cargo run -p gleanash-desktop   # a temporary prof
   login question and the notice as marks without showing them (`GLEANASH_TEST_REAL_LOGIN_PROMPT=1`, `GLEANASH_TEST_REAL_NOTICE=1`
   show them, the second raises the system's permission dialog); `GLEANASH_TEST_LOGIN_TIME=<epoch s>` stands for the log-in time
   of the "was this start the login item's" check.
-- `node tools/sweep.mjs affected` runs on a Mac: the Rust tests as `mac:rust`, the app as `mac:app`, and the browser tests in
-  Chrome; the suites that need Windows are skipped and counted.
+- `node tools/sweep.mjs affected` runs on a Mac: the Rust tests as `mac:rust`, the app as `mac:app`, its sync with
+  Gleanash Go as `web:desktop_e2e`, and the browser tests in Chrome; the suites that need Windows are skipped and counted.
 
 Arguments: `--background` (tray only, as at sign-in), `--demo` (the demo
 library), `--library DIR

@@ -5,8 +5,8 @@
 //                                  [--base REF] [--changed a,b] [--check-map]    (affected)
 //                                  [--no-cache] [--cache-dir DIR]                (fast, affected)
 //   macOS: `node tools/sweep.mjs affected` too. The Rust suites become one `mac:rust` (tools/sweep-mac-rust.mjs), `mac:app` drives
-//   the app itself (desktop-tauri/tools/e2e-mac.mjs), the suites that need Windows are skipped and counted, the browser is Chrome
-//   (or SWEEP_BROWSER); Windows is as before.
+//   the app itself (desktop-tauri/tools/e2e-mac.mjs), `web:desktop_e2e` syncs it with Gleanash Go. The suites that need Windows are
+//   skipped and counted, the browser is Chrome (or SWEEP_BROWSER). Windows is as before.
 //   tools/sweep fast          (Git Bash)      tools\sweep.ps1 fast   (PowerShell)
 //   tools/rx --get target/sweep tools/sweep fast        (on renderpc)
 //   tools/rx --get target/sweep "tools/sweep affected --base $(git merge-base HEAD origin/main)"
@@ -433,6 +433,8 @@ function suites(t) {
   S["mac:rust"] = { kind: "cmd", argv: [process.execPath, "tools/sweep-mac-rust.mjs"], weight: 6, timeout: 40 };
   // The app in its real WKWebView, its window off the screen: previews, viewers, the PDF frame, the board, what the window lets through.
   S["mac:app"] = nodeT("desktop-tauri/tools/e2e-mac.mjs", [], { weight: 2, timeout: 10 });
+  // The app and Gleanash Go over a local relay (on Windows a suite of the full tier): the only one here that syncs the app itself.
+  S["web:desktop_e2e"] = browserT("web/tests/desktop_e2e.mjs", ["--port", "@relay"], { timeout: 20 });
   return S;
 }
 

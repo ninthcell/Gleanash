@@ -175,6 +175,7 @@ const SUITES = {
     crates: [{ c: "net", native: true }, { c: "wasm", dev: true, native: false }],
   },
   "web:member_flow": { paths: [...PAGE, ...RELAY], wasm: true, crates: [{ c: "desktop", native: true }] },
+  "web:desktop_e2e": { paths: [...PAGE, ...RELAY], wasm: true, crates: [{ c: "desktop", native: true }] }, // (fast on a Mac only)
   "web:selection": { paths: PAGE, wasm: true },
   "web:zoom_lock": { paths: PAGE, wasm: true },
   "web:drawer": { paths: PAGE, wasm: true },

@@ -5,9 +5,11 @@
 //
 //   1. `cargo test --workspace` in debug with small simulation seeds (3 each: SIM_SEEDS, MSIM_SEEDS, MSYNC_SEEDS, MODEL_SEEDS; a seed count
 //      that is already in the environment is kept). Skipped by exact name: `live` (sync/tests/live.rs: starts the relay with wrangler),
-//      `machine_refines_blob_model` (debug takes over 5 minutes; step 3), `simulation_archive_window` (step 2).
-//   2. `simulation_archive_window` (sync/tests/sim.rs) at its own default seeds: it needs more than 3 and fails at SIM_SEEDS=3.
-//   3. `machine_refines_blob_model` (sync/tests/model_blobs.rs) in the `simcheck` profile (release optimisation, assertions on), as renderpc runs it.
+//      `machine_refines_blob_model` (debug takes over 5 minutes; step 3), and the two simulations of step 2. A failure stops nothing: the
+//      crates after it are tested too.
+//   2. `simulation_with_damage` and `simulation_archive_window` (sync/tests/sim.rs) in the `simcheck` profile (release optimisation,
+//      assertions on) with the 20 seeds of the fast tier. They run a third of SIM_SEEDS: of 3 that is one, too few for what they must see.
+//   3. `machine_refines_blob_model` (sync/tests/model_blobs.rs), also in `simcheck`, as renderpc runs it.
 //   4. Only where the login keychain is locked, which it always is in an ssh session: the Keychain tests, left out of step 1, run in this
 //      user's login session (a one-off launchd job). Without a login session on the Mac this step fails.
 //
@@ -22,11 +24,12 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const SEEDS = { SIM_SEEDS: "3", MSIM_SEEDS: "3", MSYNC_SEEDS: "3", MODEL_SEEDS: "3" };
 const small = Object.fromEntries(Object.entries(SEEDS).map(([k, v]) => [k, process.env[k] || v]));
 const KEYCHAIN = ["keychain::tests::keychain_round_trip", "keychain::tests::erase_all_removes_every_item_of_the_service_only"];
+const THIRD = ["simulation_with_damage", "simulation_archive_window"];
 const locked = spawnSync("security", ["show-keychain-info"], { stdio: "ignore" }).status !== 0;
 
 const steps = [
-  { name: "workspace", env: small, args: ["test", "--workspace", "--", "--exact", ...["live", "machine_refines_blob_model", "simulation_archive_window", ...(locked ? KEYCHAIN : [])].flatMap((t) => ["--skip", t])] },
-  { name: "archive_window", env: { SIM_SEEDS: undefined }, args: ["test", "-p", "gleanash-sync", "--test", "sim", "--", "--exact", "simulation_archive_window"] },
+  { name: "workspace", env: small, args: ["test", "--workspace", "--no-fail-fast", "--", "--exact", ...["live", "machine_refines_blob_model", ...THIRD, ...(locked ? KEYCHAIN : [])].flatMap((t) => ["--skip", t])] },
+  { name: "sim", env: { SIM_SEEDS: "20" }, args: ["test", "-p", "gleanash-sync", "--test", "sim", "--profile", "simcheck", "--", "--exact", ...THIRD] },
   { name: "blob_model", env: {}, args: ["test", "-p", "gleanash-sync", "--test", "model_blobs", "--profile", "simcheck", "--", "--exact", "machine_refines_blob_model"] },
   ...(locked ? [{ name: "keychain", env: {}, run: keychainInLoginSession }] : []),
 ];
@@ -66,11 +69,9 @@ function keychainInLoginSession() {
 
 const done = [];
 for (const st of steps) {
-  const env = { ...process.env, ...st.env };
-  for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k];
   console.log(`\n# mac:rust ${st.name}: ${st.run ? "the login keychain is locked here; in the login session" : `cargo ${st.args.join(" ")}  ${JSON.stringify(st.env)}`}`);
   const t0 = Date.now();
-  const ok = st.run ? st.run() : spawnSync("cargo", st.args, { cwd: ROOT, env, stdio: "inherit" }).status === 0;
+  const ok = st.run ? st.run() : spawnSync("cargo", st.args, { cwd: ROOT, env: { ...process.env, ...st.env }, stdio: "inherit" }).status === 0;
   done.push({ name: st.name, ok, seconds: (Date.now() - t0) / 1000 });
 }
 console.log("\n# mac:rust " + done.map((d) => `${d.name} ${d.ok ? "ok" : "FAILED"} ${d.seconds.toFixed(0)} s`).join(", "));
