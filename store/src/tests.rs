@@ -1002,21 +1002,27 @@ fn a_store_put_down_among_changes_is_marked_clean_only_when_whole() {
     let (d, app) = (tmp("rest-race"), tmp("rest-race-app"));
     let s = Arc::new(Store::create(&d, &app, "lib1", &keys(), fast()).unwrap());
     let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let calm = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let threads: Vec<_> = (0..3)
         .map(|t| {
-            let (s, stop) = (s.clone(), stop.clone());
+            let (s, stop, calm) = (s.clone(), stop.clone(), calm.clone());
             std::thread::spawn(move || {
                 let mut n = 0;
                 while !stop.load(std::sync::atomic::Ordering::SeqCst) {
-                    s.commit(&[put(&format!("t{t}x{n:04}"), "YQ==")]).unwrap();
-                    n += 1;
+                    if !calm.load(std::sync::atomic::Ordering::SeqCst) {
+                        s.commit(&[put(&format!("t{t}x{n:04}"), "YQ==")]).unwrap();
+                        n += 1;
+                    }
                     std::thread::sleep(std::time::Duration::from_micros(300));
                 }
             })
         })
         .collect();
     let mut rested = 0;
-    for _ in 0..200 {
+    for i in 0..200 {
+        // Every fourth time the changes pause (the one being made still comes in): where they are quick enough, a rest
+        // among them finds no gap.
+        calm.store(i % 4 == 0, std::sync::atomic::Ordering::SeqCst);
         if s.rest().is_ok() {
             rested += 1;
         }
