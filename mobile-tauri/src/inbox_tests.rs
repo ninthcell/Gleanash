@@ -1,0 +1,152 @@
+use super::*;
+use crate::tests::{bmp, create, list, ok, phone, Tmp};
+use crate::Shell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// A share as the extension writes it: its files, then its manifest, then the rename. `at` also names it.
+fn share(inbox: &Path, at: u64, folder: Option<&str>, tags: &[&str], files: &[(&str, Vec<u8>)]) -> PathBuf {
+    let tmp = inbox.join(format!(".tmp-{at}"));
+    let mut items = vec![];
+    for (i, (name, bytes)) in files.iter().enumerate() {
+        std::fs::create_dir_all(tmp.join(i.to_string())).unwrap();
+        std::fs::write(tmp.join(i.to_string()).join(name), bytes).unwrap();
+        items.push(Entry { file: format!("{i}/{name}"), url: String::new() });
+    }
+    let s = Share { v: 1, at, folder: folder.map(String::from), tags: tags.iter().map(|t| t.to_string()).collect(), items };
+    std::fs::write(tmp.join(MANIFEST), serde_json::to_vec(&s).unwrap()).unwrap();
+    let to = inbox.join(format!("share-{at}"));
+    std::fs::rename(&tmp, &to).unwrap();
+    to
+}
+
+fn run(s: &Shell, inbox: &Path) -> Report {
+    import(&s.control, inbox, &|| true)
+}
+
+fn names_in(s: &Shell) -> Vec<String> {
+    let mut n: Vec<String> = list(s).iter().map(|i| i["name"].as_str().unwrap().to_string()).collect();
+    n.sort();
+    n
+}
+
+#[test]
+fn a_share_goes_into_its_folder_with_its_tags_and_leaves_the_inbox_empty() {
+    let t = Tmp::new("inbox");
+    let s = phone(&t);
+    let inbox = t.0.join(DIR);
+    // Shared before there is a scrapbook, or while it waits for its password: it stays.
+    std::fs::create_dir_all(&inbox).unwrap();
+    share(&inbox, 1, None, &[], &[("early.bmp", bmp(1))]);
+    assert_eq!(run(&s, &inbox), Report::default());
+    assert_eq!(waiting(&inbox).len(), 1);
+    create(&s);
+    let f = ok(&s, json!({"cmd": "folder", "name": "여행"}));
+    let f = f.as_str().unwrap();
+    share(&inbox, 3, Some(f), &["sea", "여름"], &[("바다.bmp", bmp(2)), ("해.bmp", bmp(3))]);
+    // A folder that is gone meanwhile: the picture goes in without one.
+    share(&inbox, 2, Some("gone"), &[], &[("lone.bmp", bmp(4))]);
+    let r = run(&s, &inbox);
+    assert_eq!((r.ids.len(), &r.errors), (4, &vec![]), "{r:?}");
+    assert_eq!(std::fs::read_dir(&inbox).unwrap().count(), 0);
+    assert_eq!(names_in(&s), ["early", "lone", "바다", "해"]);
+    for i in list(&s) {
+        let there = ["바다", "해"].contains(&i["name"].as_str().unwrap());
+        let texts = |k: &str| {
+            let mut v: Vec<String> = i[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect();
+            v.sort();
+            v
+        };
+        assert_eq!((texts("folders"), texts("tags")), if there { (vec![f.to_string()], vec!["sea".into(), "여름".into()]) } else { (vec![], vec![]) }, "{i}");
+    }
+    s.shutdown();
+}
+
+/// Whatever moment the app ends at, the next run finishes the share: nothing is lost and nothing is there twice.
+#[test]
+fn an_import_cut_short_anywhere_is_finished_by_the_next_run() {
+    let t = Tmp::new("inbox-crash");
+    let files: Vec<(&str, Vec<u8>)> = vec![("a.bmp", bmp(1)), ("b.bmp", bmp(2)), ("c.bmp", bmp(3))];
+    for stop in 0..4 {
+        let t2 = Tmp(t.0.join(format!("run-{stop}")));
+        let s = phone(&t2);
+        create(&s);
+        let inbox = t2.0.join(DIR);
+        share(&inbox, 5, None, &["x"], &files);
+        // Between two items.
+        let asked = AtomicUsize::new(0);
+        import(&s.control, &inbox, &|| asked.fetch_add(1, Ordering::SeqCst) < stop);
+        assert_eq!(list(&s).len(), stop.min(3));
+        // Between an item's commit and the deletion of its file: the file is there again (`b` is `a` with another name
+        // would be merged as well: equal content is one entry).
+        if let Some(dir) = waiting(&inbox).first() {
+            for (i, (name, bytes)) in files.iter().enumerate().take(stop) {
+                std::fs::write(dir.join(i.to_string()).join(name), bytes).unwrap();
+            }
+        }
+        s.shutdown();
+        let s = phone(&t2);
+        ok(&s, json!({"cmd": "open", "password": crate::tests::PASSWORD}));
+        let r = run(&s, &inbox);
+        assert!(r.errors.is_empty(), "{r:?}");
+        assert_eq!(names_in(&s), ["a", "b", "c"], "stopped after {stop}");
+        assert!(list(&s).iter().all(|i| i["tags"] == json!(["x"])));
+        assert_eq!(std::fs::read_dir(&inbox).unwrap().count(), 0);
+        s.shutdown();
+    }
+}
+
+#[test]
+fn half_a_share_waits_and_a_bad_manifest_loses_no_picture() {
+    let t = Tmp::new("inbox-bad");
+    let s = phone(&t);
+    create(&s);
+    let inbox = t.0.join(DIR);
+    // Being written now: not touched.
+    let half = inbox.join(".tmp-now");
+    std::fs::create_dir_all(half.join("0")).unwrap();
+    std::fs::write(half.join("0").join("half.bmp"), &bmp(1)[..60]).unwrap();
+    // The manifest does not read.
+    let dir = share(&inbox, 1, None, &[], &[("one.bmp", bmp(2)), ("two.bmp", bmp(3))]);
+    std::fs::write(dir.join(MANIFEST), b"{\"items\":[{\"fi").unwrap();
+    // A manifest that names a file outside its share, one that is not there and an empty one.
+    let outside = t.0.join("outside.bmp");
+    std::fs::write(&outside, bmp(9)).unwrap();
+    let dir = share(&inbox, 2, None, &[], &[("empty.bmp", vec![]), ("good.bmp", bmp(4))]);
+    let mut m = read(&dir).unwrap();
+    m.items.extend(["../../outside.bmp".to_string(), outside.display().to_string(), "7/none.bmp".into()].map(|file| Entry { file, url: String::new() }));
+    std::fs::write(dir.join(MANIFEST), serde_json::to_vec(&m).unwrap()).unwrap();
+    let r = run(&s, &inbox);
+    assert_eq!((r.ids.len(), r.errors.len()), (3, 0), "{r:?}");
+    assert_eq!(names_in(&s), ["good", "one", "two"]);
+    assert!(half.exists() && outside.exists());
+    assert!(waiting(&inbox).is_empty());
+    s.shutdown();
+}
+
+#[test]
+fn the_extension_hears_of_no_locked_folder() {
+    let t = Tmp::new("names");
+    let s = phone(&t);
+    publish(&s.control, &t.0);
+    assert!(!t.0.join(NAMES).exists());
+    create(&s);
+    let new = |name: &str, parent: Option<&str>| ok(&s, json!({"cmd": "folder", "name": name, "parent": parent})).as_str().unwrap().to_string();
+    let open = new("Open", None);
+    let sub = new("Sub", Some(&open));
+    let secret = new("Secret", None);
+    let below = new("Below", Some(&secret));
+    new("Deeper", Some(&below));
+    ok(&s, json!({"cmd": "lock", "folder": secret, "pw": "folder password"}));
+    publish(&s.control, &t.0);
+    let v: Value = serde_json::from_slice(&std::fs::read(t.0.join(NAMES)).unwrap()).unwrap();
+    assert_eq!(v["name"], "Phone");
+    let mut got: Vec<(&str, &str, &Value)> = v["folders"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap(), f["id"].as_str().unwrap(), &f["parent"])).collect();
+    got.sort_by_key(|f| f.0);
+    assert_eq!(got, [("Open", open.as_str(), &Value::Null), ("Sub", sub.as_str(), &json!(open))]);
+    // Unlocked for now, it is still left out: the file is not sealed.
+    let _ = crate::tests::ask(&s, json!({"cmd": "unlock", "folder": secret, "pw": "folder password"}));
+    assert_eq!(names(&s.control).unwrap()["folders"].as_array().unwrap().len(), 2);
+    ok(&s, json!({"cmd": "forget"}));
+    publish(&s.control, &t.0);
+    assert!(!t.0.join(NAMES).exists());
+}

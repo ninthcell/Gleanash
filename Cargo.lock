@@ -2053,6 +2053,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gleanash-mobile"
+version = "0.1.0"
+dependencies = [
+ "gleanash",
+ "gleanash-shell",
+ "gleanash-store",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
 name = "gleanash-net"
 version = "0.1.0"
 dependencies = [

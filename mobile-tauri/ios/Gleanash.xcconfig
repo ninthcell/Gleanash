@@ -1,0 +1,31 @@
+// The settings both targets share. packaging/build-ios.sh gives the ids, the team and the version on the command line;
+// for a build from Xcode itself, put them into Local.xcconfig (git ignores it).
+
+// The app's id. The share extension is `<id>.share` and the App Group both use is `group.<id>`. An App ID belongs to the
+// team that registers it first, for good: a development build of another team takes an id of its own.
+GLEANASH_APP_ID = app.gleanash
+GLEANASH_APP_GROUP = group.$(GLEANASH_APP_ID)
+DEVELOPMENT_TEAM =
+MARKETING_VERSION = 0.0.0
+CURRENT_PROJECT_VERSION = 1
+
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+SUPPORTS_XR_DESIGNED_FOR_IPHONE_IPAD = NO
+IPHONEOS_DEPLOYMENT_TARGET = 17.0
+TARGETED_DEVICE_FAMILY = 1,2
+ARCHS = arm64
+
+CODE_SIGN_STYLE = Automatic
+// (without it a build from the command line gets a profile that names no App Group)
+REGISTER_APP_GROUPS = YES
+CLANG_ENABLE_MODULES = YES
+CLANG_ENABLE_OBJC_ARC = YES
+SWIFT_VERSION = 5.0
+GENERATE_INFOPLIST_FILE = NO
+// (the Rust library's build phase runs cargo, which reads and writes outside the project)
+ENABLE_USER_SCRIPT_SANDBOXING = NO
+
+#include? "Local.xcconfig"

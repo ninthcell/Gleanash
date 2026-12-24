@@ -1,0 +1,93 @@
+import UIKit
+import WebKit
+
+// What the Rust side (mobile-tauri/src/app.rs) needs of UIKit. Every function here may be called from any thread unless it
+// says otherwise; UIKit is only touched on the main one.
+
+// MARK: the life cycle
+
+/// The background time the app holds, by the number Rust knows it under.
+@MainActor private var background: [UInt64: UIBackgroundTaskIdentifier] = [:]
+
+/// Tell Rust when the app leaves the screen, comes back and ends. On the main thread, once.
+@_cdecl("gl_life_start")
+public func lifeStart() {
+  MainActor.assumeIsolated {
+    let center = NotificationCenter.default
+    center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+      MainActor.assumeIsolated { enterBackground() }
+    }
+    center.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in gl_foreground() }
+    center.addObserver(forName: UIApplication.willTerminateNotification, object: nil, queue: .main) { _ in gl_terminate() }
+  }
+}
+
+/// iOS stops the app when the last background time is given back, or ends it when one runs out: Rust gives it back as soon as
+/// the devices have what there is, and at the latest a moment after it is told to hurry.
+@MainActor private func enterBackground() {
+  var task = UIBackgroundTaskIdentifier.invalid
+  task = UIApplication.shared.beginBackgroundTask(withName: "sync") {
+    gl_hurry()
+    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { backgroundDone(UInt64(task.rawValue)) }
+  }
+  let id = UInt64(max(0, task.rawValue))
+  background[id] = task
+  gl_background(id)
+}
+
+@_cdecl("gl_background_done")
+public func backgroundDone(_ id: UInt64) {
+  DispatchQueue.main.async {
+    guard let task = background.removeValue(forKey: id), task != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(task)
+  }
+}
+
+// MARK: the webview
+
+/// The page lays out its own scrolling, safe areas included (`viewport-fit=cover`, web/style.css). On the main thread.
+@_cdecl("gl_webview")
+public func webview(_ pointer: UnsafeMutableRawPointer) {
+  MainActor.assumeIsolated {
+    let view = Unmanaged<WKWebView>.fromOpaque(pointer).takeUnretainedValue()
+    view.scrollView.contentInsetAdjustmentBehavior = .never
+    view.scrollView.bounces = false
+    // The page's own colours (web/style.css `--bg`) until it has drawn.
+    let paper = UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.13, green: 0.13, blue: 0.14, alpha: 1) : UIColor(red: 0.93, green: 0.94, blue: 0.95, alpha: 1) }
+    view.isOpaque = false
+    view.backgroundColor = paper
+    view.scrollView.backgroundColor = paper
+    view.window?.backgroundColor = paper
+    #if DEBUG
+      view.isInspectable = true
+    #endif
+  }
+}
+
+// MARK: the share sheet
+
+/// The system's share sheet for files (`paths`: a JSON list of paths). `gl_share_done` says how it ended.
+@_cdecl("gl_share")
+public func share(_ paths: UnsafePointer<CChar>, _ token: UInt64) {
+  let list = (try? JSONDecoder().decode([String].self, from: Data(String(cString: paths).utf8))) ?? []
+  DispatchQueue.main.async {
+    guard let top = topController(), !list.isEmpty else { return gl_share_done(token, false) }
+    let sheet = UIActivityViewController(activityItems: list.map { URL(fileURLWithPath: $0) }, applicationActivities: nil)
+    sheet.completionWithItemsHandler = { _, completed, _, _ in gl_share_done(token, completed) }
+    // iPad: a popover needs a place to come from.
+    if let pop = sheet.popoverPresentationController {
+      pop.sourceView = top.view
+      pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)
+      pop.permittedArrowDirections = .down
+    }
+    top.present(sheet, animated: true)
+  }
+}
+
+/// The view controller in front: a sheet can only come from there.
+@MainActor private func topController() -> UIViewController? {
+  let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+  var top = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController
+  while let next = top?.presentedViewController { top = next }
+  return top
+}

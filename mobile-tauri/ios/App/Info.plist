@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+  <key>CFBundleDisplayName</key><string>Gleanash</string>
+  <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+  <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+  <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key>
+  <array><string>en</string><string>ko</string><string>ja</string><string>zh-Hans</string></array>
+  <key>LSRequiresIPhoneOS</key><true/>
+  <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
+  <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
+
+  <!-- The App Group the share extension writes its inbox into (Gleanash.xcconfig). -->
+  <key>GleanashAppGroup</key><string>$(GLEANASH_APP_GROUP)</string>
+
+  <!-- The QR code of another device, and the file picker's "take a photo or video" (without these texts iOS ends the app
+       there); saving from the share sheet. -->
+  <key>NSCameraUsageDescription</key><string>Scan the QR code that connects your devices, and add photos and videos you take.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Record sound with the videos you add.</string>
+  <key>NSPhotoLibraryAddUsageDescription</key><string>Save pictures and videos from your scrapbook to Photos.</string>
+
+  <!-- One window. The shell answers the scene's connection itself, so no delegate class is named here. -->
+  <key>UIApplicationSceneManifest</key>
+  <dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+  <key>UILaunchScreen</key><dict/>
+  <key>UISupportedInterfaceOrientations</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
+  <key>UISupportedInterfaceOrientations~ipad</key>
+  <array>
+    <string>UIInterfaceOrientationPortrait</string>
+    <string>UIInterfaceOrientationPortraitUpsideDown</string>
+    <string>UIInterfaceOrientationLandscapeLeft</string>
+    <string>UIInterfaceOrientationLandscapeRight</string>
+  </array>
+</dict>
+</plist>
