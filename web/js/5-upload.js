@@ -227,31 +227,34 @@ const ADD_SPACE_MARGIN = 64 * 1024 * 1024;
  * Before files are added on the web app: when their total size is
  * more than the browser's remaining quota minus a 64 MB margin, ask whether to go on (only part of them
  * may fit; what was added stays safe). Resolves to true to go on. No `estimate()`, or one that fails:
- * go on without asking. The desktop keeps its originals on disk and never asks.
+ * go on without asking. The iPhone app goes by the free space of the device. The desktop never asks.
  */
 async function confirmSpaceForAdd(files) {
   if (DESK()) return true;
   const total = files.reduce((n, f) => n + (f.size || 0), 0);
   if (!total) return true;
   let free;
-  try {
+  if (NATIVE()) free = await DS.diskFree().catch(() => null);
+  else try {
     const e = await navigator.storage.estimate();
     if (!e || !e.quota) return true;
     free = e.quota - (e.usage || 0);
   } catch (_) { return true; }
-  if (total <= free - ADD_SPACE_MARGIN) return true;
-  return askConfirm({ title: t("저장 공간이 모자랄 수 있습니다"), body: t("이 브라우저에 남은 공간이 {0}뿐이라 {1} 중 일부만 추가될 수 있습니다. 계속할까요?", fmtSize(Math.max(0, free)), fmtSize(total)), ok: t("계속"), icon: "alert" });
+  if (free == null || total <= free - ADD_SPACE_MARGIN) return true;
+  const words = NATIVE() ? t("이 기기에 남은 공간이 {0}뿐이라 {1} 중 일부만 추가될 수 있습니다. 계속할까요?", fmtSize(Math.max(0, free)), fmtSize(total)) : t("이 브라우저에 남은 공간이 {0}뿐이라 {1} 중 일부만 추가될 수 있습니다. 계속할까요?", fmtSize(Math.max(0, free)), fmtSize(total));
+  return askConfirm({ title: t("저장 공간이 모자랄 수 있습니다"), body: words, ok: t("계속"), icon: "alert" });
 }
 
 /**
- * Files over 4 GiB sealed never reach another device (`tooBigToSend`): on the web app (a cache) such a file would
- * stay only in this browser, so ask first. Resolves to true to go on. The desktop keeps it and says so after the add.
+ * Files over 4 GiB sealed never reach another device (`tooBigToSend`): on a phone or in a browser such a file would
+ * stay only there, so ask first. Resolves to true to go on. The desktop keeps it and says so after the add.
  */
 async function confirmTooBigForAdd(files) {
   if (DESK()) return true;
   const big = files.filter((f) => tooBigToSend(f.size || 0));
   if (!big.length) return true;
-  return askConfirm({ title: t("4GiB가 넘는 파일은 다른 기기로 보낼 수 없습니다"), body: t("{0}개 파일({1})이 4GiB를 넘습니다. 추가하면 이 기기에만 있고 보관 PC로 넘어가지 않으며, 이 브라우저의 데이터가 지워지면 함께 사라집니다. 그래도 추가할까요?", big.length, fmtSize(big.reduce((n, f) => n + f.size, 0))), ok: t("추가"), icon: "alert" });
+  const size = fmtSize(big.reduce((n, f) => n + f.size, 0));
+  return askConfirm({ title: t("4GiB가 넘는 파일은 다른 기기로 보낼 수 없습니다"), body: NATIVE() ? t("{0}개 파일({1})이 4GiB를 넘습니다. 추가하면 이 기기에만 있고 다른 기기로 넘어가지 않습니다. 그래도 추가할까요?", big.length, size) : t("{0}개 파일({1})이 4GiB를 넘습니다. 추가하면 이 기기에만 있고 보관 기기로 넘어가지 않으며, 이 브라우저의 데이터가 지워지면 함께 사라집니다. 그래도 추가할까요?", big.length, size), ok: t("추가"), icon: "alert" });
 }
 
 /** How long an add runs before its progress sheet shows: one picture is sealed well under this
@@ -312,6 +315,7 @@ async function uploadFiles(files, meta, extra = {}) {
   const shown = await pr.done();
   await DS.reload();
   if (failed) toast(t("{0}개는 올리지 못했습니다", failed) + (lastErr ? ": " + lastErr.message : ""), "err");
+  if (ids.length && APP()) appAdded(ids);
   // After a progress sheet, the saved sheet waits for it to slide out; without one it opens at once.
   if (ids.length) setTimeout(() => openSavedSheet(ids, extra), shown ? 300 : 0);
   else if (lastErr) throw lastErr;
@@ -396,7 +400,7 @@ async function webFolderImport(files) {
         let url = "";
         if (e.ext === "url" && e.file.size < 1 << 20) url = ((await e.file.text()).match(/^\s*URL=(.+)$/m) || [, ""])[1].trim();
         await DS.addFile(e.file, { folders: [fid], tags: [], name: e.name, added: e.file.lastModified || 0, url });
-        if (L.lastAddMerged) merged++; else added++;
+        if (DS.lastAddMerged()) merged++; else added++;
       } catch (x) { failed++; lastErr = x; }
       pr.step(i + 1, path);
     }
@@ -404,6 +408,7 @@ async function webFolderImport(files) {
     await pr.done();
     await DS.reload();
   }
+  if (added && APP()) appAdded();
   toast(t("새로 추가 {0} · 이미 있던 파일 {1}", added, merged) + (failed ? " · " + t("{0}개는 올리지 못했습니다", failed) + (lastErr ? ": " + lastErr.message : "") : ""), failed ? "err" : "ok");
 }
 
@@ -421,7 +426,7 @@ function openSavedSheet(ids, extra = {}) {
   sh.querySelectorAll("[data-t]").forEach((img) => { const it = entryOf(img.dataset.t); if (!it) return; const u = DS.thumb(it, "s" + it.id); if (u && u.then) u.then((x) => { if (x) img.src = x; }); else if (u) img.src = u; });
   const drawF = () => {
     const byUse = DS.folders().filter((f) => !isClosed(f.id)).sort((a, b) => folderCount(b.id) - folderCount(a.id));
-    $("#s-f", sh).innerHTML = byUse.map((f) => `<button class="chip st ${sel.has(f.id) ? "on" : ""}" data-f="${esc(f.id)}" aria-pressed="${sel.has(f.id)}">${ico(f.locked ? "unlock" : "folder")}${esc(f.name)}</button>`).join("") +
+    $("#s-f", sh).innerHTML = byUse.map((f) => `<button class="chip st ${sel.has(f.id) ? "on" : ""}" data-f="${esc(f.id)}" aria-pressed="${sel.has(f.id)}">${ico(f.locked ? "unlock" : "folder")}<span class="ct">${esc(f.name)}</span></button>`).join("") +
       `<button class="chip add st" id="s-fnew">${ico("folderPlus")}${t("새 폴더")}</button>`;
     sh.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { const id = b.dataset.f; if (sel.has(id)) sel.delete(id); else sel.add(id); drawF(); }));
     $("#s-fnew", sh).onclick = async () => { const f = await newFolder(null); if (f) { sel.add(f.id); drawF(); } };
@@ -448,6 +453,7 @@ function openSavedSheet(ids, extra = {}) {
  *  fills in the picture later. */
 async function importUrl(url, title, note, base) {
   if (publicAddRefused()) return;
+  if (NATIVE()) return appAddAddresses([url], base); // this device fetches it itself (5k-app.js)
   if (!(await confirmTemporaryAdd())) return;
   const id = await DS.addAddress(url, { ...(base || {}), name: title || "", annotation: note || "" });
   await DS.reload();
@@ -476,12 +482,15 @@ function openAddSheet() {
   const sh = openSheet(`<h3>${t("추가")}</h3>
     <div class="list">
       <button class="nav st" id="a-files">${ico("image")}<span class="lbl">${t("사진·동영상 선택…")}</span></button>
+      ${APP() ? `<button class="nav st" id="a-docs">${ico("plus")}<span class="lbl">${t("파일 추가…")}</span></button>` : ""}
       <button class="nav st" id="a-paste">${ico("paste")}<span class="lbl">${t("붙여넣기")}</span></button>
       <button class="nav st" id="a-url">${ico("link")}<span class="lbl">${t("웹 주소에서 가져오기…")}</span></button>
       <button class="nav st" id="a-board">${ico("board")}<span class="lbl">${t("새 보드")}</span></button>
     </div>
     ${DESK() ? "" : `<div class="list" style="margin-top:10px"><button class="nav st" id="a-folder">${ico("folder")}<span class="lbl">${t("폴더 가져오기…")}</span></button></div>`}`, null, { label: t("추가") });
-  $("#a-files", sh).onclick = () => { $("#picker").click(); closeTop(); };
+  $("#a-files", sh).onclick = () => { if (APP()) appPickPhotos(); else $("#picker").click(); closeTop(); }; // (5k-app.js)
+  const docs = $("#a-docs", sh); // the webview's own picker: files, the camera
+  if (docs) docs.onclick = () => { $("#picker").click(); closeTop(); };
   $("#a-paste", sh).onclick = () => { closeTop(); setTimeout(() => pasteButton(), 300); };
   $("#a-url", sh).onclick = () => { closeTop(); setTimeout(() => phoneImportUrlAsk().catch((e) => toast(e.message, "err")), 300); };
   $("#a-board", sh).onclick = () => { closeTop(); whenSettled(() => boardCreate()); }; // 8d-board-add.js
@@ -544,7 +553,7 @@ async function processParkedShare(stamp) {
 
 async function handleIncoming() {
   // A public-PC session leaves Cache Storage alone: what a share parked there is the normal library's, and opening it makes it.
-  const shares = !publicPc() && !L.demo && "caches" in window; // (a picture parked there is the connected library's)
+  const shares = !publicPc() && !NATIVE() && !L.demo && "caches" in window; // (a picture parked there is the connected library's)
   const q = new URLSearchParams(location.search);
   if (shares && q.get("share")) return processParkedShare(q.get("share"));
   if (shares) {

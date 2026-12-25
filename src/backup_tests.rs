@@ -288,7 +288,7 @@ fn opening_with_the_password_puts_the_backup_key_under_it() {
     let t = Tmp::new("bk-open");
     let dir = t.lib("pc");
     // Made with the password through the window's path: the key is under it from the start.
-    let a = match create(&t.app(), &dir, "L", PW, None) {
+    let a = match create(&t.app(), &dir, "L", PW, None, None) {
         Opened::Ready(s) => s,
         _ => panic!("created"),
     };

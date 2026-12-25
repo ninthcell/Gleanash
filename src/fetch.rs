@@ -97,7 +97,7 @@ impl Resolver for PublicOnly {
 
 /// The error of an address that is refused.
 pub fn blocked_message() -> &'static str {
-    tr("이 컴퓨터나 내부 네트워크의 주소는 가져올 수 없습니다")
+    tr("이 기기나 내부 네트워크의 주소는 가져올 수 없습니다")
 }
 
 /// What is at a web address.

@@ -4,11 +4,11 @@
 //! Public AppKit API only. No transparent window and no `macOSPrivateApi` (App Review 2.5.1, §7): the board's
 //! opacity is `NSWindow.alphaValue` of an ordinary opaque window.
 
-use block2::{DynBlock, RcBlock};
+use block2::RcBlock;
 use gleanash::i18n::tr;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
-use objc2::{define_class, msg_send, sel, MainThreadOnly};
+use objc2::runtime::{AnyClass, AnyObject, Bool};
+use objc2::{define_class, msg_send, MainThreadOnly};
 use objc2_foundation::{NSError, NSObject, NSObjectProtocol, NSString};
 use objc2_user_notifications::{
     UNAuthorizationOptions, UNMutableNotificationContent, UNNotification, UNNotificationPresentationOptions, UNNotificationRequest,
@@ -16,7 +16,7 @@ use objc2_user_notifications::{
 };
 use std::sync::{Arc, OnceLock};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Runtime, WebviewWindow};
+use tauri::{AppHandle, Runtime};
 
 /// Ids of the items that the shell itself answers (`app::mac_menu_event`). Prefixed: the tray's menu has an own `quit`.
 pub const M_QUIT: &str = "m_quit";
@@ -130,56 +130,6 @@ pub fn clear_web_data<R: Runtime>(app: &AppHandle<R>, wait: std::time::Duration)
     })
     .map_err(|e| e.to_string())?;
     rx.recv_timeout(wait).map_err(|_| "the window's website data was not removed in time".to_string())?
-}
-
-// ---- whose navigation the window's rule is about
-
-type DecidePolicy = unsafe extern "C-unwind" fn(&AnyObject, Sel, *mut AnyObject, *mut AnyObject, &DynBlock<dyn Fn(isize)>);
-
-/// wry's own `webView:decidePolicyForNavigationAction:decisionHandler:`, which asks `app::may_navigate`.
-static WRY_DECIDES: OnceLock<DecidePolicy> = OnceLock::new();
-
-/// Ask `app::may_navigate` about the window's own page only, as WebView2 does. WKWebView asks its delegate about every frame and
-/// every new window too, and wry passes on nothing but the address: the players of link items would be refused, and so would the
-/// links in them that open the browser (`on_new_window` comes after this question). Call it once the window is made.
-pub fn rule_for_the_top_frame<R: Runtime>(w: &WebviewWindow<R>) {
-    let _ = w.with_webview(|v| {
-        let v = v.inner().cast::<AnyObject>();
-        if v.is_null() || WRY_DECIDES.get().is_some() {
-            return;
-        }
-        // SAFETY: the live WKWebView on the main thread. Its delegate is wry's, whose method has the signature of `DecidePolicy`
-        // (the protocol's: two objects, a block that takes an NSInteger); the replacement has the same one and calls it.
-        unsafe {
-            let delegate: Option<Retained<AnyObject>> = msg_send![&*v, navigationDelegate];
-            let Some(delegate) = delegate else { return };
-            let Some(m) = delegate.class().instance_method(sel!(webView:decidePolicyForNavigationAction:decisionHandler:)) else { return };
-            let _ = WRY_DECIDES.set(std::mem::transmute::<Imp, DecidePolicy>(m.implementation()));
-            m.set_implementation(std::mem::transmute::<DecidePolicy, Imp>(decide_policy));
-        }
-    });
-}
-
-/// A frame inside the page goes where it goes (what may be framed is the CSP's `frame-src`, what a frame may do its `sandbox`), and
-/// a new window is `on_new_window`'s to answer. The top frame, and a download anywhere, are wry's.
-unsafe extern "C-unwind" fn decide_policy(this: &AnyObject, cmd: Sel, view: *mut AnyObject, action: *mut AnyObject, done: &DynBlock<dyn Fn(isize)>) {
-    /// `WKNavigationActionPolicyAllow`
-    const ALLOW: isize = 1;
-    // SAFETY: WebKit's `WKNavigationAction`, alive for this call; `targetFrame` is nil for a new window.
-    let inner = unsafe {
-        let download: Bool = msg_send![&*action, shouldPerformDownload];
-        let frame: Option<Retained<AnyObject>> = msg_send![&*action, targetFrame];
-        let top = frame.is_some_and(|f| {
-            let main: Bool = msg_send![&*f, isMainFrame];
-            main.as_bool()
-        });
-        !top && !download.as_bool()
-    };
-    match WRY_DECIDES.get() {
-        // SAFETY: the implementation this one replaced, with its own arguments.
-        Some(wry) if !inner => unsafe { wry(this, cmd, view, action, done) },
-        _ => done.call((ALLOW,)),
-    }
 }
 
 // ---- the process runs from an `.app`?

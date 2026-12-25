@@ -54,7 +54,7 @@ fn ok(c: &Control, v: Value) -> Value {
 
 /// A new library in `<t>/<name>` with its own app data.
 fn library(t: &Tmp, name: &str) -> Arc<Control> {
-    let c = Control::owned(CtlOptions { app: t.dir(&format!("{name}-app")), sync: false, dpapi: false, relay: None });
+    let c = Control::owned(CtlOptions { app: t.dir(&format!("{name}-app")), sync: false, dpapi: false, relay: None, roles: false });
     ok(&c, json!({"cmd": "create", "dir": t.0.join(name), "name": name, "password": PW}));
     c
 }
@@ -270,7 +270,7 @@ fn clips_are_skipped_by_eagle_and_folder_and_kept_by_the_archive() {
     let o = export(&c, &t.dir("out"), "archive", json!({}));
     assert_eq!((o["items"].as_u64(), o["skipped_clips"].as_u64()), (Some(3), Some(0)), "{o}");
     let to = t.0.join("restored");
-    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None });
+    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None, roles: false });
     ok(&pc, json!({"cmd": "archive_open", "path": o["path"], "password": APW, "dir": to, "new_password": PW}));
     let back = items(&pc, "all");
     assert_eq!(back.len(), 3, "{back:?}");
@@ -323,7 +323,7 @@ fn archive_probe_size_counts_recently_deleted_originals() {
     assert!(real2 + big.len() as u64 * 9 / 10 <= real, "the archive leaves it out: {real} -> {real2} ({} bytes)", big.len());
     assert_eq!((o["items"].as_u64(), o["files"].as_u64(), o["stopped"].as_str()), (Some(1), Some(1), Some("")), "{o}");
     let to = t.0.join("restored");
-    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None });
+    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None, roles: false });
     ok(&pc, json!({"cmd": "archive_open", "path": o["path"], "password": APW, "dir": to, "new_password": PW}));
     assert_eq!(items(&pc, "all").iter().map(|i| i["id"].clone()).collect::<Vec<_>>(), vec![json!(keep)]);
     assert!(!to.join(gleanash_store::backup::original_name(&gone)).exists(), "not in the archive");
@@ -636,7 +636,7 @@ fn opens_as_a_new_library(plain: bool, lock_open: bool) {
     let sa = a.c.session().unwrap();
     let (lib_a, me) = (sa.lib_id(), sa.store().device());
     // A new PC: no library open there.
-    let c = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None });
+    let c = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None, roles: false });
     let to = t.0.join("restored");
     let h = ok(&c, json!({"cmd": "archive_head", "path": p}));
     assert_eq!((h["kind"].as_str(), h["lib"].as_str()), (Some(if plain { "plain" } else { "encrypted" }), Some(lib_a.as_str())), "{h}");
@@ -949,7 +949,7 @@ fn plain_archive_carries_the_preview_of_a_link_item() {
     assert_eq!(names.iter().filter(|n| n.starts_with("previews/")).count(), 1, "{names:?}");
     assert!(!names.iter().any(|n| n.contains(&pic) && n.starts_with("previews/")), "an item with an original has its preview made again");
     let to = t.0.join("restored");
-    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None });
+    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None, roles: false });
     ok(&pc, json!({"cmd": "archive_open", "path": p, "dir": to, "new_password": PW}));
     let sp = pc.session().unwrap();
     let got = items(&pc, "all");
@@ -976,7 +976,7 @@ fn an_archive_of_the_first_format_still_opens() {
     let h = ok(&a.c, json!({"cmd": "archive_head", "path": p}));
     assert_eq!((h["kind"].as_str(), h["same_library"].as_bool()), (Some("legacy"), Some(true)), "{h}");
     // The library's password opens it, no other.
-    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None });
+    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None, roles: false });
     let to = t.0.join("restored");
     for pw in ["wrong-one", APW] {
         let e = pc.handle_value(json!({"cmd": "archive_open", "path": p, "password": pw, "dir": to, "new_password": PW})).unwrap_err();
@@ -1515,7 +1515,7 @@ fn boards_are_skipped_by_eagle_and_folder_and_come_back_from_the_archive() {
     let file = o["path"].as_str().unwrap().to_string();
 
     // Opened as a new library: the same records.
-    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None });
+    let pc = Control::owned(CtlOptions { app: t.dir("pc2-app"), sync: false, dpapi: false, relay: None, roles: false });
     let to = t.0.join("restored");
     ok(&pc, json!({"cmd": "archive_open", "path": file, "password": APW, "dir": to, "new_password": PW}));
     ok(&pc, json!({"cmd": "unlock", "folder": a.locked, "pw": LOCK_PW}));

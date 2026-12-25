@@ -160,7 +160,7 @@ fn standard(dir: &Path) -> Fixture {
 }
 
 fn ctl(t: &Tmp) -> Arc<Control> {
-    let c = Control::owned(CtlOptions { app: t.0.join("app"), sync: false, dpapi: false, relay: None });
+    let c = Control::owned(CtlOptions { app: t.0.join("app"), sync: false, dpapi: false, relay: None, roles: false });
     c.handle_value(json!({"cmd": "create", "dir": t.0.join("lib"), "name": "T", "password": "password1"})).unwrap();
     c
 }

@@ -467,9 +467,9 @@ pub fn archive_warning(s: &Session, now: u64) -> Option<String> {
         // The ordinary reason first (it was off), losing the computer last.
         return Some(format!(
             "{} {} {}",
-            trf!("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 PC가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", name, days),
+            trf!("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 기기가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", name, days),
             tr("그동안 그 기기만 확인한 원본은 이 기기에서 지우지 않고 남겨 둡니다."),
-            tr("그 컴퓨터를 정말 잃었을 때만 기기 목록에서 그 기기의 '연결 끊기'를 하세요.")
+            tr("정말 잃어버렸을 때만 기기 목록에서 그 기기의 '연결 끊기'를 하세요.")
         ));
     }
     let devs = s.info_devices();
@@ -482,8 +482,11 @@ pub fn archive_warning(s: &Session, now: u64) -> Option<String> {
     if backed {
         return None;
     }
-    let name = if archives[0].doc.name.is_empty() { tr("데스크톱").to_string() } else { archives[0].doc.name.clone() };
-    Some(format!("{} {}", trf!("원본은 보관 기기 '{0}'에만 있습니다. 그 컴퓨터를 잃으면 원본도 잃습니다.", name), tr("다른 컴퓨터에도 Gleanash를 설치해 연결하거나, 그 컴퓨터에서 백업을 설정하세요.")))
+    // A phone or tablet has no backup to set up.
+    let phone = archives[0].doc.kind == "ios";
+    let name = if !archives[0].doc.name.is_empty() { archives[0].doc.name.as_str() } else if phone { "iOS" } else { tr("데스크톱") };
+    let help = if phone { tr("컴퓨터에 Gleanash를 설치하고 이 스크랩북에 연결하면 모든 원본이 그 컴퓨터로 복사됩니다.") } else { tr("다른 컴퓨터에도 Gleanash를 설치해 연결하거나, 그 컴퓨터에서 백업을 설정하세요.") };
+    Some(format!("{} {help}", trf!("원본은 보관 기기 '{0}'에만 있습니다. 그 기기를 잃으면 원본도 잃습니다.", name)))
 }
 
 fn archive_notice(s: &Session, now: u64) {

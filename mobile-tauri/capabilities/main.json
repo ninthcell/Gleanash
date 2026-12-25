@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "main",
+  "description": "The app's page (local, embedded pages only). It may call the three commands of this app and listen to events, nothing else: no core:default and no plugin. gl carries the dispatcher's v1 envelope (docs/DESKTOP_IPC.md); shell carries what the shell itself does (the share sheet, cancellation, a file's token); stage takes a file's bytes. Events: gl:event (the dispatcher's), gl:shell (what was shared to the app is there).",
+  "platforms": ["iOS"],
+  "windows": ["main"],
+  "local": true,
+  "permissions": [
+    "allow-gl",
+    "allow-shell",
+    "allow-stage",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
+  ]
+}

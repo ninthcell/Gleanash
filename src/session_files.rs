@@ -190,6 +190,9 @@ impl Session {
         let kind = kind_of(which);
         let fk = self.item_of(id).map(|i| i.fk).filter(|k| !k.is_empty()).ok_or(tr("파일 키가 없습니다"))?;
         let fk = crypto::b64d(&fk).and_then(|b| crypto::key_from(&b)).ok_or(tr("파일 키가 없습니다"))?;
+        if kind == BlobKind::Original && self.is_cache() {
+            self.store.touch_original(id); // the ones not opened for the longest time go first (session_cache.rs)
+        }
         let src: Box<dyn ReadAt + Send + Sync> = match self.store.open_blob(id, kind) {
             Ok(gleanash_store::BlobData::File(f)) => Box::new(f),
             Ok(gleanash_store::BlobData::Mem(b)) => Box::new(b),
@@ -288,14 +291,7 @@ impl Session {
             return self.item_of(&id).map(|it| (it, true)).ok_or_else(|| tr("항목이 없습니다").into());
         }
         self.attach_video_frame(&id, &mut file, path);
-        match self.commit_new_file(&id, stem, file, folder, url) {
-            Ok(it) => Ok((it, false)),
-            Err(e) => {
-                let _ = self.store.drop_blob(&id, BlobKind::Original);
-                let _ = self.store.drop_blob(&id, BlobKind::Thumb);
-                Err(e)
-            }
-        }
+        self.commit_new_file(&id, stem, file, folder, url).map(|it| (it, false))
     }
 
     /// Seal `made` (bytes, width, height, palette, shares) as the preview of new item `id` and record it in

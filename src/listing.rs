@@ -22,6 +22,9 @@ pub enum View {
     Trash,
     Folder(String),
     Tag(String),
+    /// On a cache: what is only on this device. [`select`] shows all here; the dispatcher knows which (`Model::list`).
+    #[serde(rename = "onlyhere")]
+    OnlyHere,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug, Default)]

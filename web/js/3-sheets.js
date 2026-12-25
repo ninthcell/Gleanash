@@ -187,8 +187,8 @@ function tagInput(container, initial, onChange, onEdit, opts = {}) {
   const draw = () => {
     const removable = editing();
     chips.innerHTML = tags.map((t, i) => removable
-      ? `<button class="chip tag st" data-i="${i}" aria-label="${esc(t)} ✕">${esc(t)}<span class="x">${ico("close")}</span></button>`
-      : `<span class="chip tag">${esc(t)}</span>`).join("") +
+      ? `<button class="chip tag st" data-i="${i}" aria-label="${esc(t)} ✕"><span class="ct">${esc(t)}</span><span class="x">${ico("close")}</span></button>`
+      : `<span class="chip tag"><span class="ct">${esc(t)}</span></span>`).join("") +
       (compact && !removable ? `<button class="chip add st" data-r="add">${ico("plus")}${t("태그")}</button>` : "");
     chips.querySelectorAll("[data-i]").forEach((b) => {
       b.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the field focused
@@ -198,7 +198,7 @@ function tagInput(container, initial, onChange, onEdit, opts = {}) {
     if (ab) ab.onclick = () => { edit.hidden = false; container.classList.add("editing"); draw(); input.focus(); };
     const q = cleanTag(input.value).toLowerCase();
     const list = all.filter((t) => !tags.includes(t) && (!q || t.toLowerCase().includes(q))).slice(0, 12);
-    sug.innerHTML = list.map((t) => `<button class="chip st" data-s="${esc(t)}">${ico("tag")}${esc(t)}</button>`).join("");
+    sug.innerHTML = list.map((t) => `<button class="chip st" data-s="${esc(t)}">${ico("tag")}<span class="ct">${esc(t)}</span></button>`).join("");
     sug.querySelectorAll("[data-s]").forEach((b) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); add(b.dataset.s); }));
   };
   const add = (raw) => {
@@ -272,16 +272,16 @@ function openFolderPicker(selected, onDone, title = t("폴더"), partial = []) {
 
 // ------------------------------------------------------------------ the web address of an item
 /**
- * "원본 링크에서 보기" for address `u`, "" when it is no web address: in Gleanash Go a link into a new tab; in the desktop
+ * "원본 링크에서 보기" for address `u`, "" when it is no web address: in Gleanash Go a link into a new tab; in a native
  * app (its window never follows links) a button that has the shell open the default browser (the click handler below).
  */
 function sourceLink(u, cls) {
   if (!webUrl(u)) return "";
   const body = `${ico("link")}<span>${t("원본 링크에서 보기")}</span>`;
-  return DESK() ? `<button type="button" class="${cls} src-link" data-src-url="${esc(u)}">${body}</button>`
+  return NATIVE() ? `<button type="button" class="${cls} src-link" data-src-url="${esc(u)}">${body}</button>`
     : `<a class="${cls} src-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
 }
-/** The default browser opens `u` (desktop). A refusal is said: an address naming a variable of this computer (`%NAME%`). */
+/** The default browser opens `u` (a native app). A refusal is said: an address naming a variable of this computer (`%NAME%`). */
 const openSource = (u) => DS.openUrl(u).catch((e) => toast(e.message, "err"));
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest("[data-src-url]");
@@ -339,6 +339,7 @@ async function shareItem(it) {
       toast(t("클립 구간이 아니라 원본 전체를 공유합니다"));
       it = o;
     }
+    if (NATIVE() && it.ext !== "url") return void (await appShareOut(it)); // 5k-app.js
     if (it.ext !== "url" && navigator.canShare) {
       const blob = await originalBlobFetched(it);
       const file = new File([blob], itemFileName(it), { type: blob.type });
@@ -512,7 +513,7 @@ function infoHtml(it, desk = false) {
     ${rest}
     <div class="actions" style="margin-top:0">
       <div class="i-src wide${paper ? " pair" : ""}" id="i-src">${sourceLink(it.url, srcClass(it, false))}${paper ? refindBtnHtml(it, "btn st", "i-refind") : ""}</div>
-      ${!isLink(it) && !it.board ? `<button class="btn st" id="i-save">${ico("download")}${esc(it.clip ? clipOutLabel(it, "save") : t("저장"))}</button>` : ""}
+      ${!isLink(it) && !it.board && !NATIVE() /* (the share sheet has "save") */ ? `<button class="btn st" id="i-save">${ico("download")}${esc(it.clip ? clipOutLabel(it, "save") : t("저장"))}</button>` : ""}
       ${it.deleted ? `<button class="btn st" id="i-restore">${ico("restore")}${t("복원")}</button><button class="btn danger st" id="i-del">${ico("trash")}${t("영구 삭제")}</button>`
                    : `<button class="btn st" id="i-trash">${ico("trash")}${t("휴지통")}</button>`}
     </div>`;
@@ -947,7 +948,7 @@ function bindSheetDrag(sh, opts = {}) {
   // a wheel / trackpad scroll in the half sheet opens it fully
   if (twoStops) sh.addEventListener("wheel", (e) => { if (e.deltaY > 0 && !sh.classList.contains("full")) set(true); }, { passive: true });
   // A phone's keyboard coming up (the page shrinks, or the visual viewport over it) over a field being typed in.
-  const onResize = () => { relayout(); if (twoStops) reveal(); };
+  const onResize = () => { relayout(); reveal(); };
   window.addEventListener("resize", onResize);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", onResize);
   return {

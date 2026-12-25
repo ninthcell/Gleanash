@@ -600,6 +600,36 @@ try {
   check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); const want = Math.min(s.clientWidth, Math.floor((s.clientHeight - 176) / (792 / 612))); return Math.abs(r.width - want) <= 1; })()`, 8000), "a width change (a turn) refits the height fit");
   await t.s("Emulation.setDeviceMetricsOverride", { width: 430, height: 860, deviceScaleFactor: 1, mobile: false });
   check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.width - s.clientWidth) <= 1; })()`, 8000), "a narrow portrait touch window fits the width instead");
+  // A phone with a status bar and a home bar: the frame leaves the room the bars take there before the first page and after the
+  // last, and a page gone to begins under them. On its side there is less to leave, and the beginning stays the beginning.
+  const bars = async (top, bottom, width, height) => {
+    await t.s("Emulation.setSafeAreaInsetsOverride", { insets: { top, right: 0, bottom, left: 0 } });
+    await t.s("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  };
+  const ends = `(() => { const s = document.getElementById("scroll"), p = [...document.querySelectorAll("#pages .pg")].map((x) => x.getBoundingClientRect()); return { first: Math.round(p[0].top), fifth: Math.round(p[4].top), under: Math.round(s.clientHeight - p[p.length - 1].bottom), w: Math.round(p[0].width), at: Math.round(s.scrollTop) }; })()`;
+  const covered = () => t.js(`({ top: Math.round(document.querySelector(".viewer .vtop").getBoundingClientRect().bottom), bottom: Math.round(innerHeight - document.querySelector("#v-pdf").getBoundingClientRect().top) })`);
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await bars(62, 34, 402, 874);
+  check(await funtil(tsid, `(({ first, w }) => first === 125 && w === 402)(${ends})`, 8000), "a status bar: the first page begins under the bar of buttons", [await fev(tsid, ends), await covered()]);
+  const up = await covered();
+  check(up.top <= 125 - 8 && up.top > 88 && up.bottom <= 106 - 8 && up.bottom > 88, "…which ends 8 px before it, as the PDF's bar does under the last page", up);
+  await t.js(`S.viewerPdf.goto({ page: 5, offset: 0 })`);
+  const fifth = await fev(tsid, ends), told = await t.js(`S.viewerPdf.get()`);
+  check(Math.abs(fifth.fifth - 125) <= 1 && told.page === 5 && told.offset < 0.01, "a page gone to begins there too, and is the page the bar names", [fifth, told]);
+  const cut = await fev(tsid, `(() => { const s = document.getElementById("scroll"), at = s.scrollTop + document.querySelectorAll("#pages .pg")[4].getBoundingClientRect().top - 125; s.scrollTop = Math.floor(at); return at - Math.floor(at); })()`);
+  check(cut > 0.6 && (await t.js(`S.viewerPdf.get()`)).page === 5, "…also where the scroll position is cut to whole pixels (Safari)", [cut, await t.js(`S.viewerPdf.get()`)]);
+  await fev(tsid, `(() => { const s = document.getElementById("scroll"); s.scrollTop = s.scrollHeight; return true; })()`);
+  check((await fev(tsid, ends)).under === 106, "the last page ends over the PDF's bar", await fev(tsid, ends));
+  await t.js(`S.viewerPdf.goto({ page: 5, offset: 0.5 })`);
+  const still = await fev(tsid, ends);
+  await bars(62, 0, 402, 874);
+  check(await funtil(tsid, `document.getElementById("pages").style.paddingBottom === "88px"`, 8000), "a browser's bar comes in at the bottom");
+  const same = await fev(tsid, ends);
+  check(same.at === still.at && same.w === still.w, "…and nothing on the screen moves", [still, same]);
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0 })`);
+  await bars(0, 20, 874, 402);
+  check(await funtil(tsid, `(({ first, at, w }) => first === 88 && at === 0 && w < 402)(${ends})`, 8000), "turned at the beginning: still the beginning, under bars that take less", await fev(tsid, ends));
+  await t.s("Emulation.setSafeAreaInsetsOverride", { insets: {} });
   await closeViewer();
   await t.s("Emulation.setTouchEmulationEnabled", { enabled: false });
 

@@ -2,7 +2,7 @@
 //! computer user" option: the library key ring sealed to this device and
 //! user, so a start with the system (`--background`) can open the library
 //! without asking. Windows: DPAPI for the current user, a file under
-//! `keys/`. macOS: a Keychain item (`src/keychain.rs`). Trade-off (stated
+//! `keys/`. macOS and iOS: a Keychain item (`src/keychain.rs`). Trade-off (stated
 //! in the UI): any program running as this user can then open the library
 //! without the password. Off = the password is asked at every start, and a
 //! background start waits in the tray, locked, until it is entered.
@@ -22,8 +22,9 @@ pub fn app_dir() -> Option<PathBuf> {
     Some(dirs::config_dir()?.join("Gleanash"))
 }
 
+/// The name of a library folder in the app's own files (sync state, membership) and in the key vault.
 pub(crate) fn path_hash(dir: &Path) -> String {
-    let p = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    let p = gleanash_store::lasting_path(dir);
     let mut h: u64 = 1469598103934665603;
     for b in p.to_string_lossy().to_lowercase().bytes() {
         h = (h ^ b as u64).wrapping_mul(1099511628211);
@@ -50,7 +51,7 @@ pub trait KeyVault: Send + Sync {
 }
 
 /// What the vault keeps next to the secret (the Windows key file as a whole; the Keychain item's value).
-#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos", target_os = "ios")), allow(dead_code))]
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(crate) struct Remembered {
     pub lib: String,
@@ -63,11 +64,11 @@ pub fn vault() -> &'static dyn KeyVault {
     {
         &DpapiFiles
     }
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     {
         crate::keychain::default_vault()
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
     {
         &NoVault
     }
@@ -89,14 +90,14 @@ pub fn forget(lib_dir: &Path) {
     vault().erase(&path_hash(lib_dir));
 }
 
-/// Every remembered library key of this app on this computer (Windows: the `keys` folder; macOS: every Keychain item of
-/// the app's service, in both keychains).
+/// Every remembered library key of this app on this device (Windows: the `keys` folder; macOS and iOS: every Keychain
+/// item of the app's service, on the Mac in both keychains).
 pub fn forget_all() -> Result<(), String> {
     vault().erase_all()
 }
 
-/// A key vault exists here (Windows: DPAPI, macOS: the Keychain).
-pub const AVAILABLE: bool = cfg!(any(windows, target_os = "macos"));
+/// A key vault exists here (Windows: DPAPI, macOS and iOS: the Keychain).
+pub const AVAILABLE: bool = cfg!(any(windows, target_os = "macos", target_os = "ios"));
 
 /// The Windows vault: a DPAPI blob in `%APPDATA%\Gleanash\keys\<account>.bin` (the format it always had).
 #[cfg(windows)]
@@ -181,11 +182,11 @@ unsafe fn take(b: windows_sys::Win32::Security::Cryptography::CRYPT_INTEGER_BLOB
     v
 }
 
-/// Other systems (not Windows, not macOS) have no vault: the option is not offered.
-#[cfg(not(any(windows, target_os = "macos")))]
+/// Other systems (not Windows, macOS or iOS) have no vault: the option is not offered.
+#[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
 struct NoVault;
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
 impl KeyVault for NoVault {
     fn seal(&self, _: &str, _: &str, _: &[u8]) -> Result<(), String> {
         Err("not available on this system".into())

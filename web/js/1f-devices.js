@@ -31,6 +31,7 @@ function deviceIdEpoch(id) {
 }
 /** A device's platform as a user-facing word (never a raw id). */
 function deviceKindLabel(kind) {
+  if (kind === "ios") return "iOS";
   const ko = kind === "desktop" ? "데스크톱" : kind === "web" ? "웹" : "기기";
   return typeof t === "function" ? t(ko) : ko;
 }

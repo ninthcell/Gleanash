@@ -438,8 +438,8 @@ impl PlainCopies {
             return pc.clone();
         }
         let mut pc = PlainCopies::new(app, &temp_base());
-        // macOS has no earlier version that wrote `gleanash-open` / `gleanash-copy`: nothing to sweep.
-        if cfg!(target_os = "macos") || crate::dpapi::app_dir().as_deref() != Some(app) {
+        // Only Windows had an earlier version that wrote `gleanash-open` / `gleanash-copy`: elsewhere nothing to sweep.
+        if !cfg!(windows) || crate::dpapi::app_dir().as_deref() != Some(app) {
             pc.legacy.clear();
         } else {
             // The real profile: the shortcuts Windows made to its copies go with them.
@@ -527,7 +527,7 @@ impl PlainCopies {
     #[cfg(target_os = "macos")]
     fn prepare_root(&self) {
         if !self.root.exists() && std::fs::create_dir_all(&self.root).is_ok() {
-            let _ = crate::macshell::exclude_from_backup(&self.root);
+            let _ = crate::apple::exclude_from_backup(&self.root);
         }
     }
 

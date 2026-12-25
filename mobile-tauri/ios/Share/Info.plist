@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+  <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+  <key>CFBundleDisplayName</key><string>Gleanash</string>
+  <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+  <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
+  <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <!-- (the system's own words in the form, as "Cancel" beside a search, are in the phone's language then) -->
+  <key>CFBundleLocalizations</key>
+  <array><string>en</string><string>ko</string><string>ja</string><string>zh-Hans</string></array>
+  <key>GleanashAppGroup</key><string>$(GLEANASH_APP_GROUP)</string>
+  <key>NSExtension</key>
+  <dict>
+    <key>NSExtensionPointIdentifier</key><string>com.apple.share-services</string>
+    <key>NSExtensionPrincipalClass</key><string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
+    <key>NSExtensionAttributes</key>
+    <dict>
+      <key>NSExtensionActivationRule</key>
+      <dict>
+        <key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>1000</integer>
+        <key>NSExtensionActivationSupportsMovieWithMaxCount</key><integer>1000</integer>
+        <key>NSExtensionActivationSupportsFileWithMaxCount</key><integer>1000</integer>
+        <key>NSExtensionActivationSupportsWebURLWithMaxCount</key><integer>50</integer>
+        <key>NSExtensionActivationSupportsText</key><true/>
+      </dict>
+    </dict>
+  </dict>
+</dict>
+</plist>

@@ -294,6 +294,9 @@ pub struct Session {
     /// The sync engine and what it reports (sync.rs).
     pub(crate) live: crate::sync::LiveState,
     pub(crate) device: Mutex<String>,
+    /// The role a new device record of this device starts with: its last record's, else the one the person chose
+    /// (`LibSync::role`), else archive. A follow starts with an empty replica, so the record alone cannot tell.
+    own_role: Mutex<Role>,
     /// Lifted folders already told about, re-seals already tried.
     told: Mutex<HashSet<String>>,
     resealed: Mutex<HashSet<(String, Vec<Dot>)>>,
@@ -335,6 +338,7 @@ impl Session {
         let s = Arc::new_cyclic(|me| Session {
             clock: Mutex::new(Clock::new(dev.clone())),
             device: Mutex::new(store.rotated_on_open().map(|s| s.to_string()).unwrap_or_else(|| dev.clone())),
+            own_role: Mutex::new(crate::sync::LibSync::role_of(app, store.dir()).unwrap_or(Role::Archive)),
             store: Arc::new(store),
             me: me.clone(),
             app: app.to_path_buf(),
@@ -372,13 +376,18 @@ impl Session {
     /// Make a new library in an empty folder (§5.1): library id, library key,
     /// password bundle, the library record and this device.
     pub fn create(dir: &Path, app_data: &Path, name: &str, password: &str) -> Res<Arc<Session>> {
-        Session::create_with(dir, app_data, name, password, false)
+        Session::create_as(dir, app_data, name, password, None)
+    }
+
+    /// [`Session::create`] on a device whose role the person chose (`None`: an archive).
+    pub fn create_as(dir: &Path, app_data: &Path, name: &str, password: &str, role: Option<Role>) -> Res<Arc<Session>> {
+        Session::create_with(dir, app_data, name, password, false, role)
     }
 
     /// [`Session::create`] for a library that is filled before it is used (`newlib`: a new library from a
     /// backup or from another library): the folder is no library until [`Session::finish_building`].
     pub(crate) fn create_building(dir: &Path, app_data: &Path, name: &str, password: &str) -> Res<Arc<Session>> {
-        Session::create_with(dir, app_data, name, password, true)
+        Session::create_with(dir, app_data, name, password, true, None)
     }
 
     /// The library is whole: take the mark off the folder.
@@ -386,7 +395,7 @@ impl Session {
         self.store.finish_building().map_err(store_err)
     }
 
-    fn create_with(dir: &Path, app_data: &Path, name: &str, password: &str, building: bool) -> Res<Arc<Session>> {
+    fn create_with(dir: &Path, app_data: &Path, name: &str, password: &str, building: bool, role: Option<Role>) -> Res<Arc<Session>> {
         let dk: Key = crypto::random();
         let bundle = crypto::new_bundle(password, &dk);
         // The library id names its root's signing key (§13.9: no member can
@@ -400,6 +409,8 @@ impl Session {
         }
         .map_err(store_err)?;
         crate::member::new_root(app_data, dir, &lib, &dk, &ident)?;
+        // Before the first device record is made: a cache never says "archive", not even once.
+        crate::sync::LibSync::set_role(app_data, dir, role);
         let s = Session::new(store, vec![dk], app_data);
         let b = serde_json::to_value(&bundle).unwrap_or_default();
         let n = if name.trim().is_empty() { tr("내 스크랩북").to_string() } else { name.trim().to_string() };
@@ -444,11 +455,17 @@ impl Session {
     /// empty store with the library's id and password bundle. Everything
     /// else, the library record included, arrives from the peers.
     pub fn create_joined(dir: &Path, app_data: &Path, offer: &crate::pairing::JoinOffer, password: &str) -> Res<Arc<Session>> {
+        Session::create_joined_as(dir, app_data, offer, password, None)
+    }
+
+    /// [`Session::create_joined`] on a device whose role the person chose (`None`: an archive).
+    pub fn create_joined_as(dir: &Path, app_data: &Path, offer: &crate::pairing::JoinOffer, password: &str, role: Option<Role>) -> Res<Arc<Session>> {
         let ring = Session::open_offer(offer, password)?;
         let (e, cuts, fps) = crate::member::joined_epoch(&offer.extra);
         let start = gleanash_store::Start { epoch: e, cuts, fps, log: vec![] };
         let store = Store::create_in(dir, app_data, &offer.lib, &offer.keys, crate::hostid::store_options(), start).map_err(store_err)?;
         crate::member::joined(app_data, dir, &offer.lib, &ring, offer)?;
+        crate::sync::LibSync::set_role(app_data, dir, role);
         let s = Session::new(store, ring, app_data);
         s.ensure_device();
         s.refresh();
@@ -462,6 +479,12 @@ impl Session {
     /// calls may fsync: keep them off the window's thread.
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    /// `Ok`: every change made here so far is on the disk for good. A change answers before that, and also when the disk had
+    /// no room for it (it is in memory then and written once there is some): who deletes the source of an add asks here first.
+    pub fn settle(&self) -> Res<()> {
+        self.store.flush_now().map_err(|e| self.store.full().map_or_else(|| store_err(e), |f| crate::safety::full_text(&f, false)))
     }
 }
 
@@ -665,6 +688,11 @@ impl Session {
     pub(crate) fn item_of(&self, id: &str) -> Option<Item> {
         let s = lock(&self.shown);
         s.items.get(id).or_else(|| s.members.get(id)).cloned()
+    }
+    /// Something of [`Session::item_of`], without a copy of the whole.
+    pub(crate) fn peek<R>(&self, id: &str, f: impl FnOnce(&Item) -> R) -> Option<R> {
+        let s = lock(&self.shown);
+        s.items.get(id).or_else(|| s.members.get(id)).map(f)
     }
     pub(crate) fn info_devices(&self) -> Vec<DeviceRow> {
         lock(&self.shown).info.devices.clone()
@@ -1519,7 +1547,7 @@ impl Session {
 
     /// This device in the device list (§5.3), once per logical device; after a
     /// rotation the old entry moves to the new id. The local platform is
-    /// authoritative for `kind`: a stale record must not make this desktop
+    /// authoritative for `kind`: a stale record must not make this device
     /// show as a web client.
     pub(crate) fn ensure_device(&self) {
         let dev = self.store.device();
@@ -1538,10 +1566,10 @@ impl Session {
                 return Ok(ops);
             }
             // Never temporary: the public-PC mode is the web app's.
-            let mut d = DeviceDoc { name: computer_name(), kind: "desktop".into(), role: Role::Archive, created: now as i64, temp: 0 };
+            let mut d = DeviceDoc { name: computer_name(), kind: DEVICE_KIND.into(), role: self.own_role(), created: now as i64, temp: 0 };
             let mut base = MetaDoc::default();
             if let Some(m) = cur.clone() {
-                d = DeviceDoc { kind: "desktop".into(), ..DeviceDoc::from_meta(&m) };
+                d = DeviceDoc { kind: DEVICE_KIND.into(), ..DeviceDoc::from_meta(&m) };
                 base = m;
             } else if prev != dev {
                 if let Some(old) = self.meta_doc(&keys, rep, &prev) {
@@ -1552,6 +1580,7 @@ impl Session {
             if prev != dev && rep.record(&prev).is_some_and(|r| r.is_live()) {
                 ops.push(Op::Delete { id: prev.clone() });
             }
+            *lock(&self.own_role) = d.role;
             let m = d.to_meta(&base, &mut lock(&self.clock), now);
             if cur.as_ref() != Some(&m) {
                 ops.push(Op::Put { id: dev.clone(), kind: kind::DEVICE.into(), v: crypto::seal_record(&keys.dk, kind::DEVICE, &dev, &serde_json::to_vec(&m).unwrap_or_default()), k: None });
@@ -1579,7 +1608,7 @@ impl Session {
                 }
                 let base = cur.unwrap_or_default();
                 let (o, c) = (DeviceDoc::from_meta(&old), DeviceDoc::from_meta(&base));
-                let d = DeviceDoc { name: if o.name.is_empty() { c.name } else { o.name }, kind: "desktop".into(), role: o.role, created: if o.created != 0 { o.created } else { c.created }, temp: 0 };
+                let d = DeviceDoc { name: if o.name.is_empty() { c.name } else { o.name }, kind: DEVICE_KIND.into(), role: o.role, created: if o.created != 0 { o.created } else { c.created }, temp: 0 };
                 let m = d.to_meta(&base, &mut lock(&self.clock), now);
                 let mut ops = vec![Op::Delete { id: prev.to_string() }];
                 if m != base {
@@ -1642,12 +1671,26 @@ impl Session {
             if let Some(r) = role {
                 d.role = r;
             }
-            d.kind = "desktop".into();
+            d.kind = DEVICE_KIND.into();
             *m = d.to_meta(m, c, now);
             Ok(())
         })?;
         self.refresh();
         Ok(())
+    }
+
+    /// The role of this device as far as its own records and files tell (see `own_role`).
+    pub(crate) fn own_role(&self) -> Role {
+        *lock(&self.own_role)
+    }
+
+    /// Change this device's role, where the person chooses it (`control::Options::roles`). The engine follows the device
+    /// record (`Session::after_show`): a new archive starts to fetch every original; an archive that becomes a cache keeps
+    /// what it holds until another archive has it (`Machine::pin_on_demotion`).
+    pub fn set_role(&self, role: Role) -> Res<()> {
+        crate::sync::LibSync::set_role(&self.app, &self.dir(), Some(role));
+        *lock(&self.own_role) = role;
+        self.set_device("", Some(role))
     }
 
     // ---------------------------------------------------------------- user actions
@@ -1747,7 +1790,14 @@ impl Session {
             doc.set_cite(Some(cite.clone()), &mut c, now);
         }
         drop(c);
-        self.new_item(&id, &doc)?;
+        if let Err(e) = self.new_item(&id, &doc) {
+            // Its files are stored already (§6), and no record will ever name them.
+            if self.store.with(|rep| rep.record(&id).is_none()) {
+                let _ = self.store.drop_blob(&id, BlobKind::Original);
+                let _ = self.store.drop_blob(&id, BlobKind::Thumb);
+            }
+            return Err(e);
+        }
         // Shown as another entry if a copy arrived meanwhile.
         let shown = lock(&self.merger).view().shown_as(&id).unwrap_or(&id).to_string();
         self.item_of(&shown).ok_or_else(|| tr("항목이 없습니다").into())
@@ -1769,6 +1819,22 @@ impl Session {
         drop(c);
         self.new_item(&id, &doc)?;
         self.library().item(&id).cloned().ok_or_else(|| tr("항목이 없습니다").into())
+    }
+
+    /// [`Session::add_address`], or the entry outside locked folders that is this address already, as an add of a file that is
+    /// there: put into `folder` too, and out of the trash.
+    pub fn add_address_once(&self, url: &str, folder: Option<&str>) -> Res<Item> {
+        let url = link::tidy_url(url);
+        let tree = self.tree().0;
+        let folders: Vec<String> = folder.filter(|f| tree.folders.contains_key(*f)).map(String::from).into_iter().collect();
+        let same = |i: &&Item| i.vault.is_none() && i.url == url && crate::export::is_address(i);
+        let there = lock(&self.shown).items.values().find(same).map(|i| i.id.clone());
+        let Some(id) = there.filter(|_| tree.scope_of(&folders).is_none()) else { return self.add_address(&url, folders.first().map(String::as_str)) };
+        self.edit_items(&[id.clone()], &|d, c, now| {
+            dedupe::apply_add(d, &folders, &[], &url, c, now);
+            Ok(())
+        })?;
+        self.item_of(&id).ok_or_else(|| tr("항목이 없습니다").into())
     }
 
     /// Write the sealed preview and original of item `id`; the file fields.
@@ -2218,6 +2284,9 @@ pub mod session_files;
 #[path = "session_import.rs"]
 pub(crate) mod session_import;
 
+#[path = "session_cache.rs"]
+pub mod session_cache;
+
 impl Drop for Session {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
@@ -2430,7 +2499,13 @@ fn item_of(v: &merge::ItemView) -> Item {
     }
 }
 
+/// What this app is to the other devices: the `kind` of its device record and of its connections. (The web app's is "web".)
+pub const DEVICE_KIND: &str = if cfg!(target_os = "ios") { "ios" } else { "desktop" };
+
 pub fn computer_name() -> String {
+    #[cfg(target_os = "ios")]
+    return crate::ios::device_name();
+    #[cfg(not(target_os = "ios"))]
     std::env::var("COMPUTERNAME").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| tr("이 컴퓨터").into())
 }
 

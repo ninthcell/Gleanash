@@ -8,7 +8,7 @@ Transport and protocol: docs/DESKTOP_IPC.md §11.
 | Path | What |
 |---|---|
 | `src/lib.rs` | `Shell`: the dispatcher plus path grants, desktop settings (`desktop-beta.json`), one entry for every transport |
-| `src/proto.rs` | `gl://`: previews, originals with ranges, the envelope over `POST /ipc`; worker pool, cancellation |
+| `../shell/` | `gl://`: previews, originals with ranges, the envelope over `POST /ipc`; worker pool, cancellation; the page's origin and navigation rule (shared with the mobile shell) |
 | `src/app.rs` | Tauri: commands `gl`, `gl_json`, `shell`; events; window lifecycle; tray; exit |
 | `src/win.rs` | Windows: Run entry, session end, process tree, drag out |
 | `src/main.rs` | arguments, single instance, the run loop |

@@ -1,12 +1,15 @@
-//! macOS: the remembered library key ring in the Keychain. The
-//! [`KeyVault`] of this platform.
+//! macOS and iOS: the remembered library key ring in the Keychain. The
+//! [`KeyVault`] of these platforms.
 //!
 //! One generic password item per library folder: service `app.gleanash`, account = the folder's
 //! `path_hash` (the name the Windows key file has), value = the JSON of [`Remembered`] with the ring
-//! in `blob`. The item is for this Mac only: `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and
+//! in `blob`. The item is for this device only: `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` and
 //! `kSecAttrSynchronizable` false, so iCloud Keychain never carries it.
 //!
-//! Which keychain holds it. The data protection keychain (`kSecUseDataProtectionKeychain`) is tried
+//! iOS has the data protection keychain only. Its items stay when the app is deleted: the app clears them when it
+//! starts without any data of its own (`mobile-tauri`).
+//!
+//! Which keychain holds it on the Mac. The data protection keychain (`kSecUseDataProtectionKeychain`) is tried
 //! first; it needs the `application-identifier` entitlement of a team-signed app. An unsigned
 //! development build gets `errSecMissingEntitlement` (-34018) and falls back to the login keychain
 //! (file based). Reading looks in both, so an item written by either build is found. Every call
@@ -18,7 +21,8 @@
 use crate::dpapi::{KeyVault, Remembered};
 use security_framework::access_control::{ProtectionMode, SecAccessControl};
 use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
-use security_framework::os::macos::keychain::SecKeychain;
+#[cfg(target_os = "macos")]
+use security_framework::os::macos::keychain::{KeychainUserInteractionLock, SecKeychain};
 use security_framework::passwords::{delete_generic_password_options, generic_password, set_generic_password_options, PasswordOptions};
 use std::sync::Mutex;
 
@@ -33,17 +37,34 @@ const NOT_FOUND: i32 = -25300;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Store {
     DataProtection,
+    #[cfg(target_os = "macos")]
     Login,
 }
+
+/// The keychains of this system, in the order they are tried.
+#[cfg(target_os = "macos")]
+const STORES: &[Store] = &[Store::DataProtection, Store::Login];
+#[cfg(not(target_os = "macos"))]
+const STORES: &[Store] = &[Store::DataProtection];
 
 impl Store {
     fn name(self) -> &'static str {
         match self {
             Store::DataProtection => "data protection keychain",
+            #[cfg(target_os = "macos")]
             Store::Login => "login keychain",
         }
     }
 }
+
+/// While the value lives the Keychain shows no window.
+#[cfg(target_os = "macos")]
+fn no_window() -> Option<KeychainUserInteractionLock> {
+    SecKeychain::disable_user_interaction().ok()
+}
+/// iOS shows none for these items.
+#[cfg(not(target_os = "macos"))]
+fn no_window() {}
 
 pub struct Keychain {
     service: String,
@@ -89,6 +110,7 @@ impl Keychain {
     fn accounts(&self, store: Store) -> Vec<String> {
         let mut q = ItemSearchOptions::new();
         q.class(ItemClass::generic_password()).service(&self.service).load_attributes(true).limit(Limit::All);
+        #[cfg(target_os = "macos")]
         if store == Store::DataProtection {
             q.ignore_legacy_keychains();
         }
@@ -112,9 +134,10 @@ impl KeyVault for Keychain {
     fn seal(&self, account: &str, lib_id: &str, secret: &[u8]) -> Result<(), String> {
         let value = serde_json::to_vec(&Remembered { lib: lib_id.into(), blob: crate::crypto::b64e(secret) }).map_err(|e| e.to_string())?;
         let _g = self.gate.lock().unwrap_or_else(|e| e.into_inner());
-        let _ui = SecKeychain::disable_user_interaction().ok();
+        let _ui = no_window();
         let used = match self.put(account, &value, Store::DataProtection) {
             Ok(()) => Store::DataProtection,
+            #[cfg(target_os = "macos")]
             Err(e) if e.code() == MISSING_ENTITLEMENT => {
                 eprintln!("keychain: the data protection keychain needs a team-signed app (-34018); using the login keychain");
                 match self.put(account, &value, Store::Login) {
@@ -131,8 +154,8 @@ impl KeyVault for Keychain {
 
     fn unseal(&self, account: &str, lib_id: &str) -> Option<Vec<u8>> {
         let _g = self.gate.lock().unwrap_or_else(|e| e.into_inner());
-        let _ui = SecKeychain::disable_user_interaction().ok();
-        for store in [Store::DataProtection, Store::Login] {
+        let _ui = no_window();
+        for &store in STORES {
             match self.get(account, store) {
                 Ok(v) => {
                     eprintln!("keychain: read the library key from the {}", store.name());
@@ -150,8 +173,8 @@ impl KeyVault for Keychain {
 
     fn erase(&self, account: &str) {
         let _g = self.gate.lock().unwrap_or_else(|e| e.into_inner());
-        let _ui = SecKeychain::disable_user_interaction().ok();
-        for store in [Store::DataProtection, Store::Login] {
+        let _ui = no_window();
+        for &store in STORES {
             match delete_generic_password_options(self.options(account, store)) {
                 Ok(()) => eprintln!("keychain: removed the library key from the {}", store.name()),
                 Err(e) if e.code() == NOT_FOUND || e.code() == MISSING_ENTITLEMENT => {}
@@ -166,16 +189,16 @@ impl KeyVault for Keychain {
 }
 
 impl Keychain {
-    /// Every item of this service, in the data protection keychain and the login keychain. Whatever stays is in the `Err`.
+    /// Every item of this service, in every keychain. Whatever stays is in the `Err`.
     fn erase_every_item(&self) -> Result<(), String> {
-        for store in [Store::DataProtection, Store::Login] {
+        for &store in STORES {
             for account in self.accounts(store) {
                 self.erase(&account);
             }
         }
         let _g = self.gate.lock().unwrap_or_else(|e| e.into_inner());
-        let _ui = SecKeychain::disable_user_interaction().ok();
-        let left: Vec<String> = [Store::DataProtection, Store::Login].iter().flat_map(|s| self.accounts(*s).into_iter().map(move |a| format!("{} ({})", a, s.name()))).collect();
+        let _ui = no_window();
+        let left: Vec<String> = STORES.iter().flat_map(|s| self.accounts(*s).into_iter().map(move |a| format!("{} ({})", a, s.name()))).collect();
         if left.is_empty() {
             Ok(())
         } else {
@@ -198,7 +221,31 @@ pub(crate) fn default_vault() -> &'static Keychain {
     })
 }
 
-#[cfg(test)]
+/// iOS: the half of this device's value (`hostid.rs`) that is kept here: random, made at the first call, an item for this
+/// device only. `None`: it cannot be read or written now.
+#[cfg(target_os = "ios")]
+pub(crate) fn device_value(make: impl FnOnce() -> String) -> Option<String> {
+    let k = Keychain::with_service("app.gleanash.device");
+    match k.get("value", Store::DataProtection) {
+        Ok(v) => String::from_utf8(v).ok().filter(|v| !v.is_empty()),
+        Err(e) if e.code() == NOT_FOUND => {
+            let v = make();
+            match k.put("value", v.as_bytes(), Store::DataProtection) {
+                Ok(()) => Some(v),
+                Err(e) => {
+                    eprintln!("keychain: keeping this device's value failed: {e}");
+                    None
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("keychain: reading this device's value failed: {e}");
+            None
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
 

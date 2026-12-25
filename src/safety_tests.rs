@@ -1142,7 +1142,7 @@ fn a_new_device_after_a_disconnect_joins_without_forward_links() {
     let offer = JoinOffer { lib: a.lib_id(), relay: String::new(), keys: a.store().keys().unwrap(), extra, ident: Some(id.stored().to_vec()) };
     assert!(Session::create_joined(&t.lib("no"), &t.lib("no-app"), &offer, "wrong password").is_err());
     // The app's join asks the password the same way first (`open::join`).
-    let j = crate::open::join(&t.lib("j-app"), &t.lib("j"), "", false, "AAAA-BBBB-CCCC", pw, Some(offer.clone()), None);
+    let j = crate::open::join(&t.lib("j-app"), &t.lib("j"), "", false, "AAAA-BBBB-CCCC", pw, None, Some(offer.clone()), None);
     assert!(matches!(j, crate::open::Opened::Ready(_)), "the right password joins");
     drop(j);
     let c = Session::create_joined(&t.lib("c"), &t.lib("c-app"), &offer, pw).unwrap();

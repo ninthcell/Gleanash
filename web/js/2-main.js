@@ -6,11 +6,34 @@
 // layout (7-desktop.js) uses the same grid, list model, sheets and data source
 // in a wide window.
 let gridEl, mainEl;
-/** The desktop layout is in use (the Tauri shell). */
+/** The desktop layout is in use (the Windows and Mac apps). */
 const DESK = () => !!(DS && DS.caps.desktop);
+/** A native app: the library is its backend's, and nothing of a browser (its storage, the service worker, installing) applies. */
+const NATIVE = () => !!(DS && DS.kind === "tauri");
+/** The iPhone app: the phone's screens on the native backend (5k-app.js). */
+const APP = () => NATIVE() && !DESK();
 /** What the grid scrolls in: the window on the phone, the grid's own pane on the desktop. */
 const scroller = () => (DESK() ? $("#main") : null);
 const scrollTop0 = () => { const s = scroller(); if (s) s.scrollTop = 0; else window.scrollTo(0, 0); };
+
+/**
+ * An iPhone on its side asks for the same room at both ends of the screen, though the camera is at one of them. Which one, says
+ * the way it was turned: the other end is used too (style.css, --safe-l and --safe-r). A device that asks for different room at
+ * its two ends is taken at its word, as the iPhone app does itself (mobile-tauri/ios/App/Glue.swift, `Ends`).
+ */
+function cameraSide() {
+  const root = document.documentElement, was = root.dataset.camera;
+  delete root.dataset.camera;
+  if (Math.abs(window.orientation) === 90) { // (iOS and Android only)
+    const css = getComputedStyle(root), [l, r] = ["--safe-l", "--safe-r"].map((k) => parseFloat(css.getPropertyValue(k)) || 0);
+    if (l && l === r) root.dataset.camera = window.orientation === 90 ? "left" : "right";
+  }
+  return root.dataset.camera !== was;
+}
+cameraSide();
+window.addEventListener("resize", cameraSide);
+// Which way it was turned is known a moment after the new size: what is laid out by the size is laid out again.
+window.addEventListener("orientationchange", () => { if (cameraSide()) window.dispatchEvent(new Event("resize")); });
 
 function renderShell() {
   if (DESK()) return renderDeskShell(); // 7-desktop.js
@@ -44,14 +67,23 @@ function renderShell() {
   $("#dir-picker").onchange = (e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) webFolderImport(files).catch((err) => toast(err.message, "err")); };
 }
 
-/** A right swipe on the grid opens the folder drawer (the phone's navigation). */
+/** The listeners of the shell on screen (it is drawn anew after a login). */
+let drawerSwipe = null;
+/**
+ * A right swipe on the grid opens the folder drawer (the phone's navigation). Not from the screen's left edge: that is the
+ * browser's own back gesture. The iPhone app has none, so there a swipe from the edge opens the drawer as well, all the way
+ * down the screen: over the toolbar and under a short list too.
+ */
 function bindDrawerSwipe() {
+  if (drawerSwipe) drawerSwipe.abort();
+  drawerSwipe = new AbortController();
+  const { signal } = drawerSwipe, on = APP() ? document : mainEl;
   let sx = 0, sy = 0, sw = false;
-  mainEl.addEventListener("touchstart", (e) => {
-    // Not from the screen's left edge: that is the browser's own back gesture.
-    if (DESK() || layers.length || S.selecting || e.touches.length !== 1 || e.touches[0].clientX < 24) { sw = false; return; }
-    sw = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-  }, { passive: true });
+  on.addEventListener("touchstart", (e) => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    sw = !DESK() && !layers.length && !S.selecting && e.touches.length === 1 && mainEl.isConnected && (x < 24 ? APP() : mainEl.contains(e.target));
+    sx = x; sy = y;
+  }, { passive: true, signal });
   // A horizontal gesture is ours: stop the browser's own swipe (the back
   // gesture on a phone's left edge, overscroll) while it is still ours.
   mainEl.addEventListener("touchmove", (e) => {
@@ -61,13 +93,13 @@ function bindDrawerSwipe() {
       e.preventDefault();
     }
   }, { passive: false });
-  mainEl.addEventListener("touchend", (e) => {
+  on.addEventListener("touchend", (e) => {
     if (!sw) return;
     sw = false;
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
     if (dx > 64 && dx > Math.abs(dy) * 1.3 && Math.abs(dy) < 90) openDrawer();
-  });
-  mainEl.addEventListener("touchcancel", () => { sw = false; });
+  }, { signal });
+  on.addEventListener("touchcancel", () => { sw = false; }, { signal });
 }
 window.addEventListener("scroll", () => { if (!DESK()) visibleSoon(); }, { passive: true });
 
@@ -179,7 +211,7 @@ function renderBar() {
   }
   const title = viewName();
   head.innerHTML = `${S.view !== "all" ? `<button class="back st" id="b-allview">${ico("back")}${esc(viewName("all"))}</button>` : ""}
-    <h1 id="lh-h1">${esc(title)}</h1>${L.demo ? demoPillHtml() : syncIndicatorHtml()}${publicPcUnsentHtml()}`; // (the demo has no sync status: its pill stands there)
+    <h1 id="lh-h1">${esc(title)}</h1>${DS.isDemo() ? demoPillHtml() : syncIndicatorHtml()}${publicPcUnsentHtml()}`; // (the demo has no sync status: its pill stands there)
   const allv = $("#b-allview");
   if (allv) allv.onclick = () => setView("all");
   const bs = $("#b-sync");
@@ -201,10 +233,11 @@ function renderBar() {
   dock.innerHTML = ""; // no bottom bar: only the selection actions use the dock (above)
 }
 
-/** The add button: the file picker (phone) or the shell's file dialog (desktop). */
+/** The add button: the file picker (phone; the iPhone app: the system's photo picker) or the shell's file dialog (desktop). */
 function pickAndAdd() {
   if (DESK()) return deskPickFiles(); // 7-desktop.js
   if (publicAddRefused()) return;
+  if (APP()) return void appPickPhotos(); // 5k-app.js
   $("#picker").click();
 }
 
@@ -267,18 +300,19 @@ function onSourceEvent(ev) {
   } else if (ev.t === "sync") {
     renderSyncIndicator();
     renderSyncSheet();
-    if (DESK()) deskSyncChanged();
+    if (DESK()) deskSyncChanged(); else if (NATIVE()) appSyncChanged();
   } else if (ev.t === "member") onMemberChanged();
   else if (ev.t === "notice" && ev.text) toast(ev.text);
   else if (ev.t === "blob") reloadThumb(ev.id);
   else if (DESK()) deskEvent(ev);
+  else if (NATIVE()) appEvent(ev);
 }
 
 const emptyHtml = (icon, body) => `<div class="empty"><span class="em">${ico(icon)}</span>${body}</div>`;
 function renderContent() {
   const c = $("#content");
   // The direct connection card stays on the library's screen until it is closed (5h-lanhelp.js).
-  const lanCard = !DESK() && !S.selecting && S.view !== "tags" && S.view !== "trash" ? lnaCardHtml() : "";
+  const lanCard = !NATIVE() && !S.selecting && S.view !== "tags" && S.view !== "trash" ? lnaCardHtml() : "";
   if (S.view === "tags") {
     const tags = tagCounts();
     c.innerHTML = tags.length
@@ -296,14 +330,14 @@ function renderContent() {
     return;
   }
   if (!S.list.length && S.view === "onlyhere" && !S.search) { // every one of them has gone to an archive
-    c.innerHTML = lanCard + emptyHtml("check", `<p id="oh-empty">${esc(t("모두 PC로 넘어갔습니다"))}</p>`);
+    c.innerHTML = lanCard + emptyHtml("check", `<p id="oh-empty">${esc(t("모두 보관 기기로 넘어갔습니다"))}</p>`);
     if (lanCard) bindLanCard(c);
     gridEl = null; emptyKey = LM.key;
     return;
   }
   if (!S.list.length) {
     const msg = S.search ? t("검색 결과가 없습니다") : S.view === "trash" ? t("휴지통이 비어 있습니다") : t("아직 항목이 없습니다");
-    const hint = DESK() ? t("파일을 창에 끌어다 놓거나 Ctrl+V로 붙여넣을 수 있습니다") : t("다른 앱에서 <b>공유 → Gleanash Go</b>로도 저장할 수 있습니다");
+    const hint = DESK() ? t("파일을 창에 끌어다 놓거나 Ctrl+V로 붙여넣을 수 있습니다") : NATIVE() ? t("다른 앱에서 <b>공유 → Gleanash</b>로도 저장할 수 있습니다") : t("다른 앱에서 <b>공유 → Gleanash Go</b>로도 저장할 수 있습니다");
     c.innerHTML = lanCard + emptyHtml(S.view === "trash" ? "trash" : S.search ? "search" : "image", `<p>${msg}</p>${
       !S.search && S.view !== "trash" ? `<button class="btn primary st" id="empty-up">${ico("plus")}${t("사진 올리기")}</button>${publicPc() ? `<p class="note-line" id="pub-add-why" hidden>${esc(publicAddWhy())}</p>` : ""}${
         // An empty library on the desktop: bring an Eagle library in (7b-eagle.js).
@@ -320,7 +354,7 @@ function renderContent() {
   if (S.view === "trash") trashBar = `<div class="trash-bar"><button class="chip danger st" id="empty-trash">${ico("trash")}${t("휴지통 비우기")}</button></div>`;
   const banners = DESK() ? deskBannersHtml() : ""; // old folder passwords (7-desktop.js)
   // The view of the originals only on this device: what its sign means, in one line.
-  const onlyBar = S.view === "onlyhere" ? `<p class="note-line oh-note" id="oh-view-note">${withIcon(t("{0} 표시가 있는 사진은 보관 PC가 받아 갈 때까지 이 기기에만 있습니다.", ONLY_HERE_MARK))}</p>` : "";
+  const onlyBar = S.view === "onlyhere" ? `<p class="note-line oh-note" id="oh-view-note">${withIcon(t("{0} 표시가 있는 사진은 보관 기기가 받아 갈 때까지 이 기기에만 있습니다.", ONLY_HERE_MARK))}</p>` : "";
   const above = lanCard + banners + trashBar + onlyBar;
   const bindAbove = () => {
     if (banners) bindBanners(c);
@@ -756,10 +790,10 @@ function cardExtras(it) {
   return `${cardBadge(it)}<div class="name">${esc(it.name)}</div><div class="check"></div>${cardLink(it)}${cardMarks(it)}`;
 }
 /**
- * Only on this device: originals added here that no archive has confirmed yet, from the web app's sync state
- * (updateLocalOnly). A warning about the browser's best-effort storage, so the desktop (an archive) never shows it.
+ * Only on this device: originals added to a cache that no archive has confirmed yet (the web app's sync state,
+ * updateLocalOnly; the iPhone app's sync status). An archive never shows it.
  */
-const cardOnlyHere = (it) => !DESK() && recordsOf(it).some((id) => L.onlyHere.has(id));
+const cardOnlyHere = (it) => { const here = DS.onlyHere(); return here.size > 0 && recordsOf(it).some((id) => here.has(id)); };
 /**
  * The card marks: round state marks top left, and the rating as small stars bottom right. "Only on this device" is
  * always drawn (the original is at risk until an archive has it, whatever the view option says); the rest

@@ -1,8 +1,9 @@
 # Desktop command surface (IPC), version 1
 
-The desktop's one command surface: typed requests and responses, events, and
-decrypted files as streams. The Tauri app exposes it to the page (§11) and
-to desktop integration tests over stdin with an isolated test profile.
+The native app's one command surface: typed requests and responses, events, and
+decrypted files as streams. The desktop app exposes it to its page (§11) and
+to integration tests over stdin with an isolated test profile; the iPhone app
+exposes a part of it to its page (§12).
 
 | Piece | Where |
 |---|---|
@@ -14,14 +15,16 @@ to desktop integration tests over stdin with an isolated test profile.
 | stdin transport (tests only) | `desktop-tauri/src/control_stdin.rs` |
 | Unit tests | `src/control_tests.rs` (`cargo test -p gleanash --lib control`) |
 | Tauri transport, `gl://` protocol, window, tray (§11) | `desktop-tauri/` (`gleanash-desktop`) |
+| The same for iPhone and iPad (§12) | `mobile-tauri/` (`gleanash-mobile`) |
 
 ## 1. Dispatcher and test transport
 
-- `Control::owned(Options { app, sync, dpapi, relay })`: the dispatcher
+- `Control::owned(Options { app, sync, dpapi, relay, roles })`: the dispatcher
   opens, creates, joins and closes the library itself, starts its sync engine
   (`sync`), keeps the key for the Windows account if the setting says so
-  (`dpapi`), and receives every reply of the session. This is the Tauri shell's
-  mode and the unit tests' (with `sync: false, dpapi: false` and an `app`
+  (`dpapi`), lets the person choose this device's role (`roles`: the iPhone app;
+  a computer is always an archive), and receives every reply of the session. This
+  is the Tauri shells' mode and the unit tests' (with `sync: false, dpapi: false` and an `app`
   folder of their own: tests never touch `%APPDATA%\Gleanash`).
 - The stdin transport requires both `GLEANASH_TEST_CONTROL=1` and a separate
   `GLEANASH_APPDATA` folder. It reads JSON request lines and writes answers
@@ -125,6 +128,7 @@ JSON **without `fk`**, plus `file` (it has an original of its own: not an addres
 not downloaded), `vault` (the locked folder it is in), `siblings` (concurrent versions shown merged, if any).
 Items carry no "only on this device" flag: that card sign warns about the browser's best-effort storage and is the
 web app's alone; the desktop keeps only the counts (`sync.local_only`, `erase_info.local_only`) for its warnings.
+On a native `cache` the sync status names them (`only_here.ids`).
 `palette_w` is the share of each `palette` colour in percent (absent when not recorded).
 `cite` is a paper item's metadata (`gleanash_core::cite::Cite`: `type?, title?, author?: [{family?, given?, literal?}], more?, issued?, container?, volume?, issue?, page?, publisher?, doi?, arxiv?, pmcid?, abstract?, pdf?, src?`; empty fields are absent, and it is absent on items without one).
 `taken` is the date taken from the item's own metadata (wall clock where it was taken
@@ -139,8 +143,8 @@ Folders are `{id, name, parent, color, created, locked, open}`.
 | `hello` | – | `{v, app, version, owned}` |
 | `status` | – | `{state: "closed"\|"locked"\|"open", loaded, name, items, dir, error, demo}` (`demo`: the open library is the demo). Tauri shell on macOS only: while `state` is `closed` and the last scrapbook folder could not be found at the start (its security-scoped bookmark does not resolve), also `missing: {dir, volume, name}`; the page shows the "cannot be found" screen. The shell ops `library_retry` (resolve and open again; `{missing}`) and `library_missing_clear` belong to that screen |
 | `open` | `dir?` (default: the last library), `password` ("" = the remembered key) | `{name}`; `password_needed` / `wrong_password` keep the folder in state `locked` |
-| `create` | `dir`, `name`, `password` (≥ 8 characters) | `{name}` |
-| `join` | `dir`, `code` (12 characters, dashes optional), `relay?` (default: the setting), `password`, `role?` (accepted and ignored: a desktop device is always an archive) | `{name}`; after `wrong_password` the same code may be retried (the bundle it brought is kept) |
+| `create` | `dir`, `name`, `password` (≥ 8 characters), `role?` (as in `join`) | `{name}` |
+| `join` | `dir`, `code` (12 characters, dashes optional), `relay?` (default: the setting), `password`, `role?` (`archive`\|`cache`: what this device becomes, where the person chooses it, `Options::roles`; absent: an archive. Ignored on the desktop, which is always one) | `{name}`; after `wrong_password` the same code may be retried (the bundle it brought is kept) |
 | `close` | `forget?` (default false) | `null`; event `closed`. `forget`: also stop opening automatically on this Windows account (the library's remembered key is deleted and the `remember_key` setting goes off, so the next start asks the password); no effect on the demo |
 | `demo` | – | `{name}`: the sample library (also available via `--demo`) as a real library in `%TEMP%\gleanash-demo\<pid>-<time>\library`, with its own app data beside it (`app\`: the profile is never touched), a random password nobody needs, not synced, never remembered as the last library; `pair_needs` and `pair_offer` answer error `demo` while it is open; `close` (and so every exit) deletes the folder; leftovers of a crash go at a later `demo` once 6 hours old. 23 drawn pictures in 8 folders with tags, ratings and addresses, one more in the trash (no folder with a password: its password could not be told) |
 | `quit` | – | `null` (owned: stops syncing and closes the store; the host exits) |
@@ -164,8 +168,8 @@ Folders are `{id, name, parent, color, created, locked, open}`.
 | `video_track` | `id` | `{video}`: the original of `id` has a video track (a `trak` whose `hdlr` is `vide`; MP4 / QuickTime only, false for the rest). The viewer asks when a `<video>` has its metadata and no picture, to tell a picture that cannot be decoded from a file with sound only. Read from the `moov` once per original, shared with the `lhvC` masking of `/o/<id>`. `not_here`, `not_yet` (still arriving and the `moov` does not read) as for the stream |
 | `set_preview` | `id`, `width`, `height`, `palette?` (`[[r,g,b]…]`, at most 8), `palette_w?` (the share of each colour, 0..100; one per colour or left out, else `bad_request`), `data` (the picture, base64) | `{ok}`: a preview the window made for an item that has none (a video's frame, a PDF's first page, or a picture the shell's decoders do not read — the `image` crate, then Windows WIC: a format this PC cannot read such as AVIF, HEIC, JXL or SVG — `web/js/5h-video.js`). Sealed under the item's own file key and written with its size, palette and shares in the file group; `{ok: false}` when the item already has one or is gone (another device's frame may be better). See `docs/ARCHITECTURE.md` §3 "Files" |
 
-`query`: `{"view": "all"|"uncat"|"untagged"|"recent"|"random"|"tags"|"trash"|"folder"|"tag", "arg": <folder id | tag | random seed>, "search": "", "filters": {"tags": [], "folders": [], "shape": "landscape"|"portrait"|"square"|"panorama"|null, "shapes": [], "min_star": 0, "exts": [], "kind": "image"|"video"|"audio"|"link"|"board"|null, "color": {"h": 0..360 (decimal), "s": 0..100 (decimal), "v": 0..100 (decimal), "dh": 0..180, "ds": 0..100, "dv": 0..100}|null, "date": {"by": "added"|"modified"|"taken", "from": ms|null, "to": ms|null}|null}, "sort": "Added"|"Name"|"Size"|"Star"|"Modified"|"Pixels"|"Taken", "desc": false}`.
-Every field may be left out. The desktop list uses `listing::select`. `filters.kind`: image = not a video, not audio, not a link and not a mood board; video = `mime` video/*; audio = `mime` audio/*; link = an address-only entry or an `url` file; board = a mood board.
+`query`: `{"view": "all"|"uncat"|"untagged"|"recent"|"random"|"tags"|"trash"|"folder"|"tag"|"onlyhere", "arg": <folder id | tag | random seed>, "search": "", "filters": {"tags": [], "folders": [], "shape": "landscape"|"portrait"|"square"|"panorama"|null, "shapes": [], "min_star": 0, "exts": [], "kind": "image"|"video"|"audio"|"link"|"board"|null, "color": {"h": 0..360 (decimal), "s": 0..100 (decimal), "v": 0..100 (decimal), "dh": 0..180, "ds": 0..100, "dv": 0..100}|null, "date": {"by": "added"|"modified"|"taken", "from": ms|null, "to": ms|null}|null}, "sort": "Added"|"Name"|"Size"|"Star"|"Modified"|"Pixels"|"Taken", "desc": false}`.
+Every field may be left out. `onlyhere`: the items whose original is only on this device, on a `cache` (`only_here.ids` of the sync status; empty on an archive). The desktop list uses `listing::select`. `filters.kind`: image = not a video, not audio, not a link and not a mood board; video = `mime` video/*; audio = `mime` audio/*; link = an address-only entry or an `url` file; board = a mood board.
 The filters combine (all must hold): `tags` — every one of them; `folders` — any of them, sub-folders included; `shape` — that shape; `shapes` — any of them; `min_star` — at least; `exts` — any of these extensions. `color` — a chosen colour and a half-width per axis, all in OKLCH terms: `h` the hue in degrees, `s` = chroma / the chroma of that hue's cusp (the most colourful sRGB colour of the hue) and `v` = OKLab L, both in percent. A palette colour is in range when every axis holds: hue distance round the circle ≤ `dh` (180: not judged; a colour with OKLab chroma < 0.02 has no hue and passes only then), saturation within ±`ds` (100: not judged), value within ±`dv` (100: not judged). An item passes when the palette colours in range weigh at least 20 % of it; the weight of a colour is the item's `palette_w` (its share of the picture); an item without it (none, another length than the palette, all zero) weighs by rank (40, 22, 15, 10, 8, 5 for the first to sixth colour, as far as the palette goes, as shares of their sum). `dh`, `ds`, `dv` left out are 30, 35, 35. The old form `{"rgb": [r,g,b], "acc": 0..100}` is still read: that colour with the default ranges (a grey gets hue 0), `acc` ignored. An item with an empty palette never passes while the filter is on. `null` or absent: no colour filter. The same rule runs in the phone's data source (`colorMatches`, `web/js/1-core.js`); `listing::tests::color_vectors` and `web/tests/tauri_adapter.mjs` check the same fixed vectors (`web/tests/fixtures/color_vectors.json`). Landscape: width/height > 1.05, portrait < 0.95, square in between, panorama ≥ 2 (a panorama is also landscape); an item without a size matches no shape. One pass over the items per query and library change (`listing::tests::filters_at_50k`: every filter at once over 50,000 items; `control_tests.rs` `demo_library_and_filters`). The phone's data source applies the same rules in memory (`web/js/1f-source.js`); `web/tests/tauri_adapter.mjs` compares its lists with recorded dispatcher answers. `date` — a half-open range `[from, to)` of Unix ms on `added`, `modified` or `taken` (the same values the sorts use); `null`/absent bound is open, and an item stamped 0 has no date and passes no date filter. `taken` is floating wall-clock time written as if UTC, so the web's calendar days for `by: "taken"` are UTC days: `dateBounds` takes UTC midnights (`Date.UTC`) and `dayKey` reads UTC getters, so a picture keeps its day taken in every time zone; for `added` and `modified` they stay local calendar days. The web keeps calendar days (`{by, from: "YYYY-MM-DD"|"", to: "YYYY-MM-DD"|""}`) and turns them into ms with `dateBounds` (`web/js/1-core.js`: from 00:00 of the first day to 00:00 of the day after the last, so the end day is included and DST days are right); Rust knows no time zone. Both sides are pinned by `web/tests/fixtures/date_vectors.json` (`listing::tests::date_vectors`, `web/tests/tauri_adapter.mjs`). The `Taken` sort puts items without a date taken last whichever the direction (among them newest `added` first, then `id`); dated items are ordered by `taken`, then `added`, then `id` (`desc` reverses that key).
 
 **Paging and change events**: a client asks pages of a
@@ -297,17 +301,17 @@ so a name with `&`, `^` or `%` reaches the shell whole.
 |---|---|---|
 | `devices` | – | `[{id, name, kind, role, temp, this, member, introduced_by, relay, connected, direct, sync, removed}]` (`temp`: when a temporary device of the web app's public-PC mode connected, ms, else 0) (`relay`: the relay the device's own record says it syncs on, `""` when it has not said, e.g. an old build) (`removed`: a rekey on this device's path disconnected that member; the screen hides those rows, keeps offline members, and groups a member's records into one row) |
 | `rename_device` | `name` | `{message}` |
+| `set_role` | `role`: `archive`\|`cache` | `null`: this device's role, where the person chooses it (`Options::roles`). Elsewhere, so on the desktop, `unknown_command` |
+| `cache_usage` | – | `{thumb, original, onlyHere}`: what this device stores, in bytes of the sealed files; `onlyHere`: the part of `original` no other device is known to have |
+| `cache_clear` | `dry?` | `{count, bytes}`: on a `cache`, the originals that an archive holds are deleted here (they come again when they are opened); `dry: true` only says how many. 0 on an archive. `not_ready` while the sync engine does not run: only it knows (docs/ARCHITECTURE.md §8.4) |
 | `compare_again` | – | `{message}`: after a divergence, reconnect and compare everything |
 | `sync_status` | – | as the `sync` event's `status` (below) |
-| `disk_free` | `dir` | `{free}`: the free bytes (available to this user) on the volume that holds `dir`, or of its nearest existing parent folder when `dir` is not made yet; `free` is `null` when the system cannot tell (non-Windows). No library needs to be open: the connect screen asks right after a folder is chosen. Tauri: `dir` must be a chosen path (§11.4) |
+| `disk_free` | `dir` | `{free}`: the free bytes (available to this user) on the volume that holds `dir`, or of its nearest existing parent folder when `dir` is not made yet; `free` is `null` when the system cannot tell. No library needs to be open: the connect screen asks right after a folder is chosen. Tauri: `dir` must be a chosen path (§11.4) |
 | `settings` | – | `{lang, remember_key, keep_running, autostart, relay, web_origin, tunnel_mb, direct, dpapi, relay_move, relay_down_min, relay_down_host, build_relay, pair_build_relay, update_auto, open_copy, drag_keep_dir, drag_keep_default, drag_keep_supported}` (`tunnel_mb` is legacy: the 10 MiB direct-only policy is fixed). `drag_keep_dir`: `null` (off: dragged-out files go to the temp folder and expire as before) or the folder where dragged-out files are kept (`drag_keep_default`: the suggested `%USERPROFILE%\Pictures\Gleanash`, from the system's known Pictures folder `FOLDERID_Pictures`; `null` when it cannot be told; `drag_keep_supported`: `true` on Windows, `false` on macOS, where drag out uses file promises). `relay` is the relay the open library uses: its record's `relay` wins over what is stored on this computer; without a library, the setting. `relay_move`: `null`, or `{moved, total, left: [name]}` while the library is moving to another relay and not every member has confirmed the new one: "devices on the new relay n/m" and the names still missing. `build_relay`: the relay this build's web app uses (the one given at startup, else the built-in one; may be empty). `pair_build_relay` (settable like `direct`, default true): a library on another relay also opens its pairing room on `build_relay`, so a device that only types the code finds it; the pairing link of such a library carries `&r=<relay>&m=<tag>`. `open_copy` (settable like `direct`, default true): when a paper address is fetched and no PDF comes from its page or the address rules, and the paper has a DOI, the desktop asks OpenAlex (`works/doi:<DOI>?select=best_oa_location,locations`) and tries its `best_oa_location.pdf_url`, then `locations[].pdf_url`, within the six PDF candidates of the lookup and skipping addresses already tried; only the DOI (and the computer's IP) is sent, no e-mail or device information. Off: no OpenAlex request. A failure (HTTP error, a response over 1 MiB, a changed format) is skipped silently. `relay_link`: `null`, or `<web_origin>/#r=<relay>&m=<tag>` for the library's relay now, made with the library's current key (`r` always there, also on the build relay). The page draws it as the "Relay QR" and copies it with "Copy link"; a phone that lost its relay scans it, another PC pastes it into its relay field (see `set_settings`). `relay_down_min` / `relay_down_host`: `null`, or whole minutes and the relay's name (`wss://` taken off) while the **main** relay has said no `welcome` for 30 minutes or more (counted from the engine's start when it never connected; the relays only stayed on do not count; it ends with the next `welcome`). The page shows the status line and the "What can I do?" fold-out under the relay field and asks again on `sync` events and every 15 s while the settings are open. The same moment the dispatcher sends one `notice` ("Can't reach the relay for 30 minutes…"), once per outage. `relay_cap`: `null`, or `{code, at}` while the **main** relay's last close was a limit of the room (`code` 4008: 16 connections; 4030: the day's messages or bytes) and no `welcome` has shown it is over (a 4030 ends after 10 s welcomed); `at` is ms since the Unix epoch. The page shows the reason in the same status line (no "What can I do?"), and while it is set the 30-minute rule above does not apply |
 | `set_settings` | any of `lang` (`ko`\|`en`\|`ja`\|`zh`), `remember_key`, `keep_running`, `autostart`, `relay`, `web_origin`, `tunnel_mb`, `direct`, `pair_build_relay`, `update_auto`, `open_copy`, `drag_keep_dir` | the settings; `drag_keep_dir`: `null` turns the keep folder off, a string sets it (made when missing; empty, relative or a folder the app cannot write a file in is `bad_request` and nothing is saved; absent leaves it unchanged). Tauri: the folder must be one the person picked in `pick_folder` or `drag_keep_default`, else `not_chosen`; relay/web/direct are checked as in the dialog and restart the engine; `tunnel_mb` is accepted for compatibility but ignored; `keep_running` / `autostart` are stored, the host applies them (tray, Windows' startup entry); `open_copy` is stored for the next paper lookup, with no request on save. **`relay`** may be a **relay link** (`…#r=<relay>&m=<tag>`, or a pairing link `…#j=<code>&r=…&m=…`; a `#` in the text makes it a link): its `m` is checked against the library's key of every generation, then `r` goes on as the address; a link whose `m` fits none, one without `r` or `m`, or any link without an open library is `relay_check` with "This link is not from this library" and saves nothing. The address is then cleaned first (spaces and the trailing `/` removed, host in lower case; `ws://` only for a loopback address, else `bad_request`). An address that differs from the library's is **pre-checked before anything is saved** (`/health` answers as a Gleanash relay; a WebSocket with `Origin: <web_origin>` gets a `welcome`; 10 s at most): a failure is `relay_check` and saves nothing. A passing one is a *move*: the library record gets `relay` and `relay_old` (`[{url, until}]`, the relay left and the deadline, 90 days) in one edit, the cache and the setting the new address, a `notice` event says "Relay changed…", and the engine restarts on it. Other devices follow the record and each tells its person once (`notice`) |
 | `pair_needs` | – | `{password, restored}`: `password`: the library's password bundle is behind the current key epoch (after a disconnection), so `pair_offer` needs it; `restored`: a device was disconnected, so the code screen offers the switch for a device it does not know (a PC restored from a backup; PROTOCOL §9.4) |
 | `pair_offer` | `password?`, `restored?` (default false: also take the re-pair of a device that is no member known here) | `null` (errors `password_needed`, `wrong_password`); events `pair_code {code, link, seconds}` (the link is what the QR code shows: `<web origin>/#j=<code>`, plus `&r=<relay>&m=<tag>` when the library is not on `build_relay`), then `pair_done {name}` or `pair_failed {error}` |
 | `pair_cancel` | – | `null`: the code is withdrawn |
-
-There is no command to change this device's role: a desktop device is always an
-archive.
 
 ### Membership
 
@@ -574,7 +578,7 @@ let blob = control.blob(id, Which::Preview)?;   // a preview: decrypted in memor
 | ev | fields | when |
 |---|---|---|
 | `library` | `rev, full, items, removed, replaced, name, folders` | every change (local commits, remote deltas, folder opened or closed, rename) |
-| `sync` | `status: {running, relay, role, peers: [{device, name, kind, role, direct, sync}], local_only (count), sole_archive, transfers: [{id, name, original, out, device, done, total}], wanted, parked, error, diverged, syncing, removed_by, outvoted, waiting, lost_branch, unknown, rekeying, originals_missing: {count, bytes, partial, locked, locked_receiving}, relay_cap, relay_resting}` | the engine's status changed. `relay_resting`: `true` while the engine leaves the main relay alone for an hour because that relay said "another running copy holds this device id" more often than the engine rotates for (3 an hour); the settings screen then says "다른 곳에서 이 기기로 연결되어 있어 잠시 이 릴레이를 쓰지 않습니다" (the same text as Gleanash Go). Also in `sync_status`. `relay_cap`: `null`, or `{code: 4008 | 4030, at (ms)}` as in `settings`; the page toasts the reason once per episode. `originals_missing`: the originals not on this device yet (live items whose record is readable here and has a file, but whose file is not stored: the same set as `missing_originals`); `bytes` is the sum of their plaintext sizes from the records, not the sealed size. It is also filled while the engine is not running, and drops as files arrive (every arrival publishes the status). `partial`: how much of `bytes` has already arrived, in downloads still under way (the checked front of each part file, at most the item's size). `locked`: records not readable here (a closed locked folder) whose original file is not stored; an upper bound, since a record that cannot be read may have no original at all (a link, a board), and no size is known. `locked_receiving`: the original of one of those is arriving. Example: `{"count": 1200, "bytes": 8589934592, "partial": 104857600, "locked": 268, "locked_receiving": true}` |
+| `sync` | `status: {running, relay, role, peers: [{device, name, kind, role, direct, sync}], local_only (count), sole_archive, transfers: [{id, name, original, out, device, done, total}], wanted, parked, error, diverged, syncing, removed_by, outvoted, waiting, lost_branch, unknown, rekeying, originals_missing: {count, bytes, partial, locked, locked_receiving}, only_here, relay_cap, relay_resting}` | the engine's status changed. `only_here`: on a `cache`, what no archive has yet as far as it knows: `{ids, originals, bytes, oldest, edits, addresses, writes, blocked: {n, bytes}, recheck}` (`ids`: the records whose original is only here, `originals` how many, `bytes` of the sealed files, `oldest` when the first was added in ms; `edits`: other items added or changed here, `addresses` those of them whose file is still to be downloaded; `writes`: other changes such as deletes and folders; `blocked`: of `ids`, those too big for the relay with no direct path to an archive now; `recheck`: a device was disconnected and no archive has said again what it holds, so the counts are an upper bound). `null` on an archive, and on a cache until an engine has run. `relay_resting`: `true` while the engine leaves the main relay alone for an hour because that relay said "another running copy holds this device id" more often than the engine rotates for (3 an hour); the settings screen then says "다른 곳에서 이 기기로 연결되어 있어 잠시 이 릴레이를 쓰지 않습니다" (the same text as Gleanash Go). Also in `sync_status`. `relay_cap`: `null`, or `{code: 4008 | 4030, at (ms)}` as in `settings`; the page toasts the reason once per episode. `originals_missing`: the originals not on this device yet (live items whose record is readable here and has a file, but whose file is not stored: the same set as `missing_originals`); `bytes` is the sum of their plaintext sizes from the records, not the sealed size. It is also filled while the engine is not running, and drops as files arrive (every arrival publishes the status). `partial`: how much of `bytes` has already arrived, in downloads still under way (the checked front of each part file, at most the item's size). `locked`: records not readable here (a closed locked folder) whose original file is not stored; an upper bound, since a record that cannot be read may have no original at all (a link, a board), and no size is known. `locked_receiving`: the original of one of those is arriving. Example: `{"count": 1200, "bytes": 8589934592, "partial": 104857600, "locked": 268, "locked_receiving": true}` |
 | `notice` | `text` | something to tell once (a folder lifted, password changed elsewhere …) |
 | `changed` | `ok, text` | a change the window started finished |
 | `blob` | `id` | a preview or original arrived, or a damaged one was dropped: read it again |
@@ -808,7 +812,7 @@ The window navigates only within
 `http://tauri.localhost` (macOS: `tauri://localhost`; scheme, host and port exactly; Tauri 2.13 trusts a
 page by scheme and domain alone, whatever its port). That rule is about the top frame; a frame is bound by
 `frame-src` and its `sandbox`. WebView2 asks it about the top frame only; WKWebView asks about frames and new
-windows too, so on macOS the shell passes on the top frame's alone (`mac::rule_for_the_top_frame`). No new window is ever opened: the address of a
+windows too, so on macOS and iOS the shell passes on the top frame's alone (`shell/src/webkit.rs`). No new window is ever opened: the address of a
 request for one (only a player makes one) goes to the default browser if it is
 `https://` and passes the check of `open_url`; a test run records it as an
 `open_url` mark. The players are other sites' frames and get no command.
@@ -880,3 +884,42 @@ answer carries `rev` and `total`; to load everything ask all pages at once
 (0.2 s for 50,000, against 0.36–0.38 s for one 16 MB answer);
 after a `library` event with `full` ask again; otherwise apply `items`,
 `removed`, `replaced` and ask again the pages that may have changed (§5).
+
+## 12. The Tauri shell for iPhone and iPad
+
+`mobile-tauri/` (crate `gleanash-mobile`; README there): an owned dispatcher
+(`sync: true, dpapi: true, roles: true`) behind a WKWebView. What §11 says holds
+here too, with the same `gl`, `gl:event` and `gl://localhost/…`, the page at
+`tauri://localhost` and the Mac app's CSP, except for this:
+
+- **The page names no path.** This device has one scrapbook in the app's own folder.
+  The shell puts its folder into `open`, `create`, `join` and `disk_free`, and
+  `status` has `exists` (there is a scrapbook here). `forget` is a command of
+  this shell: take the scrapbook off this device.
+- **Fewer commands**: those in `COMMANDS` (`mobile-tauri/src/lib.rs`); any other
+  one is `unknown_command`. `set_settings` drops what is a desktop program's
+  (`SETTINGS`).
+- **`upload` takes `files`**, tokens of files the shell holds, instead of `paths`
+  (`not_chosen`: no such token). The files are deleted when it has answered.
+
+| invoke | |
+|---|---|
+| `gl` | as in §11.1 |
+| `stage` | raw bytes, the next piece of a file the page adds; headers `gl-token` and `gl-at` (where the piece starts) |
+| `shell` | `{op, args}`, below |
+
+| `shell` op | args | |
+|---|---|---|
+| `info` | – | `{proto, app: "gleanash-mobile", version, test, shares}`; `shares`: the app was signed with its App Group, so other apps can share to it |
+| `ready` | – | the page shows the scrapbook and listens: what was shared is added from now on |
+| `cancel` | `{tags: []}` | as in §11.1 |
+| `stage_begin` | `{name}` | a token for a file of that name; its bytes follow with `stage` |
+| `stage_drop` | `{token}` | the file is not wanted any more |
+| `pick` | – | the system's photo picker → `{pick, names}` once it is closed (`names: []`: nothing was picked) |
+| `picked` | `{pick, at}` | fetch number `at` of what was picked, as it is in the photo library → `{token}` for `upload`. Once for each |
+| `share` | `{ids}` | the originals in the system's share sheet → `{shared}` once it is closed; the decrypted copies are deleted then |
+
+`gl:shell` has one kind, `{kind: "inbox", ids, left, errors}`: what was shared to the
+app is in the scrapbook (`ids`: the entries; `left`: how many things could not be
+added, `errors`: why; they are tried again when the app comes to the front). With
+five things or more `{kind: "inbox", adding: n}` comes first.

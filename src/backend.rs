@@ -437,7 +437,7 @@ pub fn run(s: &Session, copies: &crate::plaincopies::PlainCopies, job: Job, send
             send(Reply::Added(ids));
             let mut msg = added_message(ok, merged, &errs);
             if big > 0 {
-                msg = format!("{msg} · {}", trf!("4GiB가 넘는 파일 {0}개는 다른 기기로 보낼 수 없어 이 PC에만 있습니다", big));
+                msg = format!("{msg} · {}", trf!("4GiB가 넘는 파일 {0}개는 다른 기기로 보낼 수 없어 이 기기에만 있습니다", big));
             }
             send(Reply::Changed(Ok(msg)));
         }
@@ -541,7 +541,7 @@ pub fn run(s: &Session, copies: &crate::plaincopies::PlainCopies, job: Job, send
                     Ok(Page::NoImage(_)) => Err(crate::fetch::not_found()),
                     Err(e) if e == crate::fetch::not_found() || e == tr("웹 주소가 아닙니다") || e == crate::fetch::blocked_message() => Err(e),
                     // Offline or the site did not answer: keep the address, the picture comes later (§7).
-                    Err(_) => s.add_address(&url, folder).map(|it| {
+                    Err(_) => s.add_address_once(&url, folder).map(|it| {
                         send(Reply::Added(vec![it.id]));
                         tr("지금은 주소만 저장했습니다. 그림은 나중에 받아 옵니다").to_string()
                     }),
@@ -651,7 +651,10 @@ pub fn show_in_folder(path: &Path) {
     if !cfg!(test) {
         crate::macshell::reveal(path);
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    // iOS has no window of files to show.
+    #[cfg(target_os = "ios")]
+    let _ = path;
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "ios")))]
     open_path(&path.parent().unwrap_or(path).to_string_lossy());
 }
 
@@ -730,6 +733,7 @@ pub fn openable(ext: &str) -> bool {
 /// `cmd /C start`: the path goes to the shell as it is, so `&`, `^`, `%`, quotes and
 /// spaces in a name are never read by a command interpreter.
 /// macOS: `NSWorkspace.open(_:)` (a path as a file URL, `http(s)` as an address).
+/// iOS: `UIApplication.open`, web addresses only.
 pub fn open_path(target: &str) {
     // The unit tests never start a program or open a window.
     if cfg!(test) {
@@ -752,7 +756,9 @@ pub fn open_path(target: &str) {
     // NSWorkspace, not an `open` child process (the sandbox refuses it); src/macshell.rs.
     #[cfg(target_os = "macos")]
     let _ = crate::macshell::open(target);
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(target_os = "ios")]
+    crate::ios::open(target);
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "ios")))]
     let _ = std::process::Command::new("xdg-open").arg(target).spawn();
 }
 

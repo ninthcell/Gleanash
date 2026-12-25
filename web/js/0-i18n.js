@@ -18,11 +18,13 @@ document.documentElement.lang = LANG === "zh" ? "zh-CN" : LANG;
 { const m = document.querySelector('link[rel="manifest"][data-per-lang]'); if (m) m.href = "/manifest-" + LANG + ".webmanifest"; }
 
 /**
- * The platform the shell says it runs on (`window.__GL_PLATFORM__`, the shell's init script: "mac", "win"); "" in a browser and in
- * the Node tests. The page lays its window frame out (traffic lights, no caption buttons) and writes its shortcuts by it.
+ * The platform the shell says it runs on (`window.__GL_PLATFORM__`, the shell's init script: "mac", "win", "ios"); "" in a browser and
+ * in the Node tests. The page lays its window frame out (traffic lights, no caption buttons) and writes its shortcuts by it.
  */
 const GL_PLATFORM = (typeof window !== "undefined" && window.__GL_PLATFORM__) || "";
 const MAC = GL_PLATFORM === "mac";
+/** A native app on WebKit (Mac, iPhone, iPad): a page of `tauri://localhost` whose webview decodes what the system does. */
+const APPLE_APP = MAC || GL_PLATFORM === "ios";
 /**
  * A shortcut as the platform writes it. Everywhere else as given ("Ctrl+Shift+Z"); on the Mac in symbols, in the system's order
  * (⌃⌥⇧⌘): the page takes ⌘ where the Windows app takes Ctrl, so Ctrl is ⌘ here, and "Ctrl+Alt+Shift+↑" is "⌥⇧⌘↑".

@@ -17,6 +17,8 @@ use crate::proto::{self, Pool};
 use crate::{lock, win, After, Geometry, Shell};
 use gleanash::control::{DragTarget, Event};
 use gleanash::i18n::tr;
+use gleanash_shell::page::FREEZE_PROTOTYPE;
+pub use gleanash_shell::page::{browser_address, init_script, may_navigate};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1410,25 +1412,6 @@ fn webview_data_dir(shell: &Shell) -> std::path::PathBuf {
     }
 }
 
-/// Where the app window may navigate: the origin of the embedded pages
-/// ([`proto::APP_ORIGIN`]), scheme, host and port exactly. Tauri's own check of
-/// who may call a command (`is_local_url`, 2.13) compares scheme and domain
-/// only: a page at `http://tauri.localhost:<port>` is trusted like the app's.
-/// Today the embedded pages answer there too (wry serves every `http://tauri.*`
-/// URL itself), not a server on this computer; this check does not rest on that.
-/// (macOS: `tauri://localhost`, no port.)
-pub fn may_navigate(u: &tauri::Url) -> bool {
-    // Scheme, host and port (none: the default one is dropped by the parser). Not `Url::origin`: a non-`http` scheme
-    // (`tauri://` on macOS) has an opaque one, and a `blob:` URL has the origin of the URL inside it.
-    u.scheme() == proto::APP_SCHEME && u.host_str() == Some(proto::APP_HOST) && u.port().is_none()
-}
-
-/// The address of a new-window request that may go to the default browser: `https://`, and what a record's address
-/// must be (`backend::check_web`).
-pub fn browser_address(url: &str) -> Option<&str> {
-    (url.starts_with("https://") && gleanash::backend::check_web(url).is_ok()).then_some(url)
-}
-
 /// A new-window request. The app's page makes none (it opens addresses through `open_url`); a link item's embedded
 /// player does ("watch on the site", a reply, the video of an X post with photos).
 /// The webview never opens a window. A test run only records the address.
@@ -1439,31 +1422,6 @@ fn new_window(shell: &Shell, url: &str) {
     } else {
         let _ = gleanash::backend::open_web(url);
     }
-}
-
-/// Tauri's `freezePrototype` for the app's own page only. WebView2 runs initialization scripts in every frame, and a
-/// frozen `Object.prototype` breaks the other sites' players of link items (a black YouTube player, an X post that
-/// never says its height), so the setting is off in tauri.conf.json and the top frame freezes here.
-const FREEZE_PROTOTYPE: &str = "if (window === window.top) Object.freeze(Object.prototype);";
-
-/// The platform the page is told it runs on (`window.__GL_PLATFORM__`; web/js/1g-tauri.js `GL_PLATFORM`): the page lays out
-/// its window frame and writes its shortcuts by it.
-pub const PLATFORM: &str = if cfg!(target_os = "macos") {
-    "mac"
-} else if cfg!(windows) {
-    "win"
-} else {
-    "other"
-};
-
-/// What the shell tells the page before its own scripts run: where the protocol is (`http://gl.localhost` on Windows,
-/// `gl://localhost` on macOS; web/js/1g-tauri.js `GL_BASE`) and which platform it is (`mac`, `win`). Run before [`FREEZE_PROTOTYPE`].
-pub fn init_script() -> String {
-    format!(
-        "if (window === window.top) {{ window.__GL_BASE__ = {}; window.__GL_PLATFORM__ = {}; }}",
-        serde_json::to_string(proto::BASE).unwrap(),
-        serde_json::to_string(PLATFORM).unwrap()
-    )
 }
 
 /// Where the traffic lights sit in the window (logical points from its top left): inside the sidebar's top strip, level with
@@ -1575,7 +1533,7 @@ pub fn make_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, S
         .additional_browser_args(&browser_args)
         .initialization_script(init_script())
         .initialization_script(FREEZE_PROTOTYPE)
-        // Only the embedded pages; links never navigate the app window. (Frames are not asked here; macOS: `mac::rule_for_the_top_frame`.)
+        // Only the embedded pages; links never navigate the app window. (Frames are not asked here; macOS: `webkit::rule_for_the_top_frame`.)
         .on_navigation(may_navigate)
         .on_new_window({
             let shell = shell.clone();
@@ -1598,8 +1556,9 @@ pub fn make_window<R: Runtime>(app: &AppHandle<R>) -> Result<WebviewWindow<R>, S
     }
     forget_board(app);
     let w = b.build().map_err(|e| e.to_string())?;
+    // SAFETY: `with_webview` runs its closure on the main thread with the live WKWebView.
     #[cfg(target_os = "macos")]
-    crate::mac::rule_for_the_top_frame(&w);
+    let _ = w.with_webview(|v| unsafe { gleanash_shell::webkit::rule_for_the_top_frame(v.inner()) });
     #[cfg(all(target_os = "macos", debug_assertions))]
     if shell.test && shell.args.pos.is_some() {
         crate::mac::page_test::keep_drawing(&w);
@@ -2080,68 +2039,4 @@ fn open_at_start<R: Runtime>(app: &AppHandle<R>, shell: &Arc<Shell>) {
         // The Opened event already updates the tray and startup setting.
         refresh_tray(&app);
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{init_script, may_navigate};
-
-    #[test]
-    fn the_page_is_told_where_the_protocol_is() {
-        let s = init_script();
-        assert!(s.contains(&format!("window.__GL_BASE__ = \"{}\";", crate::proto::BASE)), "{s}");
-        assert!(s.contains(&format!("window.__GL_PLATFORM__ = \"{}\";", super::PLATFORM)), "{s}");
-        assert_eq!(super::PLATFORM, if cfg!(target_os = "macos") { "mac" } else { "win" });
-        // The two values the page and the origin check rest on (Windows: unchanged).
-        #[cfg(windows)]
-        assert_eq!((crate::proto::APP_ORIGIN, crate::proto::BASE), ("http://tauri.localhost", "http://gl.localhost"));
-        #[cfg(not(windows))]
-        assert_eq!((crate::proto::APP_ORIGIN, crate::proto::BASE), ("tauri://localhost", "gl://localhost"));
-    }
-
-    #[test]
-    fn the_window_navigates_only_within_the_app_origin() {
-        let may = |u: &str| may_navigate(&u.parse().unwrap());
-        #[cfg(windows)]
-        for u in ["http://tauri.localhost/", "http://tauri.localhost/index.html", "http://tauri.localhost/dev/index.html?x=1#y", "http://tauri.localhost:80/", "HTTP://TAURI.LOCALHOST/"] {
-            assert!(may(u), "{u}");
-        }
-        // WKWebView serves the page from `tauri://localhost`.
-        #[cfg(not(windows))]
-        for u in ["tauri://localhost/", "tauri://localhost/index.html", "tauri://localhost/dev/index.html?x=1#y"] {
-            assert!(may(u), "{u}");
-        }
-        // The other platform's origin is no origin of this one.
-        assert!(!may(if cfg!(windows) { "tauri://localhost/" } else { "http://tauri.localhost/" }));
-        for u in [
-            // Another port or scheme of the same host.
-            "http://tauri.localhost:8080/",
-            "http://tauri.localhost:443/",
-            "https://tauri.localhost/",
-            "ws://tauri.localhost/",
-            "ftp://tauri.localhost/",
-            "tauri://tauri.localhost/",
-            // Other hosts, the protocol's own origin among them.
-            "http://gl.localhost/o/x",
-            "gl://localhost/o/x",
-            "http://ipc.localhost/",
-            "http://localhost/",
-            "http://tauri.localhost./",
-            "http://tauri.localhost.example.com/",
-            "http://tauri.localhost@example.com/",
-            "tauri://localhost:8080/",
-            "tauri://localhost.example.com/",
-            "tauri://localhost@example.com/",
-            "tauri+x://localhost/",
-            "https://example.com/",
-            // No origin of their own.
-            "blob:http://tauri.localhost/4b0c",
-            "blob:tauri://localhost/4b0c",
-            "data:text/html,x",
-            "about:blank",
-            "file:///C:/x.html",
-        ] {
-            assert!(!may(u), "{u}");
-        }
-    }
 }

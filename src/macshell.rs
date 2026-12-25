@@ -4,7 +4,7 @@
 //! any thread (they hand the request to Launch Services / Finder and return).
 
 use objc2_app_kit::NSWorkspace;
-use objc2_foundation::{NSArray, NSNumber, NSString, NSURLIsExcludedFromBackupKey, NSURL};
+use objc2_foundation::{NSArray, NSString, NSURL};
 use std::path::Path;
 
 /// The URL for `target`: an `http(s)` address is read as one, anything else as a file path.
@@ -40,16 +40,6 @@ pub fn reveal(path: &Path) -> bool {
     let Some(url) = url_of(&p.to_string_lossy()) else { return false };
     NSWorkspace::sharedWorkspace().activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
     true
-}
-
-/// Leave `path` (a folder: everything below goes with it) out of Time Machine backups and its local snapshots:
-/// `NSURLIsExcludedFromBackupKey`, which sets the sticky `com.apple.metadata:com_apple_backup_excludeItem` attribute. It
-/// follows the file, needs no entitlement and works in the sandbox. `false`: the file system refused (no extended attributes).
-pub fn exclude_from_backup(path: &Path) -> bool {
-    let Some(url) = url_of(&path.to_string_lossy()) else { return false };
-    let yes = NSNumber::numberWithBool(true);
-    // SAFETY: the key's value is an NSNumber (a boolean), as the key documents.
-    unsafe { url.setResourceValue_forKey_error(Some(yes.as_ref()), NSURLIsExcludedFromBackupKey) }.is_ok()
 }
 
 /// The `UF_HIDDEN` bit of `st_flags` (`chflags hidden`, set by Finder for hidden items).

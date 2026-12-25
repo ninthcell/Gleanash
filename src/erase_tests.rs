@@ -127,7 +127,7 @@ fn erase_info_names_the_library_folder_and_its_size() {
     use serde_json::json;
     let t = Tmp::new("erase-info");
     std::fs::create_dir_all(t.0.join("app")).unwrap();
-    let c = Control::owned(Options { app: t.0.join("app"), sync: false, dpapi: false, relay: None });
+    let c = Control::owned(Options { app: t.0.join("app"), sync: false, dpapi: false, relay: None, roles: false });
     let ask = |v: serde_json::Value| c.handle_value(v).unwrap_or_else(|e| panic!("{e:?}"));
     let none = ask(json!({"cmd": "erase_info"}));
     assert!(none["library_dir"].is_null() && none["open"] == false && none["items"] == 0, "{none}");

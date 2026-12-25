@@ -163,7 +163,7 @@ async function publicPcUnsentSettled() {
   if (L.store && publicPcWrites() > 0) await new Promise((r) => setTimeout(r, 1500));
   return publicPcUnsent();
 }
-const publicPcUnsentText = (n) => (n && syncRecheck() ? t("보관 PC와 다시 확인하는 중") : n ? t("보내지 못한 변경 {0}개", n) : t("모두 보냄"));
+const publicPcUnsentText = (n) => (n && syncRecheck() ? t("보관 기기와 다시 확인하는 중") : n ? t("보내지 못한 변경 {0}개", n) : t("모두 보냄"));
 /** The header's line under the sync status. */
 function publicPcUnsentHtml() {
   if (!publicPc()) return "";

@@ -7,7 +7,8 @@
 //!   (start with Windows, window placement),
 //!   and one entry point for every transport, [`Shell::call`].
 //! - `proto`: the `gl://` protocol (decrypted previews and originals with
-//!   ranges, the envelope over POST), its worker pool and cancellation.
+//!   ranges, the envelope over POST), its worker pool and cancellation: the
+//!   crate `gleanash-shell` (`shell/`), which the mobile shell uses too.
 //! - `app`: the Tauri side (commands, events, window, tray, single
 //!   instance, exit), generic over the runtime so the mock runtime can test
 //!   the commands.
@@ -31,7 +32,11 @@ pub mod mac;
 pub mod macdrag;
 #[cfg(target_os = "macos")]
 pub mod mac_drop;
-pub mod proto;
+/// The `gl://` protocol and the page's origin (shared with the mobile shell).
+pub mod proto {
+    pub use gleanash_shell::page::{APP_HOST, APP_ORIGIN, APP_SCHEME, BASE};
+    pub use gleanash_shell::proto::*;
+}
 pub mod runtime;
 pub mod webdrop;
 pub mod win;
@@ -306,7 +311,7 @@ impl Shell {
     /// The dispatcher in owned mode on the profile in `app_dir`.
     pub fn new(app_dir: PathBuf, args: Args, sync: bool, dpapi: bool) -> Arc<Shell> {
         let _ = std::fs::create_dir_all(&app_dir);
-        let control = Control::owned(Options { app: app_dir.clone(), sync, dpapi, relay: args.relay.clone() });
+        let control = Control::owned(Options { app: app_dir.clone(), sync, dpapi, relay: args.relay.clone(), roles: false });
         let prefs = std::fs::read(app_dir.join(PREFS_FILE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
         let s = Shell {
             control,
@@ -672,5 +677,21 @@ impl Shell {
 
     pub fn is_shut(&self) -> bool {
         *lock(&self.shut)
+    }
+}
+
+impl gleanash_shell::Host for Shell {
+    fn control(&self) -> &Arc<Control> {
+        &self.control
+    }
+    fn ipc(&self, body: &[u8]) -> Vec<u8> {
+        let (out, after) = self.call(body);
+        app::after_call(after);
+        out
+    }
+    fn ipc_refused(&self, origin: Option<&str>) {
+        if self.test {
+            self.mark("ipc_refused", json!({"origin": origin}));
+        }
     }
 }

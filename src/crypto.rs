@@ -317,7 +317,7 @@ mod tests {
         // A bundle without it (older, or none made yet) opens as before and yields no backup key.
         let plain = new_bundle("pw one", &dk);
         assert!(plain.wrapped_bk.is_empty() && plain.bk.is_empty() && open_bundle_bk("pw one", &plain).is_none());
-        assert!(!serde_json::to_string(&plain).unwrap().contains("bk"), "an old bundle keeps its bytes");
+        assert!(!serde_json::to_string(&plain).unwrap().contains("bk\":"), "an old bundle keeps its bytes"); // (a field's name: the values are random base64)
         // The same password wraps a new salt differently: another bundle, the same backup key.
         let b2 = bundle_with_bk(new_bundle("pw one", &dk), "pw one", &dk, &bk);
         assert_ne!(b.wrapped_bk, b2.wrapped_bk);

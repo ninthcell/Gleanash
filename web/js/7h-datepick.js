@@ -380,7 +380,7 @@ function paintDateGrid(sec) {
     return `<button type="button" class="${cls}" role="gridcell" data-day="${key}" tabindex="${key === tabKey ? 0 : -1}" aria-label="${esc(aria)}" aria-selected="${inSelected}" style="height:${ch}px">${bandHtml}${dot}${ring}<span class="num">${dt.getDate()}</span>${tip}</button>`;
   }).join("");
   const head = wds.map((w) => `<div class="dp-wd" role="columnheader">${esc(w)}</div>`).join("");
-  st.grid.style.gridTemplateColumns = `repeat(7, ${cw}px)`;
+  st.grid.style.gridTemplateColumns = `repeat(7, minmax(0, ${cw}px))`; // (narrower on a phone of 320 points: the circles shrink with their day)
   st.grid.innerHTML = head + html;
   const want = st.focusWanted || focusedDay;
   st.focusWanted = null;

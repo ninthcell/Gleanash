@@ -42,9 +42,15 @@ export const CRATES = {
   // The root crate `gleanash` (the desktop backend: src/). Its tests are inside src/ (`app/lib`); i18n/strings.json is
   // compiled in (src/i18n.rs) and checked against the sources.
   app: { pkg: "gleanash", dir: ".", src: R("src/**", "build.rs", "i18n/strings.json"), deps: ["core", "fileseal", "ident", "net", "shared", "store", "sync", "update"], dev: ["pqc"] },
+  // What the Tauri shells share: the gl:// protocol and the page's rules.
+  shell: { pkg: "gleanash-shell", dir: "shell", src: R("shell/src/**"), deps: ["app", "store"] },
   desktop: {
-    pkg: "gleanash-desktop", dir: "desktop-tauri", deps: ["app", "store"],
+    pkg: "gleanash-desktop", dir: "desktop-tauri", deps: ["app", "shell", "store"],
     src: R("desktop-tauri/src/**", "desktop-tauri/build.rs", "desktop-tauri/capabilities/**", "desktop-tauri/tauri.conf.json", "desktop-tauri/windows-app-manifest.xml", "packaging/icon/**"),
+  },
+  mobile: {
+    pkg: "gleanash-mobile", dir: "mobile-tauri", deps: ["app", "shell", "store"],
+    src: R("mobile-tauri/src/**", "mobile-tauri/build.rs", "mobile-tauri/capabilities/**", "mobile-tauri/tauri.conf.json"),
   },
 };
 
@@ -106,6 +112,8 @@ export const NONE = [
   { p: "desktop-tauri/tauri.macos.conf.json", why: "the Mac app only (mac:app, on a Mac)" },
   { p: "desktop-tauri/Info.plist", why: "the Mac app only (mac:app, on a Mac)" },
   { p: "desktop-tauri/macos/**", why: "the Mac app only (mac:app, on a Mac)" },
+  { p: "mobile-tauri/tools/**", why: "the iPhone app only (mac:ios, on a Mac)" },
+  { p: "mobile-tauri/.gitignore", why: "not read by any build or test" },
   { p: "desktop-tauri/results/**", why: "measurement results" },
   { p: "desktop-tauri/dev/**", why: "the dev page of the shell" },
   { p: "desktop-tauri/tests/**", why: "desktop-tauri tests: full only" },
@@ -181,6 +189,7 @@ const SUITES = {
   "web:drawer": { paths: PAGE, wasm: true },
   "web:drawer_menu": { paths: PAGE, wasm: true },
   "web:sheet_swipe": { paths: PAGE, wasm: true },
+  "web:phone_turn": { paths: PAGE, wasm: true },
   "web:add_button": { paths: PAGE, wasm: true },
   "web:phone_filter_sort": { paths: PAGE, wasm: true },
   "web:link_urls": { paths: PAGE, wasm: true },
@@ -239,6 +248,8 @@ const RUST_EXTRA = {
   "rs:app/i18n": ["web/js/**"],                       // scans web/js for the texts it uses
   "rs:wasm/parity": ["src/crypto.rs", "ident/src/**", TAKEN_FX], // compiles src/crypto.rs in; reads ident/tests/vectors.json and the date-taken fixture
   "rs:wasm/lib": [TAKEN_FX], // wasm/src/tests.rs reads the date-taken fixture (include_str!)
+  // mobile-tauri/src/tests.rs reads the share extension's texts and the permissions', and compares its CSP with the Mac app's
+  "rs:mobile/lib": ["mobile-tauri/ios/**", "desktop-tauri/tauri.conf.json", "desktop-tauri/tauri.macos.conf.json"],
 };
 
 // ---------------------------------------------------------------- matching
@@ -284,6 +295,16 @@ export function suiteInputs(name, spec) {
     add(["web/demo/nga-107104.webp", "docs/whitepaper/sync.pdf"], "a file it adds");
     addCrates("wasm", "core.wasm in the page", { native: false, dev: false });
     addCrates("desktop", "the app it runs", { native: true });
+    return out;
+  }
+  // mac:ios (macOS only): the iPhone app in a simulator, with the page in it, and the files it adds.
+  if (name === "mac:ios") {
+    add(["mobile-tauri/tools/e2e-ios.mjs"], "its own script");
+    add(["mobile-tauri/ios/**"], "the app's Swift and its Xcode project");
+    add(PAGE, "the page in the app");
+    add(["src/testdata/h264_320x180.mp4"], "a file it adds");
+    addCrates("wasm", "core.wasm in the page", { native: false, dev: false });
+    addCrates("mobile", "the app it runs", { native: true });
     return out;
   }
   const rust = /^(?:rs|rel):([^/]+)\/(.+)$/.exec(name);

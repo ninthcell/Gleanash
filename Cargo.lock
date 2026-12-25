@@ -1947,6 +1947,7 @@ dependencies = [
  "chrono",
  "core-foundation",
  "dirs 6.0.0",
+ "dispatch2",
  "flate2",
  "getrandom 0.3.4",
  "gleanash-core",
@@ -1970,6 +1971,7 @@ dependencies = [
  "objc2-core-media",
  "objc2-foundation",
  "objc2-image-io",
+ "objc2-ui-kit",
  "pbkdf2 0.12.2",
  "qrcodegen",
  "security-framework",
@@ -2002,6 +2004,7 @@ dependencies = [
  "block2",
  "chrono",
  "gleanash",
+ "gleanash-shell",
  "gleanash-store",
  "image",
  "libc",
@@ -2050,6 +2053,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "gleanash-mobile"
+version = "0.1.0"
+dependencies = [
+ "gleanash",
+ "gleanash-shell",
+ "gleanash-store",
+ "objc2",
+ "objc2-foundation",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
 name = "gleanash-net"
 version = "0.1.0"
 dependencies = [
@@ -2087,6 +2105,19 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "gleanash-shell"
+version = "0.1.0"
+dependencies = [
+ "block2",
+ "gleanash",
+ "gleanash-store",
+ "http",
+ "objc2",
+ "serde_json",
+ "url",
 ]
 
 [[package]]

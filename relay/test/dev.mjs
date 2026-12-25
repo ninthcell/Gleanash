@@ -37,8 +37,11 @@ export async function startRelay({ port = 8811, vars = {}, quiet = true } = {}) 
       "--persist-to", persist, "--log-level", "warn", "--show-interactive-dev-session=false"];
     for (const [k, v] of Object.entries(all)) args.push("--var", `${k}:${v}`);
     const log = [];
+    // A registry of its own. Every `wrangler dev` writes the workers it runs into one folder of the user, under the worker's name:
+    // relays of tests that run at once meet in that file, and on Windows the one that comes second ends in the middle of its test
+    // (EPERM: operation not permitted, open '…\.wrangler\registry\relay').
     const p = spawn(process.execPath, args, { cwd: RELAY, stdio: ["ignore", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32",
-      env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" } });
+      env: { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1", WRANGLER_REGISTRY_PATH: path.join(persist, "registry") } });
     p.stdout.on("data", (d) => { log.push(String(d)); if (!quiet) process.stdout.write(d); });
     p.stderr.on("data", (d) => { log.push(String(d)); if (!quiet) process.stderr.write(d); });
     const t0 = Date.now();

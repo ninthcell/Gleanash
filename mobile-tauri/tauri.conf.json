@@ -1,0 +1,31 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Gleanash",
+  "version": "0.1.0",
+  "identifier": "app.gleanash",
+  "build": { "frontendDist": "dist" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "freezePrototype": false,
+      "csp": {
+        "default-src": "'none'",
+        "script-src": "'self' tauri://localhost 'wasm-unsafe-eval' blob:",
+        "style-src": "'self' 'unsafe-inline'",
+        "img-src": "'self' gl: blob: data:",
+        "media-src": "'self' gl: blob:",
+        "connect-src": "'self' ipc: gl:",
+        "font-src": "'self'",
+        "manifest-src": "'self'",
+        "worker-src": "'self' blob:",
+        "frame-src": "'self' https://www.youtube-nocookie.com https://player.bilibili.com https://player.vimeo.com https://platform.twitter.com",
+        "object-src": "'none'",
+        "base-uri": "'none'",
+        "form-action": "'none'"
+      },
+      "capabilities": ["main"]
+    }
+  },
+  "bundle": { "active": false, "icon": ["../packaging/icon/icon-512.png"], "iOS": { "minimumSystemVersion": "17.0" } }
+}

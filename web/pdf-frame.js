@@ -391,8 +391,7 @@
   // scroll height, only pages near the screen get a canvas, and a canvas far from the screen is
   // dropped. The parent gets `view{page, offset, zoom, pages}` and can `goto`, `zoom` or ask the
   // state; horizontal swipes and Left/Right ask the parent to move to the neighbouring item.
-  const VIEW_PAD_TOP = 88;
-  const VIEW_PAD_BOTTOM = 88;
+  const VIEW_PAD = 88;
   const VIEW_GAP = 8;
   const VIEW_ZOOM_MIN = 0.1;
   const VIEW_ZOOM_MAX = 8;
@@ -410,6 +409,11 @@
   const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
   const clampZoom = (z) => clamp(z, VIEW_ZOOM_MIN, VIEW_ZOOM_MAX);
   const round4 = (x) => Math.round(x * 1e4) / 1e4;
+  /** The room before the first page and after the last: what the parent's bars cover at the top and at the bottom. */
+  let pads = { top: VIEW_PAD, bottom: VIEW_PAD };
+  const isPads = (p) => isObj(p) && isInt(p.top, 0, 1000) && isInt(p.bottom, 0, 1000);
+  /** Positions count from this far under the frame's top edge. A touch screen: from the end of the bars, so a page gone to is not behind them. */
+  const lead = (v) => (v.touch ? pads.top : 0);
 
   function dropTextLayer(p) {
     if (p.textLayerTask) { try { p.textLayerTask.cancel(); } catch (_) { /* gone */ } p.textLayerTask = null; }
@@ -510,8 +514,6 @@
     scroll.tabIndex = 0;
     const pagesEl = document.createElement("div");
     pagesEl.id = "pages";
-    pagesEl.style.paddingTop = VIEW_PAD_TOP + "px";
-    pagesEl.style.paddingBottom = VIEW_PAD_BOTTOM + "px";
     scroll.appendChild(pagesEl);
     const meterV = document.createElement("div"), meterH = document.createElement("div");
     meterV.className = "meter v"; meterH.className = "meter h";
@@ -590,7 +592,7 @@
     const w = viewWidth(scroll);
     const h = Math.max(1, Math.round(scroll.clientHeight || window.innerHeight || 400));
     const ratio = ratios && ratios[0] > 0 ? ratios[0] : 1;
-    const availH = Math.max(1, h - VIEW_PAD_TOP - VIEW_PAD_BOTTOM);
+    const availH = Math.max(1, h - pads.top - pads.bottom);
     return Math.max(1, Math.min(w, Math.floor(availH / ratio)));
   }
 
@@ -598,30 +600,32 @@
     if (!v) return;
     const pw = v.baseW * v.zoom;
     v.pagesEl.style.width = pw + "px";
+    v.pagesEl.style.paddingTop = pads.top + "px";
+    v.pagesEl.style.paddingBottom = pads.bottom + "px";
     v.scroll.classList.toggle("zoomed", v.zoom > 1.0005);
-    let y = VIEW_PAD_TOP;
+    let y = pads.top;
     for (let i = 0; i < v.n; i++) {
       const h = pw * v.ratios[i];
       v.tops[i] = y;
       v.heights[i] = h;
       y += h + VIEW_GAP;
     }
-    v.total = v.n ? y - VIEW_GAP + VIEW_PAD_BOTTOM : VIEW_PAD_TOP + VIEW_PAD_BOTTOM;
+    v.total = v.n ? y - VIEW_GAP + pads.bottom : pads.top + pads.bottom;
   }
 
   function viewPos(v) {
     if (!v || !v.n) return { page: 1, offset: 0, zoom: v ? round4(v.zoom) : 1, pages: 0 };
-    const y = v.scroll.scrollTop;
+    const y = v.scroll.scrollTop + lead(v);
     let idx = 0;
     if (y >= v.tops[0]) {
       let lo = 0, hi = v.n - 1;
       while (lo <= hi) {
         const m = (lo + hi) >> 1;
-        if (v.tops[m] <= y + 0.5) { idx = m; lo = m + 1; } else hi = m - 1;
+        if (v.tops[m] <= y + 1) { idx = m; lo = m + 1; } else hi = m - 1; // (+ 1: Safari cuts a scroll position to whole pixels)
       }
     }
     const max = Math.max(0, v.scroll.scrollHeight - v.scroll.clientHeight);
-    if (max > 0 && y >= max - 1) idx = v.n - 1; // (at the end the last page is current)
+    if (max > 0 && v.scroll.scrollTop >= max - 1) idx = v.n - 1; // (at the end the last page is current)
     let off = (y - v.tops[idx]) / (v.heights[idx] || 1);
     off = clamp(off, 0, 1);
     return { page: idx + 1, offset: round4(off), zoom: round4(v.zoom), pages: v.n };
@@ -640,7 +644,30 @@
     if (!v.n) return;
     const idx = clamp((pos.page || 1) - 1, 0, v.n - 1);
     const off = clamp(pos.offset || 0, 0, 1);
-    v.scroll.scrollTop = v.tops[idx] + off * v.heights[idx];
+    v.scroll.scrollTop = v.tops[idx] + off * v.heights[idx] - lead(v);
+  }
+
+  /** The pages fitted to the frame and the pads as they are now, at the place `from` had (the beginning stays the beginning). */
+  function refitViewer(v, from) {
+    v.baseW = fitBaseW(v.scroll, v.ratios);
+    v.lastW = viewWidth(v.scroll);
+    v.lastH = v.scroll.clientHeight;
+    layoutViewer(v);
+    if (from.start) v.scroll.scrollTop = 0;
+    else restoreViewerPos(v, from);
+    updateViewVisible(v, true);
+    sendView(v, true);
+  }
+  const viewPlace = (v) => ({ ...viewPos(v), start: v.scroll.scrollTop < 1 });
+
+  function setPads(top, bottom) {
+    if (top === pads.top && bottom === pads.bottom) return;
+    const v = viewer, from = v && viewPlace(v), turned = top !== pads.top;
+    pads = { top, bottom };
+    if (!v) return;
+    // A browser's bar at the bottom comes and goes with the scroll (resizeViewer): then only the room after the last page changes.
+    if (turned) refitViewer(v, from);
+    else layoutViewer(v);
   }
 
   function resizeViewer(v) {
@@ -655,14 +682,7 @@
     if (v.touch && Math.abs(w - v.lastW) < 1) { v.lastH = h; return; }
     const baseW = fitBaseW(v.scroll, v.ratios);
     if (Math.abs(baseW - v.baseW) < 1 && Math.abs(h - v.lastH) < 1 && Math.abs(w - v.lastW) < 1) return;
-    const pos = viewPos(v);
-    v.baseW = baseW;
-    v.lastH = h;
-    v.lastW = w;
-    layoutViewer(v);
-    restoreViewerPos(v, pos);
-    updateViewVisible(v, true);
-    sendView(v, true);
+    refitViewer(v, viewPlace(v));
   }
 
   function setViewerZoom(v, z, ax, ay, opts = {}) {
@@ -959,7 +979,7 @@
     if (scrollTo) {
       const h = v.heights[m.page - 1] || 0;
       const target = v.tops[m.page - 1] + clamp(m.offset - 0.12, 0, 1) * h;
-      v.scroll.scrollTop = Math.max(0, target);
+      v.scroll.scrollTop = Math.max(0, target - lead(v));
       updateViewVisible(v, true);
       sendView(v, true);
     }
@@ -1237,7 +1257,7 @@
     viewer.zoom = zoom;
     layoutViewer(viewer);
     const idx = m.page - 1;
-    viewer.scroll.scrollTop = viewer.tops[idx] + offset * viewer.heights[idx];
+    viewer.scroll.scrollTop = viewer.tops[idx] + offset * viewer.heights[idx] - lead(viewer);
     viewer.scroll.scrollLeft = 0;
     updateViewVisible(viewer, true);
     sendView(viewer, true);
@@ -1274,7 +1294,13 @@
         if (!isAB(m.bytes, MAX_PDF)) return;
         if (m.password !== undefined && (typeof m.password !== "string" || m.password.length > 1024)) return;
         if (m.touch !== undefined && typeof m.touch !== "boolean") return;
+        if (m.pads !== undefined && !isPads(m.pads)) return;
+        if (m.pads) setPads(m.pads.top, m.pads.bottom);
         enqueue(undefined, "open", () => handleOpen(m));
+        break;
+      }
+      case "pads": {
+        if (isPads(m)) setPads(m.top, m.bottom);
         break;
       }
       case "render": {

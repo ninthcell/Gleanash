@@ -163,6 +163,9 @@ pub enum Request {
         #[serde(default)]
         name: String,
         password: String,
+        /// See `Join`.
+        #[serde(default)]
+        role: Option<Role>,
     },
     Join {
         dir: String,
@@ -170,10 +173,9 @@ pub enum Request {
         #[serde(default)]
         relay: Option<String>,
         password: String,
-        /// Accepted and ignored: a desktop device is always an archive
-        /// Older pages still send it.
+        /// What this device becomes, where the person chooses it ([`Options::roles`]; absent: an archive).
+        /// Elsewhere accepted and ignored: a desktop device is always an archive (older pages still send it).
         #[serde(default)]
-        #[allow(dead_code)]
         role: Option<Role>,
     },
     Close {
@@ -470,7 +472,20 @@ pub enum Request {
     RenameDevice {
         name: String,
     },
+    /// Make this device an archive or a cache, where the person chooses it ([`Options::roles`]; elsewhere the command
+    /// does not exist: `unknown_command`).
+    SetRole {
+        role: Role,
+    },
     CompareAgain,
+    /// What this device stores: `{thumb, original, onlyHere}`, in bytes of the sealed files.
+    CacheUsage,
+    /// On a cache: let go of the originals that could come again from an archive; `dry`: only say how many. `{count, bytes}`;
+    /// `not_ready` while the sync engine, which knows, does not run.
+    CacheClear {
+        #[serde(default)]
+        dry: bool,
+    },
     /// Free bytes on the volume that holds `dir` (the nearest existing parent
     /// when it is not there yet); `free` is null when it cannot be told.
     /// No library needs to be open (the connect screen asks before one is).
@@ -1106,6 +1121,13 @@ impl Model {
         }
     }
     fn list(&mut self, q: &Query) -> Arc<Vec<usize>> {
+        if q.view == crate::listing::View::OnlyHere {
+            // It changes with the sync status, not with the library: not kept.
+            let here = self.peers.only_here.as_ref().map(|o| &o.ids);
+            let mut l = select(&self.lib, q);
+            l.retain(|i| here.is_some_and(|h| self.lib.items[*i].records().iter().any(|r| h.contains(r))));
+            return Arc::new(l);
+        }
         if let Some((_, _, l)) = self.lists.iter().find(|(x, r, _)| x == q && *r == self.rev) {
             return l.clone();
         }
@@ -1169,6 +1191,8 @@ fn peers_json(p: &PeerStatus) -> Value {
         "removed_by": p.removed_by, "outvoted": p.outvoted, "waiting": p.waiting, "lost_branch": p.lost_branch, "unknown": p.unknown, "rekeying": p.rekeying, "contested": p.contested,
         "originals_missing": {"count": p.originals_missing.count, "bytes": p.originals_missing.bytes, "partial": p.originals_missing.partial,
             "locked": p.originals_missing.locked, "locked_receiving": p.originals_missing.locked_receiving},
+        "only_here": p.only_here.as_ref().map(|o| json!({"ids": o.ids, "originals": o.ids.len(), "bytes": o.bytes, "oldest": o.oldest, "edits": o.edits, "addresses": o.addresses,
+            "writes": o.writes, "blocked": {"n": o.blocked.0, "bytes": o.blocked.1}, "recheck": o.recheck})),
         "relay_cap": p.relay_cap.map(|(code, at)| json!({"code": code, "at": at})),
         "relay_resting": p.relay_resting,
     })
@@ -1201,6 +1225,9 @@ pub struct Options {
     pub dpapi: bool,
     /// Relay supplied at startup, ahead of the profile's default.
     pub relay: Option<String>,
+    /// The person chooses whether this device is an archive or a cache: `create` and `join` take the `role`, and
+    /// `set_role` changes it (the iPhone app). Off on the desktop, which is always an archive.
+    pub roles: bool,
 }
 
 struct Lib {
@@ -1780,8 +1807,8 @@ impl Control {
             R::Hello => Ok(json!({"v": VERSION, "app": "gleanash-desktop", "version": env!("CARGO_PKG_VERSION"), "owned": true})),
             R::Status => Ok(self.status()),
             R::Open { dir, password } => self.open(dir, password),
-            R::Create { dir, name, password } => self.create(dir, name, password),
-            R::Join { dir, code, relay, password, role: _ } => self.join(dir, code, relay, password),
+            R::Create { dir, name, password, role } => self.create(dir, name, password, self.chosen(role)),
+            R::Join { dir, code, relay, password, role } => self.join(dir, code, relay, password, self.chosen(role)),
             R::Close { forget } => if forget { self.close_and_forget() } else { self.close() }.map(|_| Value::Null),
             R::Demo => self.demo(),
             R::Quit => {
@@ -2056,7 +2083,24 @@ impl Control {
                 Ok(json!(devs))
             }
             R::RenameDevice { name } => self.job(&self.need()?, Job::RenameDevice(name)),
+            R::SetRole { role } => {
+                if !self.opts.roles {
+                    return Err(Error::new("unknown_command", "unknown command: set_role"));
+                }
+                self.need()?.set_role(role).map(|_| Value::Null).map_err(Error::failed)
+            }
             R::CompareAgain => self.job(&self.need()?, Job::CompareAgain),
+            R::CacheUsage => {
+                let u = self.need()?.cache_usage();
+                Ok(json!({"thumb": u.previews, "original": u.originals, "onlyHere": u.only_here}))
+            }
+            R::CacheClear { dry } => {
+                let (count, bytes) = self.need()?.cache_clear(dry).ok_or_else(|| Error::new("not_ready", "the sync engine does not run"))?;
+                if !dry {
+                    lock(&self.blobs).clear(); // an open file keeps its room
+                }
+                Ok(json!({"count": count, "bytes": bytes}))
+            }
             R::SyncStatus => {
                 let s = self.need()?;
                 Ok(peers_json(&s.sync_status()))
@@ -2350,18 +2394,24 @@ impl Control {
         self.opened(r)
     }
 
-    fn create(&self, dir: String, name: String, password: String) -> Answer {
+    /// The role of a new device, where the person chooses it: an archive when nothing was asked. (`None`: nobody chooses here.
+    /// Said in any case: the folder may have been another scrapbook's before, with a role of its own.)
+    fn chosen(&self, role: Option<Role>) -> Option<Role> {
+        self.opts.roles.then(|| role.unwrap_or(Role::Archive))
+    }
+
+    fn create(&self, dir: String, name: String, password: String, role: Option<Role>) -> Answer {
         let o = &self.opts;
         if self.session().is_some() {
             return Err(Error::new("already_open", "already open"));
         }
         let d = crate::open::check_new_dir(&dir).map_err(|e| Error::new("bad_request", e))?;
         crate::open::check_new_password(&password, &password).map_err(|e| Error::new("bad_request", e))?;
-        let r = crate::open::create(&o.app, &d, &name, &password, self.remember());
+        let r = crate::open::create(&o.app, &d, &name, &password, role, self.remember());
         self.opened(r)
     }
 
-    fn join(&self, dir: String, code: String, relay: Option<String>, password: String) -> Answer {
+    fn join(&self, dir: String, code: String, relay: Option<String>, password: String, role: Option<Role>) -> Answer {
         let o = &self.opts;
         if self.session().is_some() {
             return Err(Error::new("already_open", "already open"));
@@ -2375,7 +2425,7 @@ impl Control {
         }
         let kept = lock(&self.lib).joined.take().filter(|(c, _)| *c == code).map(|(_, o)| o);
         // A relay handed in with the code is a pairing link's `r` (only the words of an error differ).
-        let r = crate::open::join(&o.app, &d, &relay, from_link, &code, &password, kept, self.remember());
+        let r = crate::open::join(&o.app, &d, &relay, from_link, &code, &password, role, kept, self.remember());
         self.opened(r)
     }
 
@@ -2563,6 +2613,8 @@ impl Control {
         self.stop_import();
         let (s, demo) = {
             let mut l = lock(&self.lib);
+            // (one that waits for its password holds its folder too)
+            l.locked = None;
             (l.session.take(), l.demo.take())
         };
         *lock(&self.offer) = None;
@@ -2635,6 +2687,43 @@ impl Control {
         crate::macbookmark::release_library();
         // The app ends: every copy goes (what another app has open is removed at the next start).
         self.plain_clear(|_| true);
+    }
+
+    /// The app went to the background, where the system may stop it at any moment and end it without a word (iOS):
+    /// leave the relay and put the library down ([`gleanash_store::Store::rest`]), so that the next start keeps this
+    /// device's id. The library stays open. `false` when something is still changing it (an import, a rekey being
+    /// followed): call it again.
+    pub fn rest(&self) -> bool {
+        let Some(s) = self.session() else {
+            // One that waits for its password is an open folder too.
+            return lock(&self.lib).locked.as_ref().is_none_or(|l| l.store.rest().is_ok());
+        };
+        // The library first: on a bad network it can take a while to leave the relay, and the time may be up before that. What
+        // still comes in until then takes the mark back, so it is put down once more.
+        let _ = s.store().rest();
+        s.pause_sync();
+        s.store().rest().is_ok() && s.store().is_resting()
+    }
+
+    /// In front again after [`Control::rest`]: back on the relay.
+    pub fn wake(&self) {
+        let Some(s) = self.session() else { return };
+        if let Err(e) = s.resume_sync() {
+            s.emit(Reply::Notice(e));
+        }
+    }
+
+    /// The tags of the entries outside locked folders, the most used first, `most` at most: for a list that is not sealed (what
+    /// the iPhone's share extension offers).
+    pub fn open_tags(&self, most: usize) -> Vec<String> {
+        let m = self.model.read().unwrap_or_else(|e| e.into_inner());
+        let mut uses: HashMap<&str, usize> = HashMap::new();
+        for t in m.lib.items.iter().filter(|i| !i.deleted && i.vault.is_none()).flat_map(|i| &i.tags) {
+            *uses.entry(t).or_default() += 1;
+        }
+        let mut tags: Vec<(&str, usize)> = uses.into_iter().collect();
+        tags.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        tags.into_iter().take(most).map(|t| t.0.to_string()).collect()
     }
 
     /// The decrypted originals of `ids` as files for dragging out
