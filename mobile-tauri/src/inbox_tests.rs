@@ -20,6 +20,18 @@ fn share(inbox: &Path, at: u64, folder: Option<&str>, tags: &[&str], files: &[(&
     to
 }
 
+/// An address as the extension writes it.
+fn address(inbox: &Path, at: u64, url: &str, tags: &[&str], note: &str) {
+    let dir = share(inbox, at, None, tags, &[]);
+    let m = Share { note: note.into(), items: vec![Entry { file: String::new(), url: url.into() }], ..read(&dir).unwrap() };
+    std::fs::write(dir.join(MANIFEST), serde_json::to_vec(&m).unwrap()).unwrap();
+}
+
+/// No web page answers.
+fn offline(s: &Shell) {
+    *s.control.session().unwrap().fetcher.lock().unwrap() = std::sync::Arc::new(|_: &str, _| Err("no network".into()));
+}
+
 fn run(s: &Shell, inbox: &Path) -> Report {
     import(&s.control, inbox, &|| true)
 }
@@ -147,9 +159,7 @@ fn a_shared_address_is_always_in_the_scrapbook() {
     });
     let inbox = t.0.join(DIR);
     for (i, page) in ["picture", "text", "gone", "later"].iter().enumerate() {
-        let dir = share(&inbox, i as u64, None, &["web"], &[]);
-        let m = Share { note: "read this".into(), items: vec![Entry { file: String::new(), url: format!("https://example.com/{page}") }], ..read(&dir).unwrap() };
-        std::fs::write(dir.join(MANIFEST), serde_json::to_vec(&m).unwrap()).unwrap();
+        address(&inbox, i as u64, &format!("https://example.com/{page}"), &["web"], "read this");
     }
     let r = run(&s, &inbox);
     assert_eq!((r.ids.len(), r.errors.len()), (4, 0), "{r:?}");
@@ -162,6 +172,89 @@ fn a_shared_address_is_always_in_the_scrapbook() {
     got.sort();
     assert_eq!(got, [("gone".to_string(), false), ("later".into(), false), ("picture".into(), true), ("text".into(), false)]);
     assert_eq!(count(&inbox), 0);
+    // The same address again is the same entry, also out of the trash, as with a file.
+    let gone = list(&s).into_iter().find(|i| i["url"] == "https://example.com/gone").unwrap()["id"].clone();
+    ok(&s, json!({"cmd": "edit", "ids": [gone], "edit": {"trash": true}}));
+    address(&inbox, 9, "https://example.com/gone", &["again"], "");
+    assert_eq!(run(&s, &inbox).ids, [gone.as_str().unwrap()]);
+    let it = ok(&s, json!({"cmd": "item", "id": gone}));
+    assert_eq!((list(&s).len(), &it["annotation"], it["tags"].as_array().unwrap().len()), (4, &json!("read this"), 2), "{it}");
+    s.shutdown();
+}
+
+/// On a full phone a change is only in memory until there is room again, and the app may be ended meanwhile. What was shared
+/// leaves the inbox when the scrapbook has it on the disk, not before; and it is there once.
+#[test]
+fn a_full_phone_loses_nothing_that_was_shared() {
+    use gleanash_store::space::limit;
+    let t = Tmp::new("inbox-full");
+    let (inbox, library) = (t.0.join(DIR), t.0.join("app").join("scrapbook"));
+    let mut s = phone(&t);
+    create(&s);
+    offline(&s);
+    let there = |s: &Shell| {
+        let mut l: Vec<String> = list(s).iter().map(|i| if i["ext"] == "bmp" { i["name"].as_str().unwrap().into() } else { i["url"].as_str().unwrap().into() }).collect();
+        l.sort();
+        l
+    };
+    let (mut all, mut stayed) = (vec![], [0, 0, 0]);
+    // Room for nothing, for a part of what has to be written, for all of it.
+    for (n, room) in [0, 700, 1_500, 3_000, 5_000, 8_000, 12_000, 16_000, 100_000].into_iter().enumerate() {
+        let tags: &[&str] = if n % 4 < 2 { &[] } else { &["x"] };
+        address(&inbox, n as u64 * 2 + 1, &format!("https://example.com/{n}"), tags, "");
+        share(&inbox, n as u64 * 2 + 2, None, tags, &[(&format!("pic-{n}.bmp"), bmp(n as u8 + 1))]);
+        all.extend([format!("pic-{n}"), format!("https://example.com/{n}")]);
+        limit(&library, room);
+        let r = s.import_inbox().unwrap();
+        assert_eq!((r.left, r.errors.is_empty()), (count(&inbox), count(&inbox) == 0), "{r:?}");
+        stayed[count(&inbox)] += 1;
+        let ended = n % 2 == 0;
+        if ended {
+            s.shutdown(); // (with no room it can write nothing more, as when it is killed)
+        }
+        limit(&library, u64::MAX);
+        if ended {
+            s = phone(&t);
+            ok(&s, json!({"cmd": "open", "password": crate::tests::PASSWORD}));
+            offline(&s);
+            assert!(there(&s).len() + count(&inbox) >= all.len(), "lost with {room} bytes: {:?} and {} in the inbox", there(&s), count(&inbox));
+        }
+        s.import_inbox();
+        all.sort();
+        assert_eq!((there(&s), count(&inbox)), (all.clone(), 0), "with {room} bytes");
+    }
+    assert!(stayed.iter().all(|n| *n > 0), "{stayed:?}");
+    s.shutdown();
+}
+
+/// What is asked for during a run is done by it, also when something in the inbox cannot be added; and that leaves nothing in
+/// the store.
+#[test]
+fn a_share_that_comes_during_a_run_is_taken_in_by_it() {
+    use std::sync::Arc;
+    let t = Tmp::new("inbox-again");
+    let s = phone(&t);
+    let inbox = t.0.join(DIR);
+    create(&s);
+    let secret = ok(&s, json!({"cmd": "folder", "name": "Secret"})).as_str().unwrap().to_string();
+    ok(&s, json!({"cmd": "lock", "folder": secret, "pw": "folder password"}));
+    ok(&s, json!({"cmd": "relock", "folder": secret}));
+    // Shared before another device locked the folder: it waits until that is open.
+    share(&inbox, 1, Some(&secret), &[], &[("a.bmp", bmp(1))]);
+    address(&inbox, 2, "https://example.com/", &[], "");
+    let (s2, i2) = (Arc::downgrade(&s), inbox.clone());
+    *s.control.session().unwrap().fetcher.lock().unwrap() = Arc::new(move |_: &str, _| {
+        share(&i2, 3, None, &[], &[("late.bmp", bmp(3))]);
+        assert_eq!(s2.upgrade().unwrap().import_inbox(), None, "one run at a time");
+        Err("no network".into())
+    });
+    let files = || s.control.session().unwrap().store().status().originals;
+    let r = s.import_inbox().unwrap();
+    assert_eq!((r.ids.len(), r.left, r.errors.len()), (2, 1, 1), "{r:?}");
+    assert_eq!((list(&s).len(), files(), count(&inbox)), (2, 1, 1));
+    ok(&s, json!({"cmd": "unlock", "folder": secret, "pw": "folder password"}));
+    assert_eq!(s.import_inbox().unwrap().ids.len(), 1);
+    assert_eq!((files(), count(&inbox), s.import_inbox()), (2, 0, None));
     s.shutdown();
 }
 
@@ -190,16 +283,22 @@ fn half_a_share_waits_and_a_bad_manifest_loses_no_picture() {
     assert_eq!(names_in(&s), ["good", "one", "two"]);
     assert!(half.exists() && outside.exists());
     assert!(waiting(&inbox).is_empty());
+    // Not being written any more: the extension was ended.
+    sweep(&inbox, HALF_WRITTEN);
+    assert!(half.exists());
+    std::thread::sleep(Duration::from_millis(50));
+    sweep(&inbox, Duration::from_millis(1));
+    assert!(!half.exists());
     s.shutdown();
 }
 
 #[test]
-fn the_extension_hears_of_no_locked_folder() {
+fn the_extension_hears_nothing_of_a_locked_folder() {
     let t = Tmp::new("names");
     let s = phone(&t);
     let inbox = t.0.join(DIR);
     share(&inbox, 1, None, &[], &[("old.bmp", bmp(1))]);
-    publish(&s, &t.0);
+    s.publish();
     assert!(!t.0.join(NAMES).exists() && !inbox.exists(), "no scrapbook: nothing lies about for nobody");
     create(&s);
     let new = |name: &str, parent: Option<&str>| ok(&s, json!({"cmd": "folder", "name": name, "parent": parent})).as_str().unwrap().to_string();
@@ -208,22 +307,28 @@ fn the_extension_hears_of_no_locked_folder() {
     let secret = new("Secret", None);
     let below = new("Below", Some(&secret));
     new("Deeper", Some(&below));
+    for (n, folder, tags) in [(5, &open, ["often", "both"]), (6, &sub, ["often", "seldom"]), (7, &below, ["hidden", "both"])] {
+        share(&inbox, n, Some(folder), &tags, &[("a.bmp", bmp(n as u8))]);
+    }
+    assert_eq!(s.import_inbox().unwrap().ids.len(), 3);
     ok(&s, json!({"cmd": "lock", "folder": secret, "pw": "folder password"}));
-    publish(&s, &t.0);
+    s.publish();
     let v: Value = serde_json::from_slice(&std::fs::read(t.0.join(NAMES)).unwrap()).unwrap();
-    assert_eq!(v["name"], "Phone");
+    assert_eq!((&v["name"], &v["tags"]), (&json!("Phone"), &json!(["often", "both", "seldom"])));
     let mut got: Vec<(&str, &str, &Value)> = v["folders"].as_array().unwrap().iter().map(|f| (f["name"].as_str().unwrap(), f["id"].as_str().unwrap(), &f["parent"])).collect();
     got.sort_by_key(|f| f.0);
     assert_eq!(got, [("Open", open.as_str(), &Value::Null), ("Sub", sub.as_str(), &json!(open))]);
     // Unlocked for now, it is still left out: the file is not sealed.
     let _ = crate::tests::ask(&s, json!({"cmd": "unlock", "folder": secret, "pw": "folder password"}));
-    assert_eq!(names(&s.control).unwrap()["folders"].as_array().unwrap().len(), 2);
+    assert_eq!(list(&s).len(), 3, "it is open");
+    let now = names(&s.control).unwrap();
+    assert_eq!((now["folders"].as_array().unwrap().len(), &now["tags"]), (2, &v["tags"]));
     // Closed, but there: the next start opens it, or asks for its password. Shares go on meanwhile.
     share(&inbox, 2, None, &[], &[("new.bmp", bmp(2))]);
     ok(&s, json!({"cmd": "close"}));
-    publish(&s, &t.0);
+    s.publish();
     assert!(t.0.join(NAMES).exists() && count(&inbox) == 1);
+    // Taken off the phone: from that moment on nothing can be shared to it.
     ok(&s, json!({"cmd": "forget"}));
-    publish(&s, &t.0);
     assert!(!t.0.join(NAMES).exists() && !inbox.exists());
 }

@@ -24,9 +24,9 @@ impl Drop for Tmp {
 
 pub(crate) const PASSWORD: &str = "correct horse battery";
 
-/// The shell of a phone whose files are under `t` (no sync, no Keychain).
+/// The shell of a phone whose files are under `t`, the folder it shares with the extension too (no sync, no Keychain).
 pub(crate) fn phone(t: &Tmp) -> Arc<Shell> {
-    Shell::new(t.0.join("app"), &t.0.join("tmp"), false, false)
+    Shell::new(t.0.join("app"), &t.0.join("tmp"), Some(t.0.clone()), false, false)
 }
 
 pub(crate) fn ask(s: &Shell, v: Value) -> Result<Value, String> {
@@ -180,7 +180,26 @@ fn a_scrapbook_is_made_opened_and_taken_off_without_naming_a_folder() {
     ok(&s, json!({"cmd": "forget"}));
     let st = ok(&s, json!({"cmd": "status"}));
     assert_eq!((&st["exists"], &st["state"]), (&json!(false), &json!("closed")));
+    assert!(std::fs::read_dir(&s.app_dir).unwrap().flatten().all(|e| e.path().is_file()), "only the settings stay");
     create(&s);
+    s.shutdown();
+}
+
+/// Only a device the others disconnected is wiped. And a new scrapbook in the place of an old one is an archive unless
+/// something else was asked, whatever is left of the old one's role.
+#[test]
+fn a_new_scrapbook_does_not_take_over_the_role_of_the_one_before() {
+    let t = Tmp::new("roles");
+    let s = phone(&t);
+    ok(&s, json!({"cmd": "create", "name": "Phone", "password": PASSWORD, "role": "cache"}));
+    assert_eq!(ask(&s, json!({"cmd": "wipe"})), Err("refused".into()));
+    assert_eq!(ok(&s, json!({"cmd": "devices"}))[0]["role"], "cache");
+    s.shutdown();
+    std::fs::remove_dir_all(t.0.join("app").join(LIBRARY)).unwrap();
+    let s = phone(&t);
+    create(&s);
+    let devices = ok(&s, json!({"cmd": "devices"}));
+    assert_eq!(devices[0]["role"], "archive", "{devices}");
     s.shutdown();
 }
 
@@ -196,6 +215,32 @@ fn a_scrapbook_that_waits_for_its_password_can_be_taken_off() {
     let st = ok(&s, json!({"cmd": "status"}));
     assert_eq!((&st["exists"], &st["state"]), (&json!(false), &json!("closed")));
     create(&s);
+    s.shutdown();
+}
+
+/// A scrapbook that waits for its password is an open folder as well: it is put down too, so that an end the system gives the
+/// app then does not cost this device its id.
+#[test]
+fn the_background_puts_a_scrapbook_down_that_waits_for_its_password() {
+    let t = Tmp::new("rest-locked");
+    let s = phone(&t);
+    create(&s);
+    let device = s.control.session().unwrap().store().device();
+    s.shutdown();
+    let clean = || {
+        let f = std::fs::read_dir(t.0.join("app").join("devices")).unwrap().next().unwrap().unwrap().path();
+        serde_json::from_slice::<Value>(&std::fs::read(f).unwrap()).unwrap()["clean"] == true
+    };
+    let s = phone(&t);
+    assert_eq!(ask(&s, json!({"cmd": "open"})), Err("password_needed".into()));
+    assert!(!clean());
+    s.rest(Duration::from_secs(20), &|| true);
+    assert!(clean());
+    s.wake();
+    ok(&s, json!({"cmd": "open", "password": PASSWORD}));
+    ok(&s, json!({"cmd": "folder", "name": "after"}));
+    assert!(!clean(), "a change takes the mark back");
+    assert_eq!(s.control.session().unwrap().store().device(), device);
     s.shutdown();
 }
 
@@ -248,5 +293,16 @@ fn the_background_puts_the_scrapbook_down_and_the_way_back_cuts_it_short() {
     s.wake();
     h.join().unwrap();
     assert!(!resting(), "the way back wins");
+
+    // A file is still being added when the time is up: the scrapbook is put down in the middle of it, and again at its end.
+    let adding = Doing::one(&s.adding);
+    let s2 = s.clone();
+    let h = std::thread::spawn(move || s2.rest(Duration::from_millis(200), &|| false));
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(resting() && !h.is_finished());
+    ok(&s, json!({"cmd": "folder", "name": "last"}));
+    drop(adding);
+    h.join().unwrap();
+    assert!(resting());
     s.shutdown();
 }

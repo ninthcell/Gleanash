@@ -52,14 +52,21 @@ final class Intake: ObservableObject {
       }
       if let link, !links.contains(link) { links.append(link) }
       done = i + 1
-      if gone { return }
+      if gone {
+        // (this one came after `drop`, and made the folder again)
+        try? FileManager.default.removeItem(at: tmp)
+        return
+      }
     }
     var said = texts.joined(separator: "\n")
     if links.isEmpty, let (link, written) = Intake.firstLink(in: said) {
       links = [link]
       said = said.replacingOccurrences(of: written, with: "")
     }
-    for l in links { said = said.replacingOccurrences(of: l.absoluteString, with: "") }
+    // One address says where files are from; more of them stay in the note.
+    let from = files.isEmpty ? links : Array(links.prefix(1))
+    for l in from { said = said.replacingOccurrences(of: l.absoluteString, with: "") }
+    for l in links.dropFirst(from.count) where !said.contains(l.absoluteString) { said += "\n" + l.absoluteString }
     note = said.trimmingCharacters(in: .whitespacesAndNewlines)
     ready = true
   }

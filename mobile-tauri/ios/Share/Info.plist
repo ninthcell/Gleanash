@@ -11,6 +11,9 @@
   <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
   <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <!-- (the system's own words in the form, as "Cancel" beside a search, are in the phone's language then) -->
+  <key>CFBundleLocalizations</key>
+  <array><string>en</string><string>ko</string><string>ja</string><string>zh-Hans</string></array>
   <key>GleanashAppGroup</key><string>$(GLEANASH_APP_GROUP)</string>
   <key>NSExtension</key>
   <dict>

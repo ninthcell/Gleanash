@@ -16,6 +16,9 @@ struct ShareView: View {
 
   var body: some View {
     switch phase {
+    case .added where intake.failed > 0:
+      // Not all of it came: said until it was read, or the person believes that everything is safe.
+      MessageView(icon: "exclamationmark.triangle", title: t("{0}개는 가져오지 못했습니다", intake.failed), text: t("나머지는 추가했습니다") + "\n" + again) { close(true) }
     case .added:
       MessageView(icon: "checkmark.circle.fill", title: t("추가했습니다"), text: t("Gleanash를 열면 스크랩북에 들어갑니다"), close: nil)
         .task {
@@ -25,13 +28,18 @@ struct ShareView: View {
     case .failed(let why):
       MessageView(icon: "exclamationmark.triangle", title: t("저장하지 못했습니다"), text: why) { close(false) }
     default:
-      if intake.ready && intake.things == 0 {
+      if intake.ready && intake.things == 0 && intake.failed > 0 {
+        MessageView(icon: "exclamationmark.triangle", title: t("저장하지 못했습니다"), text: again) { close(false) }
+      } else if intake.ready && intake.things == 0 {
         MessageView(icon: "tray", title: t("공유된 내용에 저장할 것이 없습니다"), text: nil) { close(false) }
       } else {
         form
       }
     }
   }
+
+  /// What helps with what did not come.
+  private var again: String { t("iCloud에만 있는 사진은 인터넷 연결을 확인하고 다시 공유해 주세요") }
 
   private var form: some View {
     NavigationStack {
@@ -57,6 +65,8 @@ struct ShareView: View {
             .accessibilityIdentifier("note")
         }
       }
+      // (not the bar: who does not want to wait for a slow photo can still cancel)
+      .disabled(phase == .adding)
       .navigationTitle(names.name)
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -69,7 +79,6 @@ struct ShareView: View {
           }
         }
       }
-      .disabled(phase == .adding)
     }
     // A share's own text is its note, until the person writes one.
     .onChange(of: intake.note) { _, text in if !noteTouched { note = text } }

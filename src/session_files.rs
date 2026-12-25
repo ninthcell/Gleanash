@@ -291,14 +291,7 @@ impl Session {
             return self.item_of(&id).map(|it| (it, true)).ok_or_else(|| tr("항목이 없습니다").into());
         }
         self.attach_video_frame(&id, &mut file, path);
-        match self.commit_new_file(&id, stem, file, folder, url) {
-            Ok(it) => Ok((it, false)),
-            Err(e) => {
-                let _ = self.store.drop_blob(&id, BlobKind::Original);
-                let _ = self.store.drop_blob(&id, BlobKind::Thumb);
-                Err(e)
-            }
-        }
+        self.commit_new_file(&id, stem, file, folder, url).map(|it| (it, false))
     }
 
     /// Seal `made` (bytes, width, height, palette, shares) as the preview of new item `id` and record it in

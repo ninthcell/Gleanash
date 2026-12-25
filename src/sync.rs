@@ -720,7 +720,8 @@ impl Session {
             }
             *at = Some(Instant::now() + TRIM_EVERY);
         }
-        if !self.is_cache() || self.live.trimming.swap(true, Ordering::SeqCst) {
+        // (Where nobody chose the role, on a computer, everything that came stays.)
+        if !self.is_cache() || LibSync::role_of(&self.app, &self.dir()).is_none() || self.live.trimming.swap(true, Ordering::SeqCst) {
             return;
         }
         let me = self.me.clone();

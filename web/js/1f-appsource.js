@@ -160,6 +160,6 @@ function phoneAppSource({ src, st, call, tr, norm, loadDevices }) {
     save: (it) => shareItem(it),
     /** The originals of `ids` in the share sheet; resolves when it is closed, to whether they went anywhere. */
     shareOut: async (ids) => !!((await tr.shell("share", { ids })) || {}).shared,
-    copy: async (ids) => copyItem(await src.item(ids[0])),
+    copy: (ids) => copyItem(src.get(ids[0])), // (inside the tap: WebKit gives the clipboard to nothing later)
   };
 }

@@ -11,19 +11,22 @@
 //! ```
 //!
 //! The rename to `<uuid>` is the extension's last step, so a folder with that name is whole. Here every item is committed
-//! first (own-edit log and all, as any add) and its file deleted after; when the app ends in between, the next run adds it
-//! again and the equal content is merged with itself. So a share is never lost and never there twice.
+//! (own-edit log and all, as any add) and on the disk before its file is deleted; when the app ends in between, or the phone
+//! is full, a later run adds it again and what is there already stays one entry. So a share is never lost and never there
+//! twice.
 //!
 //! The other way, `names.json` next to `inbox/` ([`names`]) tells the extension that there is a scrapbook, and which folders
-//! and tags it has. Names only, and none of a locked folder. Both lie readable on the phone, so its backup leaves them out.
+//! and tags it has. Names only, and nothing of a locked folder. Both lie readable on the phone, so its backup leaves them out.
 
 use crate::{lock, Shell};
 use gleanash::control::Control;
+use gleanash::session::Session;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
+use std::time::Duration;
 
 /// The folder of the shares.
 pub const DIR: &str = "inbox";
@@ -31,7 +34,7 @@ pub const DIR: &str = "inbox";
 pub const NAMES: &str = "names.json";
 const MANIFEST: &str = "share.json";
 /// A share still being written after this long never will be: the extension was ended.
-const HALF_WRITTEN_MS: u128 = 24 * 3600 * 1000;
+pub(crate) const HALF_WRITTEN: Duration = Duration::from_secs(24 * 3600);
 /// Tags the extension offers, at most (the most used ones).
 const TAGS: usize = 200;
 
@@ -63,7 +66,9 @@ pub struct Entry {
 pub struct Report {
     /// The entries the shared things became (or were already).
     pub ids: Vec<String>,
-    /// Why some could not be added; they stay in the inbox for the next run.
+    /// How many could not be added; they stay in the inbox for the next run.
+    pub left: usize,
+    /// Why.
     pub errors: Vec<String>,
 }
 
@@ -111,10 +116,8 @@ pub fn import(control: &Control, inbox: &Path, go_on: &dyn Fn() -> bool) -> Repo
         let mut share = share_in(&dir);
         let mut i = 0;
         while i < share.items.len() {
-            if !go_on() || control.session().is_none() {
-                return out;
-            }
-            match add(control, &dir, &share, &share.items[i]) {
+            let Some(s) = control.session().filter(|_| go_on()) else { return out };
+            match add(control, &s, &dir, &share, &share.items[i]) {
                 Ok(ids) => {
                     out.ids.extend(ids);
                     // An address alone leaves no file to delete: the manifest says it is done.
@@ -125,6 +128,7 @@ pub fn import(control: &Control, inbox: &Path, go_on: &dyn Fn() -> bool) -> Repo
                 }
                 Err(m) => {
                     i += 1;
+                    out.left += 1;
                     if !out.errors.contains(&m) {
                         out.errors.push(m);
                     }
@@ -135,13 +139,13 @@ pub fn import(control: &Control, inbox: &Path, go_on: &dyn Fn() -> bool) -> Repo
             let _ = std::fs::remove_dir_all(&dir);
         }
     }
-    sweep(inbox);
     out
 }
 
-/// One item: committed, given its tags, note and address, then its file deleted. Answers the entries it became; none when
-/// there is nothing to add (added in an earlier run that ended before the whole share was through, or an empty file).
-fn add(control: &Control, dir: &Path, share: &Share, e: &Entry) -> Result<Vec<String>, String> {
+/// One item: committed, given its tags, note and address, all of it on the disk, then its file deleted. Answers the entries it
+/// became; none when there is nothing to add (added in an earlier run that ended before the whole share was through, or an
+/// empty file).
+fn add(control: &Control, s: &Session, dir: &Path, share: &Share, e: &Entry) -> Result<Vec<String>, String> {
     let call = |v: Value| control.handle_value(v).map_err(|e| e.message);
     let folder = share.folder.as_deref().filter(|f| !f.is_empty());
     let file = (!e.file.is_empty()).then(|| Path::new(&e.file));
@@ -161,7 +165,7 @@ fn add(control: &Control, dir: &Path, share: &Share, e: &Entry) -> Result<Vec<St
         // A page without a picture is refused there. The extension has said that it is added: the address itself stays.
         None => match call(json!({"cmd": "import_url", "url": e.url, "folder": folder})).and_then(added) {
             Ok(ids) => ids,
-            Err(_) => vec![call(json!({"cmd": "address", "url": e.url, "folder": folder}))?.as_str().unwrap_or_default().to_string()],
+            Err(_) => vec![s.add_address_once(&e.url, folder)?.id],
         },
     };
     for id in &ids {
@@ -180,6 +184,7 @@ fn add(control: &Control, dir: &Path, share: &Share, e: &Entry) -> Result<Vec<St
             call(json!({"cmd": "edit", "ids": [id], "edit": edit}))?;
         }
     }
+    s.settle()?;
     if let Some(p) = path {
         std::fs::remove_file(&p).map_err(|e| e.to_string())?;
     }
@@ -194,21 +199,22 @@ fn write(path: &Path, v: &Value) {
     }
 }
 
-/// What a stopped extension left half written goes after a day.
-fn sweep(inbox: &Path) {
+/// What a stopped extension left half written, `older` than this, goes.
+pub(crate) fn sweep(inbox: &Path, older: Duration) {
     for p in folders(inbox).filter(|p| name_of(p).starts_with(".tmp-")) {
-        let age = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map_or(0, |d| d.as_millis());
-        if age > HALF_WRITTEN_MS {
+        let age = std::fs::metadata(&p).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).unwrap_or_default();
+        if age > older {
             let _ = std::fs::remove_dir_all(p);
         }
     }
 }
 
 /// What `names.json` says: the scrapbook's name, the folders a share can go into and the most used tags. `None` with no
-/// scrapbook open. A locked folder is left out with everything below it, open or not: the file is not sealed.
+/// scrapbook open. A locked folder is left out with everything below it and the tags used in it, open or not: the file is not
+/// sealed.
 pub fn names(control: &Control) -> Option<Value> {
     let ask = |cmd: &str| control.handle_value(json!({"cmd": cmd})).ok();
-    let (status, folders, counts, settings) = (ask("status")?, ask("folders")?, ask("counts")?, ask("settings")?);
+    let (status, folders, settings) = (ask("status")?, ask("folders")?, ask("settings")?);
     if status["demo"] == true {
         return None;
     }
@@ -222,9 +228,7 @@ pub fn names(control: &Control) -> Option<Value> {
         shut.extend(below);
     }
     let folders: Vec<Value> = all.iter().filter(|f| f["id"].as_str().is_some_and(|id| !shut.contains(id))).map(|f| json!({"id": f["id"], "name": f["name"], "parent": f["parent"]})).collect();
-    let mut tags: Vec<(&str, u64)> = counts["tags"].as_array().into_iter().flatten().filter_map(|t| Some((t[0].as_str()?, t[1].as_u64().unwrap_or(0)))).collect();
-    tags.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
-    Some(json!({"v": 1, "lang": settings["lang"], "name": status["name"], "folders": folders, "tags": tags.into_iter().take(TAGS).map(|t| t.0).collect::<Vec<_>>()}))
+    Some(json!({"v": 1, "lang": settings["lang"], "name": status["name"], "folders": folders, "tags": control.open_tags(TAGS)}))
 }
 
 /// Write [`names`] into the folder shared with the extension. Without a scrapbook on this device the list goes, and with it

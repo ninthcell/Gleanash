@@ -137,8 +137,10 @@ function makeTauriSource(tr, { phone = false } = {}) {
     clearDateHist();
     st.status = await call("status");
     if (st.status.state !== "open") return;
+    const was = { ...st };
     const [folders, counts, info, sync, settings, plain] = await Promise.all([call("folders"), call("counts"), call("info"), call("sync_status").catch(() => null), call("settings"), phone ? null : call("plain_copies").catch(() => null)]);
-    Object.assign(st, { folders, counts, info, sync, settings, name: st.status.name || info.name });
+    const got = { folders, counts, info, sync, settings, name: st.status.name || info.name };
+    for (const k in got) if (st[k] === was[k]) st[k] = got[k]; // (what an event brought meanwhile is newer than the answer)
     if (plain) st.plain = { n: plain.n, pending: plain.pending, foreign: plain.foreign };
     st.space = await call("space").catch(() => null);
     loadDevices();

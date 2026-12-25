@@ -493,6 +493,20 @@ check("device list: `temp` of the dispatcher's rows (0 without it)", drows.find(
   check("clipsOf: ids go as `ids`, null means the trash", JSON.stringify(await src.clipsOf(["vid1"])) === '["clipX"]' && sent.filter((e) => e.cmd === "clips_of").pop().ids[0] === "vid1" && (await src.clipsOf(null)) && sent.filter((e) => e.cmd === "clips_of").pop().trash === true);
   transport.call = real;
 }
+// What an event brings while everything is being asked for is newer than the answers that are on their way.
+{
+  const real = transport.call, before = src.folders().map((f) => f.id), n = sent.length;
+  let answer = null;
+  const held = new Promise((r) => { answer = r; });
+  transport.call = async (env) => { const a = await real(env); if (env.cmd !== "status") await held; return a; };
+  const loaded = src.loadAll();
+  for (let i = 0; i < 200 && !sent.slice(n).some((e) => e.cmd === "folders"); i++) await sleep(5);
+  emit("gl:event", { v: 1, ev: "library", rev: 99, items: [], folders: [{ id: "newer", name: "newer", parent: null, locked: false, open: false }] });
+  answer();
+  await loaded;
+  transport.call = real;
+  check("loading: folders that came meanwhile stay, the rest is as answered", !before.includes("newer") && stable(src.folders().map((f) => f.id)) === '["newer"]' && src.name() === "Recorded" && typeof src.counts().all === "number", src.folders());
+}
 emit("gl:event", { v: 1, ev: "closed" });
 check("closed: not ready, the cache dropped", !src.ready() && !src.get(REC.ids[1]));
 

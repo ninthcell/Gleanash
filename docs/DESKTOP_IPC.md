@@ -919,6 +919,7 @@ here too, with the same `gl`, `gl:event` and `gl://localhost/…`, the page at
 | `picked` | `{pick, at}` | fetch number `at` of what was picked, as it is in the photo library → `{token}` for `upload`. Once for each |
 | `share` | `{ids}` | the originals in the system's share sheet → `{shared}` once it is closed; the decrypted copies are deleted then |
 
-`gl:shell` has one kind, `{kind: "inbox", ids, errors}`: what was shared to the app is
-in the scrapbook (`ids`: the entries; `errors`: why some are not, they are tried
-again). With five things or more `{kind: "inbox", adding: n}` comes first.
+`gl:shell` has one kind, `{kind: "inbox", ids, left, errors}`: what was shared to the
+app is in the scrapbook (`ids`: the entries; `left`: how many things could not be
+added, `errors`: why; they are tried again when the app comes to the front). With
+five things or more `{kind: "inbox", adding: n}` comes first.

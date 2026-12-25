@@ -23,13 +23,13 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::webview::PageLoadEvent;
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 pub const MAIN: &str = "main";
 /// Events of the dispatcher (`{"v":1,"ev":…}`, docs/DESKTOP_IPC.md §7).
 pub const EV: &str = "gl:event";
-/// Events of the shell: `{kind: "inbox", ids, errors}` (what was shared to the app is in the scrapbook), before it
-/// `{kind: "inbox", adding: n}` when there is much.
+/// Events of the shell: `{kind: "inbox", ids, left, errors}` (what was shared to the app is in the scrapbook; `left` things
+/// could not be added, `errors` says why), before it `{kind: "inbox", adding: n}` when there is much.
 pub const EV_SHELL: &str = "gl:shell";
 
 /// How long the devices may go on once the app left the screen (iOS gives about 30 seconds).
@@ -99,7 +99,15 @@ fn run() {
         .setup(|app| Ok(setup(app.handle())?))
         .build(tauri::generate_context!())
         .expect("the app starts")
-        .run(|_, _| {});
+        .run(|app, event| match event {
+            // The window was closed on an iPad, or iOS took it away while other apps were in front. The process lives on.
+            RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => READY.store(false, Ordering::SeqCst),
+            // It is wanted again, and nobody but us makes the new one its page.
+            RunEvent::SceneRequested { .. } if app.get_webview_window(MAIN).is_none() => {
+                let _ = make_window(app);
+            }
+            _ => {}
+        });
 }
 
 fn setup(app: &AppHandle) -> tauri::Result<()> {
@@ -114,7 +122,7 @@ fn setup(app: &AppHandle) -> tauri::Result<()> {
     let config = std::fs::read(app_dir.join("config.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
     gleanash::i18n::set_lang(gleanash::i18n::Lang::from_code(config["lang"].as_str().unwrap_or_default()).unwrap_or_else(gleanash::i18n::system_lang));
 
-    let shell = Shell::new(app_dir, &std::env::temp_dir(), true, true);
+    let shell = Shell::new(app_dir, &std::env::temp_dir(), group_dir(), true, true);
     shell.control.plain_startup();
     app.manage(shell.clone());
     app.manage(Pool::start(shell.clone()));
@@ -138,9 +146,10 @@ fn make_window(app: &AppHandle) -> tauri::Result<()> {
     let w = WebviewWindowBuilder::new(app, MAIN, WebviewUrl::App("index.html".into()))
         .initialization_script(page::init_script())
         .initialization_script(FREEZE_PROTOTYPE)
-        .on_page_load(|_, p| {
+        .on_page_load(|w, p| {
             if p.event() == PageLoadEvent::Started {
                 READY.store(false, Ordering::SeqCst);
+                w.state::<Arc<Shell>>().stage.page_gone();
             }
         })
         // Only the embedded pages; a link opens in the browser ([`gl_new_window`], `open_url`).
@@ -194,12 +203,12 @@ async fn shell(app: AppHandle, shell: State<'_, Arc<Shell>>, pool: State<'_, Arc
     let text = |k: &str| a[k].as_str().unwrap_or_default().to_string();
     let texts = |k: &str| a[k].as_array().into_iter().flatten().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>();
     match op.as_str() {
-        "info" => Ok(json!({"proto": page::BASE, "app": "gleanash-mobile", "version": gleanash::update::exe_version(), "test": gleanash::TEST_HOOKS, "shares": group_dir().is_some()})),
+        "info" => Ok(json!({"proto": page::BASE, "app": "gleanash-mobile", "version": gleanash::update::exe_version(), "test": gleanash::TEST_HOOKS, "shares": shell.group.is_some()})),
         "ready" => {
             READY.store(true, Ordering::SeqCst);
             import_inbox(&app);
             // (the page starts anew when its language was changed, and the extension speaks the same one)
-            tauri::async_runtime::spawn_blocking(move || group_dir().map(|g| inbox::publish(&shell, &g)));
+            tauri::async_runtime::spawn_blocking(move || shell.publish());
             Ok(Value::Null)
         }
         "cancel" => {
@@ -360,13 +369,12 @@ fn import_inbox(app: &AppHandle) {
     }
     let (app, shell) = (app.clone(), app.state::<Arc<Shell>>().inner().clone());
     std::thread::spawn(move || {
-        let Some(inbox) = group_dir().map(|g| g.join(inbox::DIR)) else { return };
-        let n = inbox::count(&inbox);
+        let n = shell.inbox().map_or(0, |i| inbox::count(&i));
         if n >= MANY && shell.control.session().is_some() {
             let _ = app.emit_to(MAIN, EV_SHELL, json!({"kind": "inbox", "adding": n}));
         }
-        if let Some(r) = shell.import_inbox(&inbox) {
-            let _ = app.emit_to(MAIN, EV_SHELL, json!({"kind": "inbox", "ids": r.ids, "errors": r.errors}));
+        if let Some(r) = shell.import_inbox() {
+            let _ = app.emit_to(MAIN, EV_SHELL, json!({"kind": "inbox", "ids": r.ids, "left": r.left, "errors": r.errors}));
         }
     });
 }
@@ -380,15 +388,14 @@ fn forward_events(app: &AppHandle, shell: &Arc<Shell>) {
     std::thread::Builder::new()
         .name("gl-events".into())
         .spawn(move || {
-            let group = group_dir();
             // The names are written once the events have paused: a sync brings many.
             let mut stale = true;
             loop {
                 let e = match rx.recv_timeout(if stale { Duration::from_millis(800) } else { Duration::from_secs(3600) }) {
                     Ok(e) => e,
                     Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                        if let (true, Some(g)) = (stale, &group) {
-                            inbox::publish(&shell, g);
+                        if stale {
+                            shell.publish();
                         }
                         stale = false;
                         continue;
@@ -455,7 +462,7 @@ mod test_channel {
         if v["call"].is_object() {
             return app.state::<Arc<Shell>>().call_value(v["call"].clone());
         }
-        let group = group_dir();
+        let group = app.state::<Arc<Shell>>().group.clone();
         let at = group.clone().unwrap_or_default();
         // `folders`: the half-written shares too.
         let folders = std::fs::read_dir(at.join(inbox::DIR)).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).count();

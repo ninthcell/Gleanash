@@ -5,15 +5,17 @@ import UIKit
 // else, so no permission is asked. What was picked comes as it is in the library; a web page's own picker is given JPEGs, and
 // small copies of videos.
 
-/// What was picked last, without what was fetched already, and the number Rust knows it under.
-@MainActor private var picked: (pick: UInt64, items: [NSItemProvider?]) = (0, [])
+/// What was picked and not fetched yet, by the number Rust knows the picking under: the next one may come while the page still
+/// adds what the last one gave.
+@MainActor private var picked: [UInt64: [Int: NSItemProvider]] = [:]
 /// The picker on the screen tells this (and holds it weakly only).
 @MainActor private var picking: Picking?
 
-/// Show the picker. Answers the names of what was picked (none: cancelled).
+/// Show the picker. Answers the names of what was picked (none: cancelled, or one is on the screen already).
 @_cdecl("gl_pick")
 public func pick(_ token: UInt64) {
   DispatchQueue.main.async {
+    guard picking == nil else { return answer(token, [String]()) }
     var want = PHPickerConfiguration()
     want.selectionLimit = 0
     want.selection = .ordered
@@ -44,7 +46,7 @@ public func pick(_ token: UInt64) {
     guard !ended else { return }
     ended = true
     picking = nil
-    picked = (token, items)
+    if !items.isEmpty { picked[token] = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($0.offset, $0.element) }) }
     answer(token, items.map { $0.suggestedName ?? "" })
   }
 }
@@ -56,8 +58,8 @@ public func fetchPicked(_ pick: UInt64, _ at: Int, _ dir: UnsafePointer<CChar>, 
   let dir = URL(fileURLWithPath: String(cString: dir), isDirectory: true)
   Task { @MainActor in
     var file: URL?
-    if picked.pick == pick, picked.items.indices.contains(at), let item = picked.items[at], let type = Given.type(item) {
-      picked.items[at] = nil
+    if let item = picked[pick]?.removeValue(forKey: at), let type = Given.type(item) {
+      if picked[pick]?.isEmpty == true { picked[pick] = nil }
       file = await Given.file(item, type, in: dir, nameless: "photo")
     }
     answer(token, file?.path)

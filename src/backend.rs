@@ -541,7 +541,7 @@ pub fn run(s: &Session, copies: &crate::plaincopies::PlainCopies, job: Job, send
                     Ok(Page::NoImage(_)) => Err(crate::fetch::not_found()),
                     Err(e) if e == crate::fetch::not_found() || e == tr("웹 주소가 아닙니다") || e == crate::fetch::blocked_message() => Err(e),
                     // Offline or the site did not answer: keep the address, the picture comes later (§7).
-                    Err(_) => s.add_address(&url, folder).map(|it| {
+                    Err(_) => s.add_address_once(&url, folder).map(|it| {
                         send(Reply::Added(vec![it.id]));
                         tr("지금은 주소만 저장했습니다. 그림은 나중에 받아 옵니다").to_string()
                     }),

@@ -2394,9 +2394,10 @@ impl Control {
         self.opened(r)
     }
 
-    /// The role asked for a new device, where the person chooses it (`None`: an archive).
+    /// The role of a new device, where the person chooses it: an archive when nothing was asked. (`None`: nobody chooses here.
+    /// Said in any case: the folder may have been another scrapbook's before, with a role of its own.)
     fn chosen(&self, role: Option<Role>) -> Option<Role> {
-        role.filter(|_| self.opts.roles)
+        self.opts.roles.then(|| role.unwrap_or(Role::Archive))
     }
 
     fn create(&self, dir: String, name: String, password: String, role: Option<Role>) -> Answer {
@@ -2693,7 +2694,13 @@ impl Control {
     /// device's id. The library stays open. `false` when something is still changing it (an import, a rekey being
     /// followed): call it again.
     pub fn rest(&self) -> bool {
-        let Some(s) = self.session() else { return true };
+        let Some(s) = self.session() else {
+            // One that waits for its password is an open folder too.
+            return lock(&self.lib).locked.as_ref().is_none_or(|l| l.store.rest().is_ok());
+        };
+        // The library first: on a bad network it can take a while to leave the relay, and the time may be up before that. What
+        // still comes in until then takes the mark back, so it is put down once more.
+        let _ = s.store().rest();
         s.pause_sync();
         s.store().rest().is_ok() && s.store().is_resting()
     }
@@ -2704,6 +2711,19 @@ impl Control {
         if let Err(e) = s.resume_sync() {
             s.emit(Reply::Notice(e));
         }
+    }
+
+    /// The tags of the entries outside locked folders, the most used first, `most` at most: for a list that is not sealed (what
+    /// the iPhone's share extension offers).
+    pub fn open_tags(&self, most: usize) -> Vec<String> {
+        let m = self.model.read().unwrap_or_else(|e| e.into_inner());
+        let mut uses: HashMap<&str, usize> = HashMap::new();
+        for t in m.lib.items.iter().filter(|i| !i.deleted && i.vault.is_none()).flat_map(|i| &i.tags) {
+            *uses.entry(t).or_default() += 1;
+        }
+        let mut tags: Vec<(&str, usize)> = uses.into_iter().collect();
+        tags.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        tags.into_iter().take(most).map(|t| t.0.to_string()).collect()
     }
 
     /// The decrypted originals of `ids` as files for dragging out

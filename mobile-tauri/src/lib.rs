@@ -19,7 +19,7 @@ pub mod stage;
 use gleanash::control::{self, Answer, Control, Error, Options};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -59,6 +59,8 @@ pub struct Shell {
     /// The one scrapbook of this device. The page never names it, and it never learns it: the app's folder moves with every
     /// update of the app.
     library: PathBuf,
+    /// The folder this app and its share extension have in common ([`inbox`]). None when the app was signed without an App Group.
+    pub group: Option<PathBuf>,
     pub stage: stage::Stage,
     /// The start opens the scrapbook while the page still loads, and the page asks for it too: the second one waits.
     opening: Mutex<()>,
@@ -66,18 +68,55 @@ pub struct Shell {
     life: Mutex<()>,
     /// Counts the changes between front and background: a [`Shell::rest`] stops when the app came back meanwhile.
     turn: AtomicU64,
-    /// The inbox is being taken in.
-    importing: Mutex<bool>,
+    importing: Mutex<Importing>,
+    /// Adds of the page's files under way.
+    adding: AtomicUsize,
     /// The app is going to the background and out of time: the import stops at its next item.
     leaving: AtomicBool,
 }
 
+/// The inbox is being taken in ([`Shell::import_inbox`]).
+#[derive(Default)]
+struct Importing {
+    on: bool,
+    /// Asked for once more meanwhile: something came after the run had looked.
+    again: bool,
+}
+
+/// Counts what goes on until it is dropped.
+struct Doing<'a>(&'a AtomicUsize);
+
+impl<'a> Doing<'a> {
+    fn one(n: &'a AtomicUsize) -> Doing<'a> {
+        n.fetch_add(1, Ordering::SeqCst);
+        Doing(n)
+    }
+}
+
+impl Drop for Doing<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 impl Shell {
     /// The dispatcher in owned mode on the profile in `app_dir`. `vault`: the scrapbook's key may be kept in the Keychain.
-    pub fn new(app_dir: PathBuf, tmp: &Path, sync: bool, vault: bool) -> Arc<Shell> {
+    pub fn new(app_dir: PathBuf, tmp: &Path, group: Option<PathBuf>, sync: bool, vault: bool) -> Arc<Shell> {
         let _ = std::fs::create_dir_all(&app_dir);
         let control = Control::owned(Options { app: app_dir.clone(), sync, dpapi: vault, relay: None, roles: true });
-        Arc::new(Shell { control, library: app_dir.join(LIBRARY), app_dir, stage: stage::Stage::new(tmp.join("gleanash-stage")), opening: Mutex::new(()), life: Mutex::new(()), turn: AtomicU64::new(0), importing: Mutex::new(false), leaving: AtomicBool::new(false) })
+        Arc::new(Shell {
+            control,
+            library: app_dir.join(LIBRARY),
+            app_dir,
+            group,
+            stage: stage::Stage::new(tmp.join("gleanash-stage")),
+            opening: Mutex::new(()),
+            life: Mutex::new(()),
+            turn: AtomicU64::new(0),
+            importing: Mutex::default(),
+            adding: AtomicUsize::new(0),
+            leaving: AtomicBool::new(false),
+        })
     }
 
     /// A scrapbook was made or connected on this device.
@@ -125,6 +164,12 @@ impl Shell {
                 self.control.handle_value(v)
             }
             "forget" => self.forget(),
+            // (refused unless the others disconnected this device)
+            "wipe" => {
+                let _one = lock(&self.opening);
+                self.control.handle_value(v)?;
+                self.leave_nothing()
+            }
             "upload" => self.upload(v),
             "set_settings" => {
                 v.as_object_mut().expect("an object").retain(|k, _| matches!(k.as_str(), "v" | "id" | "cmd") || SETTINGS.contains(&k.as_str()));
@@ -153,6 +198,7 @@ impl Shell {
 
     /// `upload`: the page's `files` are tokens of [`stage::Stage`]; their files go once the answer is there.
     fn upload(&self, mut v: Value) -> Answer {
+        let _adding = Doing::one(&self.adding);
         let tokens: Vec<String> = v["files"].as_array().into_iter().flatten().filter_map(|t| t.as_str().map(String::from)).collect();
         let paths = tokens.iter().map(|t| self.stage.take(t).ok_or_else(|| Error::new("not_chosen", format!("no such file: {t}")))).collect::<Result<Vec<_>, _>>();
         let r = paths.and_then(|p| {
@@ -176,12 +222,18 @@ impl Shell {
             let _ = s.store().shut();
         }
         gleanash::dpapi::forget(&self.library);
-        // The scrapbook, and what the app kept about it beside it (this device's identity in it, the sync state, the device
-        // marker): all of it in folders. The settings are a file and stay.
+        self.leave_nothing()
+    }
+
+    /// The closed scrapbook goes, and what the app kept about it beside it (this device's identity in it, its role and relay,
+    /// the device marker): all of it in folders. The settings are a file and stay. The share extension hears of it too: what
+    /// is shared from now on would be for nobody.
+    fn leave_nothing(&self) -> Answer {
         let mut left = Ok(());
         for e in std::fs::read_dir(&self.app_dir).into_iter().flatten().flatten().filter(|e| e.path().is_dir()) {
             left = left.and(std::fs::remove_dir_all(e.path()));
         }
+        self.publish();
         left.map(|_| Value::Null).map_err(|e| Error::new("failed", e.to_string()))
     }
 
@@ -202,10 +254,11 @@ impl Shell {
             }
             std::thread::sleep(TICK);
         }
-        // Something may still be changing the scrapbook: an add of the page's, or the item an import is at.
+        // Something may still be changing the scrapbook: an add of the page's, or the item an import is at. It is put down in
+        // the middle of that too, and again after each change.
         self.leaving.store(!back(), Ordering::SeqCst);
         let until = Instant::now() + PUT_DOWN;
-        while !back() && !self.control.rest() && Instant::now() < until {
+        while !back() && (!self.control.rest() || self.changing()) && Instant::now() < until {
             std::thread::sleep(TICK);
         }
     }
@@ -218,34 +271,60 @@ impl Shell {
         self.control.wake();
     }
 
-    /// Another device is being brought up to date, a file is on its way, or the inbox is being taken in.
+    /// Something is being added: the page's files, or the inbox.
+    fn changing(&self) -> bool {
+        lock(&self.importing).on || self.adding.load(Ordering::SeqCst) > 0
+    }
+
+    /// Something is being added, another device is being brought up to date, or a file is on its way.
     fn busy(&self) -> bool {
-        *lock(&self.importing)
+        self.changing()
             || self.control.session().is_some_and(|s| {
                 let st = s.sync_status();
                 st.syncing() || !st.transfers.is_empty()
             })
     }
 
-    /// Add what the share extension left in `inbox` ([`inbox::import`]). `None`: there was nothing to do (no scrapbook is
-    /// open, nothing waits, or a run is under way, which takes in what came meanwhile too).
-    pub fn import_inbox(&self, inbox: &Path) -> Option<inbox::Report> {
-        if std::mem::replace(&mut *lock(&self.importing), true) {
-            return None;
+    /// Where the share extension leaves what was shared ([`inbox`]).
+    pub fn inbox(&self) -> Option<PathBuf> {
+        self.group.as_ref().map(|g| g.join(inbox::DIR))
+    }
+
+    /// Add what waits in the inbox ([`inbox::import`]). `None`: there was nothing to do (no scrapbook is open, nothing waits,
+    /// or a run is under way, which looks once more before it ends).
+    pub fn import_inbox(&self) -> Option<inbox::Report> {
+        let inbox = self.inbox()?;
+        {
+            let mut i = lock(&self.importing);
+            if i.on {
+                i.again = true;
+                return None;
+            }
+            i.on = true;
         }
+        inbox::sweep(&inbox, inbox::HALF_WRITTEN);
         let mut all = inbox::Report::default();
-        while self.control.session().is_some() && !self.leaving.load(Ordering::SeqCst) && !inbox::waiting(inbox).is_empty() {
-            let r = inbox::import(&self.control, inbox, &|| !self.leaving.load(Ordering::SeqCst));
-            let went_on = !r.ids.is_empty();
+        loop {
+            let r = inbox::import(&self.control, &inbox, &|| !self.leaving.load(Ordering::SeqCst));
+            // (What is left could not be added now. The next time the app comes to the front tries again.)
+            let more = !r.ids.is_empty() && r.errors.is_empty() && !inbox::waiting(&inbox).is_empty();
             all.ids.extend(r.ids);
             all.errors = r.errors;
-            // What is left could not be added now: the next time the app comes to the front tries again.
-            if !went_on || !all.errors.is_empty() {
+            all.left = r.left;
+            let mut i = lock(&self.importing);
+            if !std::mem::take(&mut i.again) && !more {
+                i.on = false;
                 break;
             }
         }
-        *lock(&self.importing) = false;
         (all != inbox::Report::default()).then_some(all)
+    }
+
+    /// Bring the extension's list of folders and tags up to date ([`inbox::publish`]).
+    pub fn publish(&self) {
+        if let Some(g) = &self.group {
+            inbox::publish(self, g);
+        }
     }
 
     /// The app is ending: the scrapbook is closed, and its folder marked so.

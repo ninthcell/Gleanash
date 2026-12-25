@@ -51,17 +51,25 @@ enum Given {
   /// asset it is read where it lies, for as long as the asset is there.
   private static func video(_ p: NSItemProvider, in dir: URL) async -> URL? {
     guard p.canLoadObject(ofClass: AVURLAsset.self) else { return nil }
+    let name = p.suggestedName ?? ""
     return await withCheckedContinuation { done in
-      _ = p.loadObject(ofClass: AVURLAsset.self) { asset, _ in done.resume(returning: (asset as? AVURLAsset).flatMap { place($0.url, in: dir) }) }
+      _ = p.loadObject(ofClass: AVURLAsset.self) { asset, _ in
+        done.resume(returning: (asset as? AVURLAsset).flatMap { asset in
+          // One that was edited lies under a name that all of them have.
+          let edited = asset.url.deletingPathExtension().lastPathComponent == "FullSizeRender"
+          return place(asset.url, in: dir, as: edited && !name.isEmpty ? (name as NSString).deletingPathExtension + "." + asset.url.pathExtension : nil)
+        })
+      }
     }
   }
 
-  /// A copy of `file` in `dir` (on one volume it takes no space and no time). No folders: a package is nothing to keep here.
-  private static func place(_ file: URL, in dir: URL) -> URL? {
+  /// A copy of `file` in `dir` (on one volume it takes no space and no time), as `name` or under its own. No folders: a package
+  /// is nothing to keep here.
+  private static func place(_ file: URL, in dir: URL, as name: String? = nil) -> URL? {
     let fm = FileManager.default
     var folder: ObjCBool = false
     guard fm.fileExists(atPath: file.path, isDirectory: &folder), !folder.boolValue else { return nil }
-    let to = dir.appendingPathComponent(file.lastPathComponent)
+    let to = dir.appendingPathComponent(name?.replacingOccurrences(of: "/", with: "-") ?? file.lastPathComponent)
     do {
       try fm.createDirectory(at: dir, withIntermediateDirectories: true, attributes: protection)
       try fm.copyItem(at: file, to: to)

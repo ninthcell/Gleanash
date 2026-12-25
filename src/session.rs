@@ -480,6 +480,12 @@ impl Session {
     pub fn store(&self) -> &Store {
         &self.store
     }
+
+    /// `Ok`: every change made here so far is on the disk for good. A change answers before that, and also when the disk had
+    /// no room for it (it is in memory then and written once there is some): who deletes the source of an add asks here first.
+    pub fn settle(&self) -> Res<()> {
+        self.store.flush_now().map_err(|e| self.store.full().map_or_else(|| store_err(e), |f| crate::safety::full_text(&f, false)))
+    }
 }
 
 impl Session {
@@ -1784,7 +1790,14 @@ impl Session {
             doc.set_cite(Some(cite.clone()), &mut c, now);
         }
         drop(c);
-        self.new_item(&id, &doc)?;
+        if let Err(e) = self.new_item(&id, &doc) {
+            // Its files are stored already (§6), and no record will ever name them.
+            if self.store.with(|rep| rep.record(&id).is_none()) {
+                let _ = self.store.drop_blob(&id, BlobKind::Original);
+                let _ = self.store.drop_blob(&id, BlobKind::Thumb);
+            }
+            return Err(e);
+        }
         // Shown as another entry if a copy arrived meanwhile.
         let shown = lock(&self.merger).view().shown_as(&id).unwrap_or(&id).to_string();
         self.item_of(&shown).ok_or_else(|| tr("항목이 없습니다").into())
@@ -1806,6 +1819,22 @@ impl Session {
         drop(c);
         self.new_item(&id, &doc)?;
         self.library().item(&id).cloned().ok_or_else(|| tr("항목이 없습니다").into())
+    }
+
+    /// [`Session::add_address`], or the entry outside locked folders that is this address already, as an add of a file that is
+    /// there: put into `folder` too, and out of the trash.
+    pub fn add_address_once(&self, url: &str, folder: Option<&str>) -> Res<Item> {
+        let url = link::tidy_url(url);
+        let tree = self.tree().0;
+        let folders: Vec<String> = folder.filter(|f| tree.folders.contains_key(*f)).map(String::from).into_iter().collect();
+        let same = |i: &&Item| i.vault.is_none() && i.url == url && crate::export::is_address(i);
+        let there = lock(&self.shown).items.values().find(same).map(|i| i.id.clone());
+        let Some(id) = there.filter(|_| tree.scope_of(&folders).is_none()) else { return self.add_address(&url, folders.first().map(String::as_str)) };
+        self.edit_items(&[id.clone()], &|d, c, now| {
+            dedupe::apply_add(d, &folders, &[], &url, c, now);
+            Ok(())
+        })?;
+        self.item_of(&id).ok_or_else(|| tr("항목이 없습니다").into())
     }
 
     /// Write the sealed preview and original of item `id`; the file fields.
