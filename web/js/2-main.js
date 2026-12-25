@@ -16,6 +16,25 @@ const APP = () => NATIVE() && !DESK();
 const scroller = () => (DESK() ? $("#main") : null);
 const scrollTop0 = () => { const s = scroller(); if (s) s.scrollTop = 0; else window.scrollTo(0, 0); };
 
+/**
+ * An iPhone on its side asks for the same room at both ends of the screen, though the camera is at one of them. Which one, says
+ * the way it was turned: the other end is used too (style.css, --safe-l and --safe-r). A device that asks for different room at
+ * its two ends is taken at its word, as the iPhone app does itself (mobile-tauri/ios/App/Glue.swift, `Ends`).
+ */
+function cameraSide() {
+  const root = document.documentElement, was = root.dataset.camera;
+  delete root.dataset.camera;
+  if (Math.abs(window.orientation) === 90) { // (iOS and Android only)
+    const css = getComputedStyle(root), [l, r] = ["--safe-l", "--safe-r"].map((k) => parseFloat(css.getPropertyValue(k)) || 0);
+    if (l && l === r) root.dataset.camera = window.orientation === 90 ? "left" : "right";
+  }
+  return root.dataset.camera !== was;
+}
+cameraSide();
+window.addEventListener("resize", cameraSide);
+// Which way it was turned is known a moment after the new size: what is laid out by the size is laid out again.
+window.addEventListener("orientationchange", () => { if (cameraSide()) window.dispatchEvent(new Event("resize")); });
+
 function renderShell() {
   if (DESK()) return renderDeskShell(); // 7-desktop.js
   document.documentElement.classList.add("in-lib");
@@ -48,14 +67,23 @@ function renderShell() {
   $("#dir-picker").onchange = (e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) webFolderImport(files).catch((err) => toast(err.message, "err")); };
 }
 
-/** A right swipe on the grid opens the folder drawer (the phone's navigation). */
+/** The listeners of the shell on screen (it is drawn anew after a login). */
+let drawerSwipe = null;
+/**
+ * A right swipe on the grid opens the folder drawer (the phone's navigation). Not from the screen's left edge: that is the
+ * browser's own back gesture. The iPhone app has none, so there a swipe from the edge opens the drawer as well, all the way
+ * down the screen: over the toolbar and under a short list too.
+ */
 function bindDrawerSwipe() {
+  if (drawerSwipe) drawerSwipe.abort();
+  drawerSwipe = new AbortController();
+  const { signal } = drawerSwipe, on = APP() ? document : mainEl;
   let sx = 0, sy = 0, sw = false;
-  mainEl.addEventListener("touchstart", (e) => {
-    // Not from the screen's left edge: that is the browser's own back gesture.
-    if (DESK() || layers.length || S.selecting || e.touches.length !== 1 || e.touches[0].clientX < 24) { sw = false; return; }
-    sw = true; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
-  }, { passive: true });
+  on.addEventListener("touchstart", (e) => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    sw = !DESK() && !layers.length && !S.selecting && e.touches.length === 1 && mainEl.isConnected && (x < 24 ? APP() : mainEl.contains(e.target));
+    sx = x; sy = y;
+  }, { passive: true, signal });
   // A horizontal gesture is ours: stop the browser's own swipe (the back
   // gesture on a phone's left edge, overscroll) while it is still ours.
   mainEl.addEventListener("touchmove", (e) => {
@@ -65,13 +93,13 @@ function bindDrawerSwipe() {
       e.preventDefault();
     }
   }, { passive: false });
-  mainEl.addEventListener("touchend", (e) => {
+  on.addEventListener("touchend", (e) => {
     if (!sw) return;
     sw = false;
     const dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
     if (dx > 64 && dx > Math.abs(dy) * 1.3 && Math.abs(dy) < 90) openDrawer();
-  });
-  mainEl.addEventListener("touchcancel", () => { sw = false; });
+  }, { signal });
+  on.addEventListener("touchcancel", () => { sw = false; }, { signal });
 }
 window.addEventListener("scroll", () => { if (!DESK()) visibleSoon(); }, { passive: true });
 
@@ -302,7 +330,7 @@ function renderContent() {
     return;
   }
   if (!S.list.length && S.view === "onlyhere" && !S.search) { // every one of them has gone to an archive
-    c.innerHTML = lanCard + emptyHtml("check", `<p id="oh-empty">${esc(t("모두 PC로 넘어갔습니다"))}</p>`);
+    c.innerHTML = lanCard + emptyHtml("check", `<p id="oh-empty">${esc(t("모두 보관 기기로 넘어갔습니다"))}</p>`);
     if (lanCard) bindLanCard(c);
     gridEl = null; emptyKey = LM.key;
     return;
@@ -326,7 +354,7 @@ function renderContent() {
   if (S.view === "trash") trashBar = `<div class="trash-bar"><button class="chip danger st" id="empty-trash">${ico("trash")}${t("휴지통 비우기")}</button></div>`;
   const banners = DESK() ? deskBannersHtml() : ""; // old folder passwords (7-desktop.js)
   // The view of the originals only on this device: what its sign means, in one line.
-  const onlyBar = S.view === "onlyhere" ? `<p class="note-line oh-note" id="oh-view-note">${withIcon(t("{0} 표시가 있는 사진은 보관 PC가 받아 갈 때까지 이 기기에만 있습니다.", ONLY_HERE_MARK))}</p>` : "";
+  const onlyBar = S.view === "onlyhere" ? `<p class="note-line oh-note" id="oh-view-note">${withIcon(t("{0} 표시가 있는 사진은 보관 기기가 받아 갈 때까지 이 기기에만 있습니다.", ONLY_HERE_MARK))}</p>` : "";
   const above = lanCard + banners + trashBar + onlyBar;
   const bindAbove = () => {
     if (banners) bindBanners(c);

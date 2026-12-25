@@ -75,7 +75,7 @@ check(/classList\.add\("ios-app"\)/.test(core) && /navigator\.standalone === tru
 check(light["ios-top-blur"] === "0px", "style.css: --ios-top-blur is 0 by default", light["ios-top-blur"]);
 check(/\nhtml\.ios-app \{ --ios-top-blur: \d+px; \}/.test(css), "style.css: an installed iOS app sets --ios-top-blur (one number to tune)");
 for (const [what, re] of [
-  ["the toolbar", /\n\.topbar \{ padding: calc\(([^;]*)\) 16px/],
+  ["the toolbar", /\n\.topbar \{ padding: calc\(([^;]*)\) max\(16px/],
   ["the drawer", /\n\.drawer \{[^}]*?padding: calc\(([^;]*)\) 0 /],
   ["the viewer's buttons", /\n\.viewer \.vtop \{[^}]*?top: calc\(([^;]*)\);/],
   ["the clip's pill under them", /\n\.viewer \.v-orig \{[^}]*?top: calc\(([^;]*)\);/],

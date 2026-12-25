@@ -197,6 +197,9 @@ function tierSuites(t) {
     // The phone's bottom sheets share one swipe model (stops, fixed px/flick
     // thresholds, scroll first, rotation).
     "web:sheet_swipe": browserT("web/tests/sheet_swipe.mjs"),
+    // A phone upright and on both sides, and an iPad's small window: on every screen nothing lies under the camera, the bars of
+    // the system or something else of the page; a board shown whole and a zoomed picture after a turn; typing on a phone's side.
+    "web:phone_turn": browserT("web/tests/phone_turn.mjs"),
     // The phone's add button (bottom right) and its sheet: files, paste, web address; paste is not in "more" any more.
     "web:add_button": browserT("web/tests/add_button.mjs"),
     // The phone toolbar: search, filter, sort, more; the filter and sort sheets.

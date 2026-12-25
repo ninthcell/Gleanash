@@ -66,6 +66,35 @@ public func webview(_ pointer: UnsafeMutableRawPointer) {
       view.isInspectable = true
     #endif
     newWindowsGoOut(view)
+    view.addSubview(Ends())
+  }
+}
+
+/// An iPhone on its side keeps the same room free at both ends of the screen, though the camera is at one of them. The other
+/// end is the page's too: this view, which shows nothing, takes that room off its safe area (`env(safe-area-inset-…)`) while
+/// the phone turns. The page itself is told which way it was turned only when it is done.
+@MainActor private final class Ends: UIView {
+  private var turning: NSKeyValueObservation?
+
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    turning = window?.windowScene?.observe(\.effectiveGeometry) { [weak self] _, _ in MainActor.assumeIsolated { self?.look() } }
+    look()
+  }
+
+  override func safeAreaInsetsDidChange() {
+    super.safeAreaInsetsDidChange()
+    look()
+  }
+
+  private func look() {
+    guard let window, let scene = window.windowScene, let root = window.rootViewController, traitCollection.userInterfaceIdiom == .phone else { return }
+    let room = window.safeAreaInsets, way = scene.effectiveGeometry.interfaceOrientation
+    var less = UIEdgeInsets.zero
+    if room.left == room.right, way.isLandscape { // (named after where the home button would be: across from the camera)
+      if way == .landscapeRight { less.right = -room.right } else { less.left = -room.left }
+    }
+    if root.additionalSafeAreaInsets != less { root.additionalSafeAreaInsets = less }
   }
 }
 
@@ -98,9 +127,31 @@ public func share(_ paths: UnsafePointer<CChar>, _ token: UInt64) {
   let files = ((try? JSONDecoder().decode([String].self, from: Data(String(cString: paths).utf8))) ?? []).map { URL(fileURLWithPath: $0) }
   DispatchQueue.main.async {
     guard !files.isEmpty else { return answer(token, false) }
-    let sheet = UIActivityViewController(activityItems: files, applicationActivities: nil)
-    sheet.completionWithItemsHandler = { _, completed, _, _ in answer(token, completed) }
-    show(sheet) { answer(token, false) }
+    let sheet = UIActivityViewController(activityItems: files, applicationActivities: nil), mine = Sharing(token, sheet)
+    sheet.completionWithItemsHandler = { _, completed, _, _ in if completed { mine.end(true) } else { mine.untilClosed() } }
+    show(sheet) { mine.end(false) }
+  }
+}
+
+/// A share sheet on the screen. It may tell of an end more than once: who leaves the mail they began is back in the sheet, and
+/// the files are still wanted there. So one that brought nothing ends when the sheet is gone.
+@MainActor private final class Sharing {
+  private let token: UInt64
+  private weak var sheet: UIViewController?
+  private var ended = false
+
+  init(_ token: UInt64, _ sheet: UIViewController) { (self.token, self.sheet) = (token, sheet) }
+
+  func end(_ went: Bool) {
+    guard !ended else { return }
+    ended = true
+    answer(token, went)
+  }
+
+  func untilClosed() {
+    guard !ended else { return }
+    guard sheet?.presentingViewController != nil else { return end(false) }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.untilClosed() }
   }
 }
 
@@ -112,11 +163,22 @@ public func share(_ paths: UnsafePointer<CChar>, _ token: UInt64) {
   if top.presentedViewController != nil {
     return DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { show(sheet, tries: tries - 1, nowhere: nowhere) }
   }
-  // iPad: a popover needs a place to come from.
+  // iPad: a popover needs a place to come from, also when the window changes its size under it.
   if let pop = sheet.popoverPresentationController {
-    pop.sourceView = top.view
-    pop.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.maxY - 40, width: 1, height: 1)
+    pop.sourceView = bottom(of: top.view)
     pop.permittedArrowDirections = .down
   }
   top.present(sheet, animated: true)
+}
+
+/// A point at the middle of the lower edge of `view`, wherever that is.
+@MainActor private func bottom(of view: UIView) -> UIView {
+  let tag = 0x676c
+  if let there = view.viewWithTag(tag) { return there }
+  let point = UIView(frame: CGRect(x: view.bounds.midX, y: view.bounds.maxY - 40, width: 1, height: 1))
+  point.tag = tag
+  point.isUserInteractionEnabled = false
+  point.autoresizingMask = [.flexibleLeftMargin, .flexibleRightMargin, .flexibleTopMargin]
+  view.addSubview(point)
+  return point
 }

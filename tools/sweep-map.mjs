@@ -189,6 +189,7 @@ const SUITES = {
   "web:drawer": { paths: PAGE, wasm: true },
   "web:drawer_menu": { paths: PAGE, wasm: true },
   "web:sheet_swipe": { paths: PAGE, wasm: true },
+  "web:phone_turn": { paths: PAGE, wasm: true },
   "web:add_button": { paths: PAGE, wasm: true },
   "web:phone_filter_sort": { paths: PAGE, wasm: true },
   "web:link_urls": { paths: PAGE, wasm: true },

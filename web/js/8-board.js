@@ -54,6 +54,7 @@ function openBoard(id) {
     id, root, stage, world: $(".bd-world", root),
     els: [], nodes: new Map(),           // elements by layer (bottom first); element id -> its node on screen
     cam: { s: 1, x: 0, y: 0 }, base: { s: 1, ox: 0, oy: 0 }, minScale: 0.02,
+    whole: null, // the camera that fits all of it, while `cam` is the same object: nobody moved it since
     vw: stage.clientWidth, vh: stage.clientHeight,
     loaded: false, gen: 0, tag: 0,
     loading: 0, queue: [], fetching: null, // originals: opening now / waiting / the one being asked from a peer
@@ -87,7 +88,7 @@ function openBoard(id) {
     document.removeEventListener("keydown", onKey, true);
     document.removeEventListener("keyup", onKeyUp, true);
     window.removeEventListener("blur", onBlur);
-    window.removeEventListener("resize", onResize);
+    sizes.disconnect();
     if (window.visualViewport) visualViewport.removeEventListener("resize", onResize);
     clearTimeout(b.loadTimer); clearTimeout(b.settleTimer);
     cancelAnimationFrame(b.frame); cancelAnimationFrame(b.anim);
@@ -103,7 +104,8 @@ function openBoard(id) {
   document.addEventListener("keydown", onKey, true);
   document.addEventListener("keyup", onKeyUp, true);
   window.addEventListener("blur", onBlur);
-  window.addEventListener("resize", onResize);
+  const sizes = new ResizeObserver(onResize); // (as a phone turns, WebKit fires the window's `resize` before the stage has its new size)
+  sizes.observe(stage);
   if (window.visualViewport) visualViewport.addEventListener("resize", onResize); // (a keyboard over the page: iOS)
   document.addEventListener("visibilitychange", onHide);
   window.addEventListener("pagehide", onHide);
@@ -157,7 +159,7 @@ async function boardLoad(b) {
   b.minScale = Math.min(0.02, all.s / 2);
   if (!b.loaded) {
     b.loaded = true;
-    b.cam = all;
+    b.cam = b.whole = all;
     boardSettle(b);
   } else boardLod(b);
   b.root.dataset.state = "ready";
@@ -504,17 +506,19 @@ function boardFitCamera(b, els) {
   if (!els.length) return { s: 1, x: b.vw / 2, y: b.vh / 2 };
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const { g } of els) { x0 = Math.min(x0, g.x0); y0 = Math.min(y0, g.y0); x1 = Math.max(x1, g.x1); y1 = Math.max(y1, g.y1); }
-  const pad = 16, top = $(".bd-top", b.root).getBoundingClientRect().bottom + 8;
-  const bottom = pad + (parseFloat(getComputedStyle(b.root).paddingBottom) || 0) // (the home indicator)
-    + (b.barEl ? b.barEl.offsetHeight + 8 : 0);
-  const aw = Math.max(1, b.vw - 2 * pad), ah = Math.max(1, b.vh - top - bottom);
+  const css = getComputedStyle(b.root), room = (side) => parseFloat(css["padding" + side]) || 0; // (a phone's camera, its home indicator)
+  const top = $(".bd-top", b.root).getBoundingClientRect().bottom + 8, left = Math.max(16, room("Left"));
+  const bottom = 16 + room("Bottom") + (b.barEl ? b.barEl.offsetHeight + 8 : 0);
+  const aw = Math.max(1, b.vw - left - Math.max(16, room("Right"))), ah = Math.max(1, b.vh - top - bottom);
   const s = Math.min(BOARD_ZOOM_MAX, aw / Math.max(1e-6, x1 - x0), ah / Math.max(1e-6, y1 - y0));
-  return { s, x: pad + aw / 2 - ((x0 + x1) / 2) * s, y: top + ah / 2 - ((y0 + y1) / 2) * s };
+  return { s, x: left + aw / 2 - ((x0 + x1) / 2) * s, y: top + ah / 2 - ((y0 + y1) / 2) * s };
 }
 /** Fit the elements `els`, or everything (null, none): the camera glides there. Nothing is written. */
 function boardFit(b, els) {
   if (!b.els.length) return;
-  boardGlide(b, boardFitCamera(b, els && els.length ? els : b.els));
+  const some = els && els.length, to = boardFitCamera(b, some ? els : b.els);
+  if (!some) b.whole = to;
+  boardGlide(b, to);
 }
 function boardStop(b) { cancelAnimationFrame(b.anim); b.anim = 0; }
 function boardGlide(b, to) {
@@ -536,10 +540,12 @@ function boardGlide(b, to) {
 function boardResize(b) {
   const w = b.stage.clientWidth, h = b.stage.clientHeight;
   if (w !== b.vw || h !== b.vh) {
-    // The point in the middle stays in the middle (a phone turned, a window resized). While a text is typed in, a phone's
-    // keyboard comes and goes: the top stays, and the text is kept in sight below (8e-board-text.js).
-    b.cam = { s: b.cam.s, x: b.cam.x + (w - b.vw) / 2, y: b.cam.y + (b.edit ? 0 : (h - b.vh) / 2) };
+    // A phone turned, a window resized: a board shown whole stays whole, else the point in the middle stays in the middle.
+    // While a text is typed in, a phone's keyboard comes and goes: the top stays, and the text is kept in sight below
+    // (8e-board-text.js).
+    const whole = b.cam === b.whole && !b.edit, by = [(w - b.vw) / 2, b.edit ? 0 : (h - b.vh) / 2];
     b.vw = w; b.vh = h;
+    b.cam = whole ? (b.whole = boardFitCamera(b, b.els)) : { s: b.cam.s, x: b.cam.x + by[0], y: b.cam.y + by[1] };
     boardCamera(b);
   }
   if (b.edit) boardTextKeep(b);

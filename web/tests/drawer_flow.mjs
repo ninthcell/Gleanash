@@ -43,10 +43,10 @@ const openLibrary = async (tab) => {
   await tab.js(`enterLibrary()`);
   return tab.until(`!!document.querySelector("#fab")`, 20000);
 };
-const swipeRight = async (tab) => {
-  await tab.s("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 120, y: 400 }] });
-  await tab.s("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 210, y: 404 }] });
-  await tab.s("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 300, y: 408 }] });
+const swipeRight = async (tab, x = 120, y = 400) => {
+  await tab.s("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  await tab.s("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 90, y: y + 4 }] });
+  await tab.s("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x + 180, y: y + 8 }] });
   await tab.s("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 };
 const tap = async (tab, x, y) => {
@@ -164,6 +164,28 @@ try {
   }
   await t2.s("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   check(await t2.until(`!document.querySelector("#drawer")`, 3000), "iOS: a left swipe on the drawer closes it");
+
+  // the screen's left edge is the browser's own back gesture; the iPhone app has none and opens the drawer from there too,
+  // all the way down the screen
+  await wait(600);
+  await t2.js(`document.querySelector("#content").style.minHeight = ""; window.scrollTo(0, 0);`);
+  await t2.js(`document.querySelector("#content").innerHTML = "<div style='height:300px'></div>"`);
+  const spots = await t2.js(`(() => { const m = document.querySelector("#main").getBoundingClientRect(); return { bar: Math.round(document.querySelector("#top").getBoundingClientRect().top + 30), grid: Math.round(m.top + 100), under: 800, end: m.bottom }; })()`);
+  check(spots.end < spots.under - 20, "the list is short", spots);
+  const open = () => t2.js(`!!document.querySelector("#drawer")`);
+  await swipeRight(t2, 6, spots.grid);
+  await wait(400);
+  check(!(await open()), "in the browser a swipe from the left edge is not the drawer's");
+  await t2.js(`Object.defineProperty(DS, "kind", { value: "tauri" }); bindDrawerSwipe();`);
+  for (const at of ["bar", "grid", "under"]) {
+    await swipeRight(t2, 6, spots[at]);
+    check(await t2.until(`!!document.querySelector("#drawer.open")`, 3000), `the iPhone app: a swipe from the left edge opens the drawer (${at})`);
+    await t2.js(`closeAll()`);
+    check(await t2.until(`!document.querySelector("#drawer")`, 3000), `the iPhone app: and it closes again (${at})`);
+  }
+  await swipeRight(t2, 120, spots.under);
+  await wait(400);
+  check(!(await open()), "the iPhone app: beside the grid only the edge opens it");
   check(t.errors.length === 0, "no script errors", t.errors);
   check(t2.errors.length === 0, "no script errors in the iOS shell tab", t2.errors);
   await t2.close();

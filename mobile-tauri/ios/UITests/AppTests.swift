@@ -1,8 +1,8 @@
 import XCTest
 
 /// What takes a finger, in the simulator. Sharing to Gleanash: another app's share sheet, "Gleanash", a folder, a tag, a note,
-/// "Add"; then the app is opened and has it. And a link that leaves the app. mobile-tauri/tools/e2e-ios.mjs prepares the
-/// simulator and runs this.
+/// "Add"; then the app is opened and has it. And a link that leaves the app, the swipe from the screen's edge, and the device on
+/// its side. mobile-tauri/tools/e2e-ios.mjs prepares the simulator and runs this.
 final class AppTests: XCTestCase {
   private let app = XCUIApplication()
   private let password = "passw0rd!"
@@ -151,6 +151,37 @@ final class AppTests: XCTestCase {
     XCTAssert(safari.wait(for: .runningForeground, timeout: 20), "the browser is in front")
     app.activate()
     XCTAssertEqual(try Channel.js("location.href") as? String, "tauri://localhost/")
+  }
+
+  /// The app has no "back" that a swipe from the screen's left edge could mean, as a browser has: it opens the sidebar.
+  func testTheLeftEdgeOpensTheSidebar() throws {
+    let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.6)).withOffset(CGVector(dx: 3, dy: 0))
+    edge.press(forDuration: 0.02, thenDragTo: edge.withOffset(CGVector(dx: 230, dy: 0)), withVelocity: 900, thenHoldForDuration: 0)
+    try until("the sidebar is open", 10) { try Channel.js("!!document.querySelector('#drawer.open')") as? Bool == true }
+    XCTAssertEqual(try Channel.js("location.href") as? String, "tauri://localhost/")
+    try Channel.js("closeAll(); 1")
+  }
+
+  /// On an iPhone's side only the camera's end is left free, whichever it is; the page has all the rest. An iPad has nothing to
+  /// leave free.
+  func testOnItsSide() throws {
+    defer { XCUIDevice.shared.orientation = .portrait }
+    let phone = min(app.frame.width, app.frame.height) < 600
+    for (turned, camera) in [(UIDeviceOrientation.landscapeLeft, "left"), (.landscapeRight, "right")] {
+      XCUIDevice.shared.orientation = turned
+      let free = """
+        (() => {
+          const e = document.body.appendChild(document.createElement("i"));
+          e.style.cssText = "position:fixed;padding:0 env(safe-area-inset-right) 0 env(safe-area-inset-left)";
+          const c = getComputedStyle(e), l = parseFloat(c.paddingLeft), r = parseFloat(c.paddingRight);
+          e.remove();
+          return innerWidth <= innerHeight ? "upright" : l && r ? "both" : l > 40 ? "left" : r > 40 ? "right" : "none";
+        })()
+        """
+      try until("turned, the end to leave free: \(camera)", 15) { try Channel.js(free) as? String == (phone ? camera : "none") }
+      XCTAssertEqual(try Channel.js("innerWidth") as? Double, app.frame.width, "the page has the whole screen")
+      shot("on its side, \(camera)")
+    }
   }
 
   /// Without a scrapbook there is nothing to add to: the extension says what to do first.

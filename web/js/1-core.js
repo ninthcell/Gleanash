@@ -202,10 +202,10 @@ const SHELL_PLATFORM = (() => {
   if (/Android/i.test(ua)) return "android";
   return "web";
 })();
-// An iOS app (the native one, or the web app installed) keeps its top buttons below the blur the system draws
+// An installed iOS app keeps its top buttons below the blur the system draws
 // over the top of the screen (style.css, html.ios-app).
-// A Safari tab, Android and the desktop window keep their own chrome.
-if (SHELL_PLATFORM === "ios" && (GL_PLATFORM === "ios" || navigator.standalone === true ||
+// A Safari tab, Android and the desktop window keep their own chrome; in the iPhone app the blur ends with the safe area.
+if (SHELL_PLATFORM === "ios" && (navigator.standalone === true ||
   !!(window.matchMedia && matchMedia("(display-mode: standalone)").matches))) document.documentElement.classList.add("ios-app");
 const $ = (sel, el = document) => el.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

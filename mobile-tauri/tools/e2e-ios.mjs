@@ -3,7 +3,8 @@
 //   - a page from Safari: its address, and the picture the app finds there
 //   - from the app itself, which stays in front and hears of it at once; and cancelled: nothing comes, nothing is left
 //   - with no scrapbook on the device the share sheet says what to do first
-// "Choose photos and videos" in the app: a photo and a video, as they are. And a link in the app opens in the browser.
+// "Choose photos and videos" in the app: a photo and a video, as they are. A link in the app opens in the browser. A swipe from
+// the screen's left edge opens the sidebar. On its side the page has the whole screen but for the camera's end.
 // Builds the app (debug, with its test channel) and the web app when there is none. Nobody's simulator is touched: it makes one
 // and deletes it. No input of this Mac is used.
 //
@@ -23,6 +24,7 @@ const arg = (n) => { const i = process.argv.indexOf(n); return i > 0 ? process.a
 if (process.platform !== "darwin") { console.log("e2e-ios: macOS only, skipped"); process.exit(0); }
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "gl-ios-"));
 const simctl = (...a) => execFileSync("xcrun", ["simctl", ...a], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 const freePort = () => new Promise((r) => { const s = net.createServer(); s.listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => r(port)); }); });
 
 if (!fs.existsSync(path.join(ROOT, "web", "dist", "index.html"))) execFileSync(process.execPath, [path.join(ROOT, "web", "build.mjs")], { stdio: "inherit" });
@@ -42,6 +44,11 @@ if (!sim) {
   const runtimes = JSON.parse(simctl("list", "-j", "runtimes", "available")).runtimes.filter((r) => r.name.startsWith("iOS"));
   const rt = runtimes.at(-1), dev = rt && rt.supportedDeviceTypes.find((d) => d.productFamily === "iPhone");
   if (!dev) { console.error("no iOS simulator (xcodebuild -downloadPlatform iOS)"); process.exit(2); }
+  // (one of a run that was stopped)
+  for (const d of Object.values(JSON.parse(simctl("list", "-j", "devices")).devices).flat()) {
+    const pid = Number(/^gleanash-test-(\d+)$/.exec(d.name)?.[1]);
+    if (pid && !alive(pid)) { if (d.state !== "Shutdown") simctl("shutdown", d.udid); simctl("delete", d.udid); }
+  }
   sim = simctl("create", `gleanash-test-${process.pid}`, dev.identifier, rt.identifier);
   made = true;
   console.log(`${dev.name}, iOS ${rt.version}`);

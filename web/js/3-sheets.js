@@ -948,7 +948,7 @@ function bindSheetDrag(sh, opts = {}) {
   // a wheel / trackpad scroll in the half sheet opens it fully
   if (twoStops) sh.addEventListener("wheel", (e) => { if (e.deltaY > 0 && !sh.classList.contains("full")) set(true); }, { passive: true });
   // A phone's keyboard coming up (the page shrinks, or the visual viewport over it) over a field being typed in.
-  const onResize = () => { relayout(); if (twoStops) reveal(); };
+  const onResize = () => { relayout(); reveal(); };
   window.addEventListener("resize", onResize);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", onResize);
   return {

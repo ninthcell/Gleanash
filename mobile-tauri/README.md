@@ -39,6 +39,12 @@ the folder, tags and note the person picked, and ends. It never opens the scrapb
 it comes to the front, and at once when it is running. The list of folders and tags the extension shows is written by the app, without
 those of locked folders.
 
+**On the screen.** A swipe from the left edge opens the sidebar: the app has no "back" as a browser has. An iPhone on its side keeps the
+same room free at both ends; the app leaves only the camera's end free (`Ends` in `ios/App/Glue.swift`). On an iPad it runs in every
+window iPadOS makes, beside another app, over it, or floating, down to the phone's width. The strip along the edge of such a window
+is the system's (it resizes the window or moves the divider), so there the swipe starts a little further in, or ≡ opens the sidebar.
+Closing the window ends the app; what was added stays.
+
 **Photos and videos come as they are.** Photos offers other apps a JPEG it makes from a HEIC, and a small H.264 copy of a HEVC video.
 The extension and the app's own "choose photos and videos" take the photo and the video themselves (`ios/Common/Given.swift`).
 
@@ -81,7 +87,9 @@ Building from Xcode itself also needs `node web/build.mjs` first (the page is em
 - `cargo test -p gleanash-mobile`: the shell, the stage and the inbox, on any computer. An import cut short at every step is
   finished by the next one, and adds nothing twice.
 - `node mobile-tauri/tools/e2e-ios.mjs`: XCUITest in a simulator it makes and deletes (6 to 8 minutes): sharing from Photos, Safari and the app
-  itself, the photo picker, a link that opens in the browser. No input of the Mac is used.
+  itself, the photo picker, a link that opens in the browser, the swipe from the edge, and the phone on its side. No input of the Mac is
+  used.
+- `node web/tests/phone_turn.mjs`: every screen of the page on a phone upright and on both sides, and in an iPad's small window, in Edge.
 - `node tools/sweep.mjs affected` runs both on a Mac.
 
 A debug build, and one with the feature `test-hooks`, listens on 127.0.0.1 at the port in `GLEANASH_TEST_PORT` (one JSON line in, one out:
