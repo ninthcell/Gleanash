@@ -547,9 +547,11 @@ function openViewer(index, opts = {}) {
       resume = pdfPosRead(cur, ch); // (drops an entry for a locked item, a different hash, or page 1 offset 0)
       pdfRestoring = !!resume;
       stateBox.remove();
+      // What the bars cover at the top and the bottom of the frame: the padding of its box (style.css `.pdf-view`).
+      const pads = () => { const c = getComputedStyle(box); return { top: Math.round(parseFloat(c.paddingTop) || 0), bottom: Math.round(parseFloat(c.paddingBottom) || 0) }; };
       let h;
       h = pdfOpen(bytes, {
-        viewer: true, parent: box, title: it.name,
+        viewer: true, parent: box, title: it.name, pads: pads(),
         // A phone or tablet browser (the desktop shell and a mouse do not count): the frame keeps its
         // height fit when the browser's own bars come and go (web/pdf-frame.js resizeViewer).
         touch: !DESK() && !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
@@ -582,6 +584,8 @@ function openViewer(index, opts = {}) {
       });
       pdf = h;
       pdfItem = cur;
+      const room = new ResizeObserver(() => { if (alive() && h === pdf) h.setPads(pads()); else room.disconnect(); }); // (a phone turned: other bars)
+      room.observe(box);
       h.outline().then((items) => {
         if (!alive() || h !== pdf) return;
         pdfOutline = Array.isArray(items) ? items : [];

@@ -877,8 +877,13 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
  * capsule of 44 px round buttons with no fill of their own, and every shape inside a bar (the page and find fields, the
  * percentage) a capsule whose radius is the bar's less the gap around it (25 − 7 = 18). They come and go with the
  * viewer's other controls (`chrome-off`: a tap on a phone, the pointer at an edge on the desktop; 4-viewer.js). */
-.viewer .slide .pdf-view { position: absolute; inset: 0 var(--safe-r) 0 var(--safe-l); background: #202124; }
-.viewer .slide .pdf-view iframe { display: block; width: 100%; height: 100%; border: 0; background: #202124; }
+/* (its padding: what the bars over it cover at the top and at the bottom. The frame is under them too, and leaves that room
+ * before the first page and after the last: 4-viewer.js `pads`.) */
+.viewer .slide .pdf-view {
+  position: absolute; inset: 0 var(--safe-r) 0 var(--safe-l); background: #202124;
+  padding: max(88px, calc(var(--safe-t) + var(--ios-top-blur) + 63px)) 0 max(88px, calc(var(--safe-b) + 72px));
+}
+.viewer .slide .pdf-view iframe { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border: 0; background: #202124; }
 .viewer .slide .pdf-err .pdf-msg { color: #f0d8d4; max-width: 420px; }
 .viewer .v-pdf, .viewer .v-pdf-find {
   position: absolute; left: var(--mid); bottom: calc(var(--safe-b) + 14px); z-index: 2; transform: translateX(-50%);
