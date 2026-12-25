@@ -1,8 +1,8 @@
-// A phone with its camera in the screen, upright and on both sides, and a small window of an iPad: on every screen, nothing to
-// read or press lies under the camera, the status bar or the home bar, past the edge or under something else of the page. On its
-// side only the camera's end is left free (web/js/2-main.js `cameraSide`; the iPhone app frees the other end itself). What was
-// in the middle stays there when it is turned: a board shown whole, a picture zoomed in. With the keyboard up on a phone's side,
-// about 110 points are left: the field typed into is in them.
+// A phone with its camera in the screen, upright and on both sides, one with its display zoomed, one that folds, and a small
+// window of an iPad: on every screen, nothing to read or press lies under the camera, the status bar or the home bar, past the
+// edge or under something else of the page. On its side only the camera's end is left free (web/js/2-main.js `cameraSide`; the
+// iPhone app frees the other end itself). What was in the middle stays there when it is turned: a board shown whole, a picture
+// zoomed in. With the keyboard up on a phone's side, about 110 points are left: the field typed into is in them.
 //
 //   node web/tests/phone_turn.mjs [browser.exe] [--only "a screen,another"] [--shots=DIR]
 //
@@ -32,6 +32,10 @@ const POSES = {
   "camera left": [874, 402, "landscapePrimary", 90, [0, 62, 20, 62]],
   "camera right": [874, 402, "landscapeSecondary", 270, [0, 62, 20, 62]],
   "camera right, the iPhone app": [874, 402, "landscapeSecondary", 270, [0, 62, 20, 0]],
+  "display zoom": [320, 693, "portraitPrimary", 0, [48, 0, 28, 0]],
+  // The camera and the clock are in a column at the right, closed and open.
+  "a folding iPhone, closed": [466, 678, "portraitPrimary", 0, [0, 84, 34, 0]],
+  "a folding iPhone, open": [951, 669, "landscapePrimary", 0, [0, 84, 34, 0]],
   "an iPad's small window": [375, 486, "portraitPrimary", 0, [32, 0, 10, 0]],
 };
 /** Every screen by what opens it. `item(name)`: the viewer on that item. */
@@ -52,6 +56,8 @@ const SCREENS = {
   "a tall picture": "item('tall')",
   "a wide picture": "item('wide')",
   "a square picture": "item('square')",
+  "a recording": "item('녹음 파일의 이름이 꽤 길어서 한 줄에 다 들어가지 않는 경우')",
+  "an address": "openViewer(S.list.findIndex((x) => x.pending))",
   "a picture's menu": "item('wide'); await pause(400); document.querySelector('#v-more').click()",
   "a picture's details": "item('tall'); await pause(400); openInfo(S.list.find((x) => x.name === 'tall'), null, document.querySelector('.viewer')); document.querySelector('.viewer').classList.add('with-info'); await pause(200); document.querySelector('#info-sheet').dispatchEvent(new WheelEvent('wheel', { deltaY: 20 }))",
   "a PDF": "item('paper'); await until(() => document.querySelector('#v-pdf-total').textContent === '3')",
@@ -61,7 +67,7 @@ const SCREENS = {
   "adding to a board": "await board(); [...document.querySelectorAll('.bd-bar .rbtn')][0].click()",
 };
 
-/** What the page is asked with: the pictures, a PDF, a board; `look()`: what is wrong on the screen. */
+/** What the page is asked with: the pictures, a PDF, a recording, an address, a board; `look()`: what is wrong on the screen. */
 const PAGE = `
 window.pause = (ms) => new Promise((r) => setTimeout(r, ms));
 window.until = async (f, ms = 10000) => { for (const end = Date.now() + ms; Date.now() < end; await pause(60)) { try { if (f()) return true; } catch (_) { /* not yet */ } } throw new Error("timed out: " + f); };
@@ -86,10 +92,11 @@ window.look = () => {
   const layer = top(".sheet") || top("#drawer") || top(".mboard") || top(".viewer") || document.querySelector("#app");
   // (the pictures before and after stand beside the screen)
   const slide = layer.querySelector(".track") && layer.querySelector(".track").children[1];
-  for (const e of [...layer.querySelectorAll("button, a[href], input, textarea, select, [role=button], img, video, h2, h3, .card, .bd-el")].filter(shown)) {
+  const words = (e) => { const g = document.createRange(); g.selectNodeContents(e); return g.getBoundingClientRect(); };
+  for (const e of [...layer.querySelectorAll("button, a[href], input, textarea, select, [role=button], img, video, h2, h3, .slide p, .card, .bd-el")].filter(shown)) {
     if (e.classList.contains("sr-only") || (slide && e.closest(".slide") && !slide.contains(e))) continue;
     // The part of it that the boxes it scrolls or is cut in leave, and whether scrolling brings the rest.
-    const r = e.getBoundingClientRect(), s = { l: r.left, t: r.top, r: r.right, b: r.bottom };
+    const r = e.tagName === "P" ? words(e) : e.getBoundingClientRect(), s = { l: r.left, t: r.top, r: r.right, b: r.bottom };
     let sx = false, sy = false, fixed = getComputedStyle(e).position === "fixed";
     for (let q = e.parentElement; q && q !== document.body && !fixed; q = q.parentElement) {
       const c = getComputedStyle(q), b = q.getBoundingClientRect();
@@ -102,10 +109,12 @@ window.look = () => {
     if (!fixed && document.documentElement.scrollHeight > H + 1) sy = true;
     const press = /^(BUTTON|A|INPUT|TEXTAREA|SELECT)$/.test(e.tagName) || e.getAttribute("role") === "button";
     const say = (what, by = "") => out.add(what + ": " + e.tagName.toLowerCase() + (e.id ? "#" + e.id : "." + String(e.className).split(" ")[0]) + " " + (e.getAttribute("aria-label") || e.textContent || "").trim().slice(0, 20) + " [" + [s.l, s.t, s.r, s.b].map(Math.round) + "]" + by);
+    const c = getComputedStyle(e);
+    if (c.display.includes("flex") && c.overflowX === "hidden" && e.scrollWidth > e.clientWidth + 1) say("cut without an ellipsis");
     if (s.r - s.l < 2 || s.b - s.t < 2) { if (!sx && !sy) say("nothing of it to see"); continue; }
     if ((s.l < -tol || s.r > W + tol) && !sx) say("past the side");
     if ((s.t < -tol || s.b > H + tol) && !sy) say("past the top or the end");
-    const c = getComputedStyle(e), bare = c.backgroundColor === "rgba(0, 0, 0, 0)" ? [parseFloat(c.paddingLeft), parseFloat(c.paddingRight)] : [0, 0]; // (no shape of its own: its words count)
+    const bare = c.backgroundColor === "rgba(0, 0, 0, 0)" ? [parseFloat(c.paddingLeft), parseFloat(c.paddingRight)] : [0, 0]; // (no shape of its own: its words count)
     if (s.l + bare[0] < free.l - tol || s.r - bare[1] > W - free.r + tol) say("under the camera");
     if (press && !sy && s.t < free.t - tol) say("under the status bar");
     if (press && !sy && s.b > H - free.b + tol) say("under the home bar");
@@ -116,6 +125,7 @@ window.look = () => {
     }
   }
   if (document.documentElement.scrollWidth > W + 1) out.add("the page is wider than the screen: " + document.documentElement.scrollWidth);
+  if (layer.scrollWidth > layer.clientWidth + 1) out.add("wider than its sheet: " + layer.scrollWidth + " of " + layer.clientWidth);
   return [...out];
 };
 window.seed = async () => {
@@ -135,12 +145,17 @@ window.seed = async () => {
   objs.forEach((o, i) => { at.push(pdf.length); pdf += (i + 1) + " 0 obj\\n" + o + "\\nendobj\\n"; });
   const x = pdf.length;
   pdf += "xref\\n0 " + (objs.length + 1) + "\\n0000000000 65535 f \\n" + at.map((n) => String(n).padStart(10, "0") + " 00000 n \\n").join("") + "trailer\\n<< /Size " + (objs.length + 1) + " /Root 1 0 R >>\\nstartxref\\n" + x + "\\n%%EOF\\n";
-  for (const n of ["여름 여행", "아주 긴 이름을 가진 폴더가 어떻게 잘리는지 보기", "포스터"]) await DS.createFolder(n);
+  for (const n of ["여름 여행", "아주 긴 이름을 가진 폴더가 좁은 화면에서 어떻게 잘리는지 보기", "포스터"]) await DS.createFolder(n);
   const folder = DS.folders()[0].id, ids = [];
   const add = async (f, meta) => { const id = await DS.addFile(f, meta); return typeof id === "string" ? id : id && id.id; };
   for (let i = 0; i < 12; i++) { const [w, h] = [[600, 800], [800, 600], [700, 700]][i % 3]; ids.push(await add(await pic(w, h, i * 30, "p" + i), { tags: ["바다", "태그" + i], folders: i % 2 ? [folder] : [] })); }
   await add(new File([pdf], "paper.pdf", { type: "application/pdf" }), {});
-  await add(await pic(1206, 2622, 10, "tall"), { tags: ["세로"], url: "https://example.com/a/page" });
+  const wav = new Uint8Array(44 + 8000), dv = new DataView(wav.buffer), put = (i, s) => [...s].forEach((c, k) => { wav[i + k] = c.charCodeAt(0); });
+  put(0, "RIFF"); dv.setUint32(4, 36 + 8000, true); put(8, "WAVEfmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, 8000, true); dv.setUint32(28, 8000, true); dv.setUint16(32, 1, true); dv.setUint16(34, 8, true); put(36, "data"); dv.setUint32(40, 8000, true); wav.fill(128, 44);
+  await add(new File([wav], "녹음 파일의 이름이 꽤 길어서 한 줄에 다 들어가지 않는 경우.wav", { type: "audio/wav" }), {});
+  await DS.addAddress("https://example.com/a/rather/long/address/of/a/page/that/does/not/fit/on/one/line.html");
+  await add(await pic(1206, 2622, 10, "tall"), { tags: ["세로", "아주 긴 이름을 가진 태그가 좁은 화면에서 어떻게 잘리는지 보기"], url: "https://example.com/a/page" });
   await add(await pic(2622, 1206, 200, "wide"), {});
   await add(await pic(1500, 1500, 60, "square"), {});
   await refreshLib();
@@ -185,7 +200,7 @@ try {
   check(await t.until(`!!document.querySelector("#fab")`, 20000), "a scrapbook");
   await t.js(PAGE);
   const seeded = await t.long(`seed()`, 120000);
-  check(Array.isArray(seeded) && seeded[0] === 17 && seeded[1] === 12, "pictures, a PDF and a board", seeded);
+  check(Array.isArray(seeded) && seeded[0] === 19 && seeded[1] === 12, "pictures, a PDF, a recording, an address and a board", seeded);
 
   // ---------------------------------------------------------------- which end the camera is at
   const ends = async (pose) => { await turn(POSES[pose]); return t.js(`({ side: document.documentElement.dataset.camera || "", l: document.querySelector("#b-drawer").getBoundingClientRect().left, r: innerWidth - Math.max(...[...document.querySelectorAll("#top button")].map((b) => b.getBoundingClientRect().right)) })`); };

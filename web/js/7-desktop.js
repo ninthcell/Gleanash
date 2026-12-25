@@ -1593,9 +1593,9 @@ function renderFilterLists(p = DK.pop) {
   const more = (n) => (n > LIMIT ? `<span class="fp-more">${esc(t("{0}개 더 · 찾아서 고르세요", (n - LIMIT).toLocaleString()))}</span>` : "");
   $("#fp-lists", p).innerHTML = `
     <div class="fp-sec"><div class="fp-cap">${t("태그")}<small>${t("모두 있는 것")}</small></div>
-      <div class="chips wrap">${tagRows.length ? tagRows.map(([tg, c, on]) => `<button class="chip sm st ${on ? "on" : ""}" data-ftag="${esc(tg)}" aria-pressed="${on}">#${esc(tg)}<span class="n">${c.toLocaleString()}</span></button>`).join("") : `<span class="fp-none">${q ? t("맞는 태그가 없습니다") : t("아직 태그가 없습니다")}</span>`}${more(tagAll.length)}</div></div>
+      <div class="chips wrap">${tagRows.length ? tagRows.map(([tg, c, on]) => `<button class="chip sm st ${on ? "on" : ""}" data-ftag="${esc(tg)}" aria-pressed="${on}"><span class="ct">#${esc(tg)}</span><span class="n">${c.toLocaleString()}</span></button>`).join("") : `<span class="fp-none">${q ? t("맞는 태그가 없습니다") : t("아직 태그가 없습니다")}</span>`}${more(tagAll.length)}</div></div>
     <div class="fp-sec"><div class="fp-cap">${t("폴더")}<small>${t("어느 하나에 있는 것")}</small></div>
-      <div class="chips wrap">${folRows.length ? folRows.map(([id, label, on]) => `<button class="chip sm st ${on ? "on" : ""}" data-ffolder="${esc(id)}" aria-pressed="${on}">${ico("folder")}${esc(label)}</button>`).join("") : `<span class="fp-none">${q ? t("맞는 폴더가 없습니다") : t("폴더가 없습니다")}</span>`}${more(folAll.length)}</div></div>`;
+      <div class="chips wrap">${folRows.length ? folRows.map(([id, label, on]) => `<button class="chip sm st ${on ? "on" : ""}" data-ffolder="${esc(id)}" aria-pressed="${on}">${ico("folder")}<span class="ct">${esc(label)}</span></button>`).join("") : `<span class="fp-none">${q ? t("맞는 폴더가 없습니다") : t("폴더가 없습니다")}</span>`}${more(folAll.length)}</div></div>`;
   p.querySelectorAll("[data-ftag]").forEach((b) => (b.onclick = () => setFilters({ ...S.filters, tags: toggled(S.filters.tags, b.dataset.ftag) })));
   p.querySelectorAll("[data-ffolder]").forEach((b) => (b.onclick = () => setFilters({ ...S.filters, folders: toggled(S.filters.folders, b.dataset.ffolder) })));
 }

@@ -187,8 +187,8 @@ function tagInput(container, initial, onChange, onEdit, opts = {}) {
   const draw = () => {
     const removable = editing();
     chips.innerHTML = tags.map((t, i) => removable
-      ? `<button class="chip tag st" data-i="${i}" aria-label="${esc(t)} ✕">${esc(t)}<span class="x">${ico("close")}</span></button>`
-      : `<span class="chip tag">${esc(t)}</span>`).join("") +
+      ? `<button class="chip tag st" data-i="${i}" aria-label="${esc(t)} ✕"><span class="ct">${esc(t)}</span><span class="x">${ico("close")}</span></button>`
+      : `<span class="chip tag"><span class="ct">${esc(t)}</span></span>`).join("") +
       (compact && !removable ? `<button class="chip add st" data-r="add">${ico("plus")}${t("태그")}</button>` : "");
     chips.querySelectorAll("[data-i]").forEach((b) => {
       b.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the field focused
@@ -198,7 +198,7 @@ function tagInput(container, initial, onChange, onEdit, opts = {}) {
     if (ab) ab.onclick = () => { edit.hidden = false; container.classList.add("editing"); draw(); input.focus(); };
     const q = cleanTag(input.value).toLowerCase();
     const list = all.filter((t) => !tags.includes(t) && (!q || t.toLowerCase().includes(q))).slice(0, 12);
-    sug.innerHTML = list.map((t) => `<button class="chip st" data-s="${esc(t)}">${ico("tag")}${esc(t)}</button>`).join("");
+    sug.innerHTML = list.map((t) => `<button class="chip st" data-s="${esc(t)}">${ico("tag")}<span class="ct">${esc(t)}</span></button>`).join("");
     sug.querySelectorAll("[data-s]").forEach((b) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); add(b.dataset.s); }));
   };
   const add = (raw) => {

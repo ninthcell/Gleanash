@@ -90,7 +90,7 @@ Building from Xcode itself also needs `node web/build.mjs` first (the page is em
 - `node mobile-tauri/tools/e2e-ios.mjs`: XCUITest in a simulator it makes and deletes (6 to 8 minutes): sharing from Photos, Safari and the app
   itself, the photo picker, a link that opens in the browser, the swipe from the edge, the phone on its side, and a window
   that iOS took away while the app lived on. No input of the Mac is used.
-- `node web/tests/phone_turn.mjs`: every screen of the page on a phone upright and on both sides, and in an iPad's small window, in Edge.
+- `node web/tests/phone_turn.mjs`: every screen of the page on a phone upright and on both sides, with its display zoomed, on one that folds, and in an iPad's small window, in Edge.
 - `node tools/sweep.mjs affected` runs both on a Mac.
 
 A debug build, and one with the feature `test-hooks`, listens on 127.0.0.1 at the port in `GLEANASH_TEST_PORT` (one JSON line in, one out:

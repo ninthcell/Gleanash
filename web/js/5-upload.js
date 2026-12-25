@@ -426,7 +426,7 @@ function openSavedSheet(ids, extra = {}) {
   sh.querySelectorAll("[data-t]").forEach((img) => { const it = entryOf(img.dataset.t); if (!it) return; const u = DS.thumb(it, "s" + it.id); if (u && u.then) u.then((x) => { if (x) img.src = x; }); else if (u) img.src = u; });
   const drawF = () => {
     const byUse = DS.folders().filter((f) => !isClosed(f.id)).sort((a, b) => folderCount(b.id) - folderCount(a.id));
-    $("#s-f", sh).innerHTML = byUse.map((f) => `<button class="chip st ${sel.has(f.id) ? "on" : ""}" data-f="${esc(f.id)}" aria-pressed="${sel.has(f.id)}">${ico(f.locked ? "unlock" : "folder")}${esc(f.name)}</button>`).join("") +
+    $("#s-f", sh).innerHTML = byUse.map((f) => `<button class="chip st ${sel.has(f.id) ? "on" : ""}" data-f="${esc(f.id)}" aria-pressed="${sel.has(f.id)}">${ico(f.locked ? "unlock" : "folder")}<span class="ct">${esc(f.name)}</span></button>`).join("") +
       `<button class="chip add st" id="s-fnew">${ico("folderPlus")}${t("새 폴더")}</button>`;
     sh.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { const id = b.dataset.f; if (sel.has(id)) sel.delete(id); else sel.add(id); drawF(); }));
     $("#s-fnew", sh).onclick = async () => { const f = await newFolder(null); if (f) { sel.add(f.id); drawF(); } };

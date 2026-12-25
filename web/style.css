@@ -59,7 +59,10 @@
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-l: env(safe-area-inset-left, 0px); /* a phone on its side: the camera is at the left or at the right … */
   --safe-r: env(safe-area-inset-right, 0px);
-  --safe-x: max(var(--safe-l), var(--safe-r)); /* … and what stands in the middle of the screen stays off both */
+  --safe-x: max(var(--safe-l), var(--safe-r));
+  --mid-l: var(--safe-x); /* … and what stands in the middle of the screen stays off both: this much at the left, at the right, */
+  --mid-r: var(--safe-x);
+  --mid: calc(50% + (var(--mid-l) - var(--mid-r)) / 2); /* and its middle is here */
   --ios-top-blur: 0px; /* room under the safe area for the system blur of an installed iOS app */
   --r-sheet: 28px;
   --r-card: 16px;
@@ -72,6 +75,8 @@
 /* An iPhone on its side asks for that room at both ends. The camera is at one of them, the other is ours (2-main.js). */
 :root[data-camera="left"] { --safe-r: 0px; }
 :root[data-camera="right"] { --safe-l: 0px; }
+/* No width to give away (a folding iPhone, closed: its camera is at the right of an upright screen): the middle of what is left. */
+@media (max-width: 600px) { :root { --mid-l: var(--safe-l); --mid-r: var(--safe-r); } }
 /* graphite (dark). The same block twice: the system setting, and the manual
  * choice (data-theme on <html>, 1-core.js). web/tests/contrast.mjs checks
  * that both blocks are equal. */
@@ -193,6 +198,8 @@ button, .btn, .rbtn, .pill, .chip, .tab, .d-btn, .cap-btn {
  * viewer keeps its own zoom and sets `touch-action: none` for it. iOS Safari
  * ignores the viewport's `user-scalable=no`, so 0-zoom.js blocks what is left. */
 html { touch-action: pan-x pan-y; }
+/* An iPhone on its side makes the letters of wide lines bigger, some and not others. (Only iOS knows this property.) */
+@supports (-webkit-touch-callout: none) { html { -webkit-text-size-adjust: 100%; } }
 html, body { margin: 0; color: var(--ink); }
 /* The canvas colour only. body must stay transparent: its own background would
  * paint over the fixed gradient below (a negative z-index layer is drawn under
@@ -292,6 +299,8 @@ button:disabled, .is-disabled { opacity: .45; cursor: default; }
 }
 .chip.on { background-color: var(--ink); color: var(--base); font-weight: 600; --state-rgb: var(--on-accent-rgb); }
 .chip.tag { height: 32px; }
+.chip > .ct { min-width: 0; overflow: hidden; text-overflow: ellipsis; } /* a name longer than the row: what follows it stays */
+.chip > :not(.ct) { flex: none; }
 .chip svg { width: 16px; height: 16px; }
 .chip .x { display: grid; place-items: center; margin: 0 -6px 0 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--fill); }
 .chip .x svg { width: 12px; height: 12px; stroke-width: 2; }
@@ -442,7 +451,7 @@ input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; flex: n
 .scrim:not([data-depth="1"]) { background: rgba(10, 12, 16, .22); }
 .scrim.clear { background: transparent; }
 .sheet {
-  position: fixed; left: var(--safe-x); right: var(--safe-x); bottom: 0; z-index: 61; margin: 0 auto; max-width: 720px;
+  position: fixed; left: var(--mid-l); right: var(--mid-r); bottom: 0; z-index: 61; margin: 0 auto; max-width: 720px;
   background: var(--base); color: var(--ink); border-radius: var(--r-sheet) var(--r-sheet) 0 0; box-shadow: 0 -8px 30px rgba(0, 0, 0, .12);
   /* A sheet at depth d leaves 14px of the layers below showing above it. The layer stack sets --depth and --shrink. */
   --stack-h: calc(100dvh - var(--safe-t) - 10px - 14px * (var(--depth, 1) - 1));
@@ -464,8 +473,8 @@ input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; flex: n
 
 /* toast and update bar (float above the tab bar) */
 .toast {
-  position: fixed; left: 50%; bottom: calc(var(--safe-b) + 24px); z-index: 90; transform: translateX(-50%) translateY(12px);
-  display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 2 * max(16px, var(--safe-x))); width: max-content;
+  position: fixed; left: var(--mid); bottom: calc(var(--safe-b) + 24px); z-index: 90; transform: translateX(-50%) translateY(12px);
+  display: flex; align-items: center; gap: 8px; max-width: calc(100vw - max(16px, var(--mid-l)) - max(16px, var(--mid-r))); width: max-content;
   padding: 11px 18px; border-radius: 999px; background: var(--ink); color: var(--base); font-size: 14px; box-shadow: var(--shadow);
   opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none;
 }
@@ -482,7 +491,7 @@ html.desk body:has(.viewer) .toast { bottom: 96px !important; }
 .toast.err { background: var(--danger); color: var(--on-status); }
 .toast.err .ti { display: grid; background: var(--on-status); color: var(--danger); }
 .update-bar {
-  position: fixed; left: max(16px, var(--safe-x)); right: max(16px, var(--safe-x)); bottom: calc(var(--safe-b) + 16px); z-index: 85; max-width: 480px; margin: 0 auto;
+  position: fixed; left: max(16px, var(--mid-l)); right: max(16px, var(--mid-r)); bottom: calc(var(--safe-b) + 16px); z-index: 85; max-width: 480px; margin: 0 auto;
   display: flex; align-items: center; gap: 12px; padding: 6px 6px 6px 18px; border-radius: 999px;
   background: var(--solid); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 14px;
 }
@@ -509,7 +518,7 @@ html.upd-applying body > *:not(#update-bar):not(.toast) { pointer-events: none; 
 
 /* temporary mode (Safari tab): the banner cannot be closed */
 .temp-banner {
-  position: fixed; top: 0; left: 0; right: 0; z-index: 30; padding: calc(var(--safe-t) + 8px) max(16px, var(--safe-x)) 8px;
+  position: fixed; top: 0; left: 0; right: 0; z-index: 30; padding: calc(var(--safe-t) + 8px) max(16px, var(--mid-r)) 8px max(16px, var(--mid-l));
   background: var(--warn-soft); color: var(--warn); font-size: 12.5px; line-height: 1.45; text-align: center;
 }
 .temp-banner b { font-weight: 700; }
@@ -618,7 +627,7 @@ svg.qr path { fill: #000; }
 .pair-ok svg { width: 40px; height: 40px; }
 
 /* gate and first screens */
-.login, .gate { min-height: 100dvh; display: grid; place-items: center; padding: calc(var(--safe-t) + 24px) max(20px, var(--safe-x)) calc(var(--safe-b) + 24px); }
+.login, .gate { min-height: 100dvh; display: grid; place-items: center; padding: calc(var(--safe-t) + 24px) max(20px, var(--mid-r)) calc(var(--safe-b) + 24px) max(20px, var(--mid-l)); }
 html.has-tb .login, html.has-tb .gate { padding-top: calc(var(--tbh, 0px) + 20px); }
 .login form, .gate-in { width: min(100%, 400px); display: grid; gap: 12px; text-align: center; }
 .login h2, .gate-in h2 { margin: 0; font-size: 26px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
@@ -757,7 +766,7 @@ html.selecting main { padding-bottom: calc(var(--dock-b) + var(--tab-h) + 24px);
 .page { padding: 0 8px; display: grid; gap: 0; }
 
 /* ---- selection actions: the only floating bar left (selection mode) */
-.dock { position: fixed; left: max(16px, var(--safe-x)); right: max(16px, var(--safe-x)); bottom: var(--dock-b); z-index: 35; display: flex; align-items: center; gap: 10px; max-width: 560px; margin: 0 auto; pointer-events: none; }
+.dock { position: fixed; left: max(16px, var(--mid-l)); right: max(16px, var(--mid-r)); bottom: var(--dock-b); z-index: 35; display: flex; align-items: center; gap: 10px; max-width: 560px; margin: 0 auto; pointer-events: none; }
 .dock > * { pointer-events: auto; }
 .tabbar {
   flex: 1; min-width: 0; height: var(--tab-h); padding: 4px; border-radius: 999px; display: grid; gap: 2px;
@@ -816,17 +825,18 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
   translate: calc(max(0px, var(--safe-l) - (100vw - 100%) / 2) - max(0px, var(--safe-r) - (100vw - 100%) / 2)) 0;
 }
 /* an audio file: a note, the name and the length in the middle; the bar of 4c-player.js is under them and stays on screen */
-.viewer .slide .aud-hero { display: grid; justify-items: center; gap: 8px; padding: 24px 24px 96px; max-width: 520px; text-align: center; color: #d6d8dc; }
+.viewer .slide .aud-hero { display: grid; justify-items: center; gap: 8px; padding: 24px 24px 96px; margin: 0 var(--mid-r) 0 var(--mid-l); max-width: 520px; text-align: center; color: #d6d8dc; }
 .viewer .slide .aud-hero svg { width: 88px; height: 88px; stroke-width: 1.4; opacity: .9; margin-bottom: 6px; }
 .viewer .slide .aud-hero .aud-name { margin: 0; font-size: 18px; word-break: break-all; }
 .viewer .slide .aud-hero .aud-sub { margin: 0; display: flex; gap: 6px; font-size: 13px; color: #9aa0aa; font-variant-numeric: tabular-nums; }
 .viewer .slide audio { display: none; }
-.viewer .slide .linkcard { text-align: center; padding: 24px; color: #d6d8dc; max-width: 520px; word-break: break-all; display: grid; justify-items: center; gap: 4px; }
+.viewer .slide .linkcard { text-align: center; padding: 24px; margin: 0 var(--mid-r) 0 var(--mid-l); color: #d6d8dc; max-width: 520px; word-break: break-all; display: grid; justify-items: center; gap: 4px; }
 .viewer .slide .linkcard svg { width: 36px; height: 36px; }
 .viewer .slide .linkcard .src-link { margin-top: 10px; }
 .viewer .slide .linkcard .src-link svg, .viewer .slide .lk-cap .src-link svg { width: 18px; height: 18px; }
 /* a link item with a preview: the preview takes the room, the title, the site and the button under it */
 .viewer .slide .lk { width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 64px max(16px, var(--safe-r)) 24px max(16px, var(--safe-l)); }
+@media (orientation: landscape) { .viewer .slide .lk { padding-bottom: max(24px, var(--safe-b)); } } /* (upright the slide leaves the home bar's room) */
 .viewer .slide .lk-media { position: relative; flex: 1 1 0; min-height: 0; width: 100%; max-width: 960px; }
 .viewer .slide .lk-media img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 /* ▶ over the preview, or without a network the note */
@@ -851,7 +861,7 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .viewer .slide .lk-acts .refind-why { flex: 1 0 100%; text-align: center; font-size: 12px; color: #9aa0aa; }
 .viewer.with-info .slide .lk { padding-bottom: 8px; }
 /* "원본 링크에서 보기" under an item that came from a web page: at the bottom, above a video's bar or the fetch note */
-.viewer .v-src { position: absolute; left: 0; right: 0; bottom: calc(var(--safe-b) + 20px); z-index: 2; display: flex; justify-content: center; pointer-events: none; transition: opacity .2s; }
+.viewer .v-src { position: absolute; left: var(--mid-l); right: var(--mid-r); bottom: calc(var(--safe-b) + 20px); z-index: 2; display: flex; justify-content: center; pointer-events: none; transition: opacity .2s; }
 .viewer .v-src .src-link { pointer-events: auto; height: 40px; padding: 0 16px; }
 .desk .viewer .v-src .src-link { height: 32px; }
 .src-link { text-decoration: none; }
@@ -871,8 +881,8 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .viewer .slide .pdf-view iframe { display: block; width: 100%; height: 100%; border: 0; background: #202124; }
 .viewer .slide .pdf-err .pdf-msg { color: #f0d8d4; max-width: 420px; }
 .viewer .v-pdf, .viewer .v-pdf-find {
-  position: absolute; left: 50%; bottom: calc(var(--safe-b) + 14px); z-index: 2; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 2px; max-width: calc(100% - 2 * max(12px, var(--safe-x))); padding: 2px 6px; border-radius: 26px;
+  position: absolute; left: var(--mid); bottom: calc(var(--safe-b) + 14px); z-index: 2; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px; max-width: calc(100% - max(12px, var(--mid-l)) - max(12px, var(--mid-r))); padding: 2px 6px; border-radius: 26px;
   color: #f2f3f5; font-size: 13px; font-variant-numeric: tabular-nums;
   background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .12); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   transition: opacity .2s;
@@ -930,7 +940,7 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .viewer .vtop .rbtn svg { stroke-width: 2; }
 .viewer.chrome-off .vtop { opacity: 0; pointer-events: none; }
 /* a clip: the pill under the counter that names its original; a tap opens the original */
-.viewer .v-orig { position: absolute; left: 50%; top: calc(var(--safe-t) + var(--ios-top-blur) + 62px);z-index: 2; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - 2 * max(16px, var(--safe-x))); transition: opacity .2s; }
+.viewer .v-orig { position: absolute; left: var(--mid); top: calc(var(--safe-t) + var(--ios-top-blur) + 62px);z-index: 2; transform: translateX(-50%); display: inline-flex; align-items: center; gap: 6px; max-width: calc(100% - max(16px, var(--mid-l)) - max(16px, var(--mid-r))); transition: opacity .2s; }
 .viewer .v-orig[hidden] { display: none; }
 .viewer .v-orig .vo-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .viewer .v-orig svg { width: 16px; height: 16px; flex: none; stroke-width: 2; }
@@ -939,7 +949,7 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .desk .viewer .v-orig { top: 92px; }
 /* "original being fetched": a pill above the sheet / the bottom edge */
 .vstate {
-  position: absolute; left: max(16px, var(--safe-x)); right: max(16px, var(--safe-x)); bottom: calc(var(--safe-b) + 24px); z-index: 1; max-width: 480px; margin: 0 auto;
+  position: absolute; left: max(16px, var(--mid-l)); right: max(16px, var(--mid-r)); bottom: calc(var(--safe-b) + 24px); z-index: 1; max-width: 480px; margin: 0 auto;
   display: flex; flex-direction: column; gap: 8px; padding: 10px 14px; border-radius: 18px; overflow: hidden;
   background: var(--on-photo-strong); border: 1px solid var(--on-photo-edge); color: #1e2228; font-size: 13px;
 }
@@ -1027,13 +1037,13 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .mboard .bd-ch[data-ch="s"] { left: 50%; top: 100%; cursor: ns-resize; }
 .mboard .bd-ch[data-ch="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
 .mboard .bd-ch[data-ch="w"] { left: 0; top: 50%; cursor: ew-resize; }
-.mboard .bd-cropbar { position: absolute; z-index: 3; left: 50%; top: calc(var(--safe-t) + 12px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - 2 * max(8px, var(--safe-x))); padding: 5px 10px; border-radius: 999px; background: var(--on-photo); border: 1px solid var(--on-photo-edge); color: #1e2228; white-space: nowrap; }
+.mboard .bd-cropbar { position: absolute; z-index: 3; left: var(--mid); top: calc(var(--safe-t) + 12px); transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: calc(100% - max(8px, var(--mid-l)) - max(8px, var(--mid-r))); padding: 5px 10px; border-radius: 999px; background: var(--on-photo); border: 1px solid var(--on-photo-edge); color: #1e2228; white-space: nowrap; }
 .mboard .bd-cropbar .crop-btn { flex: none; height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: rgba(30, 34, 40, .1); color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
 .mboard .bd-cropbar .crop-btn.primary { background: #2f6fd0; color: #fff; }
 .mboard .bd-crophint { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
 .mboard.bd-cropping .bd-frame, .mboard.bd-cropping .bd-bar, .mboard.bd-cropping .bd-style, .mboard.bd-cropping .bd-top,
 .mboard.bd-cropping .bd-el.bd-on::after { display: none; }
-.mboard .bd-bar { position: absolute; left: 50%; bottom: calc(var(--safe-b) + 12px); z-index: 2; transform: translateX(-50%); display: flex; gap: 2px; max-width: calc(100% - 2 * max(8px, var(--safe-x))); padding: 4px; border-radius: 999px; background: var(--on-photo); border: 1px solid var(--on-photo-edge); }
+.mboard .bd-bar { position: absolute; left: var(--mid); bottom: calc(var(--safe-b) + 12px); z-index: 2; transform: translateX(-50%); display: flex; gap: 2px; max-width: calc(100% - max(8px, var(--mid-l)) - max(8px, var(--mid-r))); padding: 4px; border-radius: 999px; background: var(--on-photo); border: 1px solid var(--on-photo-edge); }
 .mboard .bd-bar .rbtn { flex: 0 1 40px; width: 40px; min-width: 0; height: 40px; color: #1e2228; --state-rgb: 30, 34, 40; }
 .mboard .bd-bar .rbtn:disabled { opacity: .35; }
 .mboard .bd-bar:has(> :nth-child(10)) { gap: 0; } /* (several selected: ten buttons still 36 px at 390 px) */
@@ -1043,7 +1053,7 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .mboard.bd-editing .bd-bar { display: none; }
 .mboard.bd-locked .bd-el { cursor: default; }
 .mboard.bd-gray .bd-el > * { filter: grayscale(1) !important; } /* (not the selection's outline) */
-.mboard .bd-style { position: absolute; z-index: 2; left: 50%; top: calc(var(--safe-t) + 62px); transform: translateX(-50%); display: flex; align-items: center; width: max-content; max-width: calc(100% - 2 * max(8px, var(--safe-x))); padding: 4px; border-radius: 999px; background: var(--on-photo); border: 1px solid var(--on-photo-edge); color: #1e2228; --state-rgb: 30, 34, 40; }
+.mboard .bd-style { position: absolute; z-index: 2; left: var(--mid); top: calc(var(--safe-t) + 62px); transform: translateX(-50%); display: flex; align-items: center; width: max-content; max-width: calc(100% - max(8px, var(--mid-l)) - max(8px, var(--mid-r))); padding: 4px; border-radius: 999px; background: var(--on-photo); border: 1px solid var(--on-photo-edge); color: #1e2228; --state-rgb: 30, 34, 40; }
 .mboard .bd-style[hidden], .mboard .bd-style [hidden], html.click-through .mboard .bd-style { display: none; }
 .mboard .bd-style button { flex: 0 1 auto; width: 34px; min-width: 0; height: 34px; padding: 0; display: flex; align-items: center; justify-content: center; border: 0; border-radius: 999px; background: none; color: inherit; font: inherit; font-weight: 700; }
 .mboard .bd-style button svg { width: 18px; height: 18px; }
@@ -1113,7 +1123,7 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
  * The scrub bar's .vb-track is the time line (0..100%); the A / B handles and the loop band of C2 go into .vb-over,
  * the speed and the loop toggle into .vb-extra, the range's ↺ and "＋클립" into the .vb-cap capsule. A touch target is 44 px. */
 .viewer .slide .vbar {
-  position: absolute; left: 50%; bottom: calc(var(--safe-b) + 14px); z-index: 3; width: min(760px, calc(100% - 2 * max(12px, var(--safe-x)))); transform: translateX(-50%);
+  position: absolute; left: var(--mid); bottom: calc(var(--safe-b) + 14px); z-index: 3; width: min(760px, calc(100% - max(12px, var(--mid-l)) - max(12px, var(--mid-r)))); transform: translateX(-50%);
   display: flex; align-items: center; gap: 2px; padding: 2px 8px; border-radius: 26px; color: #f2f3f5; font-size: 13px;
   background: rgba(20, 22, 26, .74); border: 1px solid rgba(255, 255, 255, .12); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   opacity: 0; pointer-events: none; transition: opacity .18s; touch-action: none;
