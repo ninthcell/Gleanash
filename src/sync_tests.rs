@@ -640,6 +640,7 @@ fn live_relay_move() {
     // ---- told once, however often the record is merged again.
     let host = |w: &str| w.trim_start_matches("ws://").to_string();
     let said = |dv: &Dev| dv.win.notices.lock().unwrap().clone();
+    wait("A told that all have moved", 20, || said(&a).iter().any(|n| n.contains("모든 기기가 새 릴레이로")));
     let fa = said(&a);
     assert_eq!(fa.iter().filter(|n| n.contains("릴레이를 바꿨습니다")).count(), 1, "{fa:?}");
     assert_eq!(fa.iter().filter(|n| n.contains("모든 기기가 새 릴레이로")).count(), 1, "{fa:?}");
