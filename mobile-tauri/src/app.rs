@@ -100,9 +100,11 @@ fn run() {
         .build(tauri::generate_context!())
         .expect("the app starts")
         .run(|app, event| match event {
-            // The window was closed on an iPad, or iOS took it away while other apps were in front. The process lives on.
+            // iOS took the window away while other apps were in front, to have its memory. The process lives on, though the last
+            // window is gone: an iPhone app does not end itself, and tao panics when it is told to.
             RunEvent::WindowEvent { event: WindowEvent::Destroyed, .. } => READY.store(false, Ordering::SeqCst),
-            // It is wanted again, and nobody but us makes the new one its page.
+            RunEvent::ExitRequested { api, .. } => api.prevent_exit(),
+            // The window is wanted again, and nobody but us makes the new one its page.
             RunEvent::SceneRequested { .. } if app.get_webview_window(MAIN).is_none() => {
                 let _ = make_window(app);
             }
@@ -462,10 +464,33 @@ mod test_channel {
         if v["call"].is_object() {
             return app.state::<Arc<Shell>>().call_value(v["call"].clone());
         }
+        if let Some(way) = v["window"].as_str() {
+            let back = way == "back";
+            return json!({"error": app.run_on_main_thread(move || window(back)).err().map(|e| e.to_string())});
+        }
         let group = app.state::<Arc<Shell>>().group.clone();
         let at = group.clone().unwrap_or_default();
         // `folders`: the half-written shares too.
         let folders = std::fs::read_dir(at.join(inbox::DIR)).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).count();
         json!({"group": group, "pid": std::process::id(), "names": std::fs::read_to_string(at.join(inbox::NAMES)).ok(), "waiting": inbox::waiting(&at.join(inbox::DIR)).len(), "folders": folders})
+    }
+
+    /// The calls iOS makes when it takes the window away and lets the app live, and when the app is wanted again (`back`).
+    /// Nobody can ask the system for it.
+    fn window(back: bool) {
+        use objc2::{class, msg_send, rc::Retained, runtime::AnyObject};
+        unsafe {
+            let ui: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+            let scenes: *mut AnyObject = msg_send![ui, connectedScenes];
+            let scene: *mut AnyObject = msg_send![scenes, anyObject];
+            let delegate: *mut AnyObject = msg_send![scene, delegate];
+            if back {
+                let session: *mut AnyObject = msg_send![scene, session];
+                let options: Retained<AnyObject> = msg_send![class!(UISceneConnectionOptions), new];
+                let _: () = msg_send![delegate, scene: scene, willConnectToSession: session, options: &*options];
+            } else {
+                let _: () = msg_send![delegate, sceneDidDisconnect: scene];
+            }
+        }
     }
 }

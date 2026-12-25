@@ -2059,6 +2059,7 @@ dependencies = [
  "gleanash",
  "gleanash-shell",
  "gleanash-store",
+ "objc2",
  "objc2-foundation",
  "serde",
  "serde_json",

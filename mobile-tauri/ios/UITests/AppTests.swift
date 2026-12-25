@@ -1,8 +1,8 @@
 import XCTest
 
 /// What takes a finger, in the simulator. Sharing to Gleanash: another app's share sheet, "Gleanash", a folder, a tag, a note,
-/// "Add"; then the app is opened and has it. And a link that leaves the app, the swipe from the screen's edge, and the device on
-/// its side. mobile-tauri/tools/e2e-ios.mjs prepares the simulator and runs this.
+/// "Add"; then the app is opened and has it. And a link that leaves the app, the swipe from the screen's edge, the device on its
+/// side, and a window that iOS took away. mobile-tauri/tools/e2e-ios.mjs prepares the simulator and runs this.
 final class AppTests: XCTestCase {
   private let app = XCUIApplication()
   private let password = "passw0rd!"
@@ -182,6 +182,17 @@ final class AppTests: XCTestCase {
       XCTAssertEqual(try Channel.js("innerWidth") as? Double, app.frame.width, "the page has the whole screen")
       shot("on its side, \(camera)")
     }
+  }
+
+  /// iOS may take the window of an app in the background away, to have its memory, and let the app live. Wanted again, the app
+  /// makes a new one. (Nobody can ask the system for it: the app's test channel makes the same calls.)
+  func testAWindowTakenAwayComesBack() throws {
+    try Channel.js("window.old = true")
+    _ = try Channel.ask(["window": "away"])
+    try until("the app goes on without a window", 10) { try Channel.ask(["js": "1"])["error"] as? String == "no window" }
+    _ = try Channel.ask(["window": "back"])
+    try until("a new page with the scrapbook", 20) { try Channel.js("typeof APPUI !== 'undefined' && APPUI.entered && !window.old") as? Bool == true }
+    shot("a new window")
   }
 
   /// Without a scrapbook there is nothing to add to: the extension says what to do first.

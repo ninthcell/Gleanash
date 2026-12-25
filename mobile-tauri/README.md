@@ -43,7 +43,8 @@ those of locked folders.
 same room free at both ends; the app leaves only the camera's end free (`Ends` in `ios/App/Glue.swift`). On an iPad it runs in every
 window iPadOS makes, beside another app, over it, or floating, down to the phone's width. The strip along the edge of such a window
 is the system's (it resizes the window or moves the divider), so there the swipe starts a little further in, or ≡ opens the sidebar.
-Closing the window ends the app; what was added stays.
+Closing the window ends the app; what was added stays, and what still waited is added the next time. iOS may also take away only the
+window of an app in the background: the app makes a new one when it is wanted again (`SceneRequested` in `src/app.rs`).
 
 **Photos and videos come as they are.** Photos offers other apps a JPEG it makes from a HEIC, and a small H.264 copy of a HEVC video.
 The extension and the app's own "choose photos and videos" take the photo and the video themselves (`ios/Common/Given.swift`).
@@ -87,13 +88,14 @@ Building from Xcode itself also needs `node web/build.mjs` first (the page is em
 - `cargo test -p gleanash-mobile`: the shell, the stage and the inbox, on any computer. An import cut short at every step is
   finished by the next one, and adds nothing twice.
 - `node mobile-tauri/tools/e2e-ios.mjs`: XCUITest in a simulator it makes and deletes (6 to 8 minutes): sharing from Photos, Safari and the app
-  itself, the photo picker, a link that opens in the browser, the swipe from the edge, and the phone on its side. No input of the Mac is
-  used.
+  itself, the photo picker, a link that opens in the browser, the swipe from the edge, the phone on its side, and a window
+  that iOS took away while the app lived on. No input of the Mac is used.
 - `node web/tests/phone_turn.mjs`: every screen of the page on a phone upright and on both sides, and in an iPad's small window, in Edge.
 - `node tools/sweep.mjs affected` runs both on a Mac.
 
 A debug build, and one with the feature `test-hooks`, listens on 127.0.0.1 at the port in `GLEANASH_TEST_PORT` (one JSON line in, one out:
-`{"js": …}` runs in the page, `{"call": {…}}` is an envelope of the dispatcher). A release has neither the code nor the name.
+`{"js": …}` runs in the page, `{"call": {…}}` is an envelope of the dispatcher, `{"window": "away"}` and `"back"` do what iOS does when it
+takes the window away). A release has neither the code nor the name.
 
 ## Limits
 

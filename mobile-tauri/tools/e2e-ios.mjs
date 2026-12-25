@@ -4,7 +4,8 @@
 //   - from the app itself, which stays in front and hears of it at once; and cancelled: nothing comes, nothing is left
 //   - with no scrapbook on the device the share sheet says what to do first
 // "Choose photos and videos" in the app: a photo and a video, as they are. A link in the app opens in the browser. A swipe from
-// the screen's left edge opens the sidebar. On its side the page has the whole screen but for the camera's end.
+// the screen's left edge opens the sidebar. On its side the page has the whole screen but for the camera's end. A window that
+// iOS took away while the app lived on is made again.
 // Builds the app (debug, with its test channel) and the web app when there is none. Nobody's simulator is touched: it makes one
 // and deletes it. No input of this Mac is used.
 //
