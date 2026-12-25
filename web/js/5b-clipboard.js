@@ -294,7 +294,7 @@ function copyItem(it) {
   if (it.ext === "url" || !(it.mime || "").startsWith("image/") || ["heic", "heif", "tif", "tiff", "svg"].includes(it.ext)) {
     if (it.url && navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(it.url).then(() => toast(t("주소를 복사했습니다")), () => toast(t("복사하지 못했습니다")));
-    } else toast(t("웹에서는 그림만 복사할 수 있습니다"));
+    } else toast(APP() ? t("그림만 복사할 수 있습니다") : t("웹에서는 그림만 복사할 수 있습니다"));
     return;
   }
   if (!navigator.clipboard || !navigator.clipboard.write || typeof ClipboardItem === "undefined") return toast(t("이 브라우저는 그림 복사를 지원하지 않습니다"));
@@ -306,12 +306,13 @@ function copyItem(it) {
   );
 }
 
+const copyOneText = () => (APP() ? t("한 번에 한 장만 복사할 수 있습니다") : t("웹에서는 한 번에 한 장만 복사할 수 있습니다"));
 /** The picture Ctrl/⌘+C applies to: the one in the large view, else a single selected one. */
 function copyTarget() {
   const v = document.querySelector(".viewer");
   if (v && v.dataset.id) return entryOf(v.dataset.id);
   if (S.selecting && S.sel.size === 1) return entryOf([...S.sel][0]);
-  if (S.selecting && S.sel.size > 1) { toast(t("웹에서는 한 번에 한 장만 복사할 수 있습니다")); return null; }
+  if (S.selecting && S.sel.size > 1) { toast(copyOneText()); return null; }
   return null;
 }
 

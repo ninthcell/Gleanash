@@ -386,7 +386,7 @@ function onlyHereHtml(role) {
 function blockedHtml(role) {
   const b = role === "archive" || DESK() ? null : DS.localOnly().blocked;
   if (!b || !b.n) return "";
-  return `<p class="note-line" id="dev-local-blocked" style="padding:4px 4px 0">${esc(t("큰 동영상 {0}개({1})는 PC와 같은 Wi-Fi에 있을 때만 넘어갑니다", b.n, fmtSize(b.bytes)))}${NATIVE() ? "" : `<span class="note-btn"><button class="btn sm st" id="dev-blocked-help">${t("직접 연결 도움말")}</button></span>`}</p>`;
+  return `<p class="note-line" id="dev-local-blocked" style="padding:4px 4px 0">${esc(t("큰 동영상 {0}개({1})는 보관 기기와 같은 Wi-Fi에 있을 때만 넘어갑니다", b.n, fmtSize(b.bytes)))}${NATIVE() ? "" : `<span class="note-btn"><button class="btn sm st" id="dev-blocked-help">${t("직접 연결 도움말")}</button></span>`}</p>`;
 }
 /**
  * "원본 보내기 잠시 멈춤": on a web device (a cache), a switch that keeps the originals added here from going to
@@ -397,7 +397,7 @@ function holdOriginalsHtml(role) {
   if (role === "archive" || NATIVE() || L.demo || publicPc()) return "";
   const n = DS.localOnly().pictures || 0;
   const on = !!SYNC.holdOriginals;
-  return `<label class="dlg-toggle" id="dev-hold-row" style="margin-top:8px"><input type="checkbox" id="dev-hold" ${on ? "checked" : ""}><span>${t("원본 보내기 잠시 멈춤")}<br><small id="dev-hold-note">${esc(on && n ? t("멈춰 두어 사진 {0}개의 원본이 보관 PC로 넘어가지 않고 있습니다. 끄면 이어서 보냅니다.", n) : t("셀룰러 데이터를 아끼려면 켜 두세요. 이 기기에서 추가한 사진의 원본을 다른 기기로 보내지 않습니다. 미리보기와 정리한 내용은 계속 보냅니다."))}</small></span></label>`;
+  return `<label class="dlg-toggle" id="dev-hold-row" style="margin-top:8px"><input type="checkbox" id="dev-hold" ${on ? "checked" : ""}><span>${t("원본 보내기 잠시 멈춤")}<br><small id="dev-hold-note">${esc(on && n ? t("멈춰 두어 사진 {0}개의 원본이 보관 기기로 넘어가지 않고 있습니다. 끄면 이어서 보냅니다.", n) : t("셀룰러 데이터를 아끼려면 켜 두세요. 이 기기에서 추가한 사진의 원본을 다른 기기로 보내지 않습니다. 미리보기와 정리한 내용은 계속 보냅니다."))}</small></span></label>`;
 }
 /** The device list (설정 → 기기, the desktop's dialog): notices, the devices, add device, this device's name, compare again. */
 function devicesBodyHtml() {
@@ -695,8 +695,8 @@ function lastArchivesOf(targets) {
 async function lastArchiveConfirm(gone) {
   const names = gone.map(deviceDisplayName).join(", "), word = deviceDisplayName(gone[0]);
   const body = [
-    t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 원본 전체는 그 PC에만 있고, 이 기기와 다른 기기에는 연 것과 추가한 것만 있습니다.", names),
-    t("그 PC가 꺼져 있을 뿐이라면 연결을 끊지 마세요. 켜면 저절로 따라잡습니다. 연결을 끊으면 그 PC의 원본은 이 스크랩북으로 돌아오지 않습니다."),
+    t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 원본 전체는 그 기기에만 있고, 이 기기와 다른 기기에는 연 것과 추가한 것만 있습니다.", names),
+    t("그 기기가 꺼져 있을 뿐이라면 연결을 끊지 마세요. 켜면 저절로 따라잡습니다. 연결을 끊으면 그 기기의 원본은 이 스크랩북으로 돌아오지 않습니다."),
     t("연결을 끊으려면 «{0}»을(를) 입력하세요", word),
   ].join(" ");
   const typed = await askText({ title: t("유일한 보관 기기의 연결 끊기"), body, placeholder: word, ok: t("연결 끊기"), icon: "connect",
@@ -725,7 +725,7 @@ async function openDisconnect(member, name) {
   const toggle = { value: true };
   // The only archive is said in this dialog too; its name is typed after it.
   const sole = lastArchivesOf(all)[0];
-  const warn = sole ? t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 그 PC가 꺼져 있을 뿐이라면 연결을 끊지 마세요.", deviceDisplayName(sole)) + "\n" : "";
+  const warn = sole ? t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 그 기기가 꺼져 있을 뿐이라면 연결을 끊지 마세요.", deviceDisplayName(sole)) + "\n" : "";
   const ok = await askConfirm({ title: t("'{0}' 연결 끊기", name), body: warn + disconnectBody(), ok: t("연결 끊기"), danger: true,
     toggle: also.length ? { label: t("그 기기가 추가한 기기도 함께 연결 끊기 ({0})", also.map(memberName).join(", ")), state: toggle } : null });
   if (ok) await disconnectChecked(toggle.value ? all : [member]);

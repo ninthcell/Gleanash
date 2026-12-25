@@ -4,7 +4,7 @@
 // share sheet, and taking the scrapbook off a device that may hold the only originals.
 
 /** `entered`: the scrapbook is on screen. `shared`: what the share extension brought before it was. */
-const APPUI = { entered: false, shared: { ids: [], errors: [] }, here: new Set() };
+const APPUI = { entered: false, shared: { ids: [], left: 0, errors: [] }, here: new Set() };
 
 // ---------------------------------------------------- the start
 /** This device's scrapbook, or the first screen (6-boot.js `start`). The backend may be opening it already. */
@@ -31,7 +31,7 @@ function appEntered() {
   APPUI.entered = true;
   appSyncChanged();
   DS.shell("ready").catch(() => {});
-  appShared({ ids: [], errors: [] });
+  appShared({});
 }
 
 /** The key of the scrapbook is not at hand (the Keychain has none): its password. */
@@ -40,7 +40,9 @@ function showAppUnlock() {
   document.getElementById("app").innerHTML = `<div class="login"><form id="lf" data-mode="open"><div class="mark">${ico("unlock")}</div><h2>${t("스크랩북 열기")}</h2>
     <p class="lead">${t("이 기기에 있는 스크랩북의 비밀번호를 넣어 주세요")}</p>
     <input type="password" id="pw" placeholder="${t("스크랩북 비밀번호")}" aria-label="${t("스크랩북 비밀번호")}" autocomplete="current-password" required>
-    <button class="btn primary st" type="submit" id="lb">${t("열기")}</button><div class="err" id="err" role="alert"></div>${versionHtml()}</form></div>`;
+    <button class="btn primary st" type="submit" id="lb">${t("열기")}</button><div class="err" id="err" role="alert"></div>
+    <button class="btn ghost st" type="button" id="unlock-forget">${t("이 기기의 데이터 지우기")}</button>${versionHtml()}</form></div>`;
+  $("#unlock-forget").onclick = appForgetLocked;
   $("#lf").onsubmit = async (e) => {
     e.preventDefault();
     const b = $("#lb"), err = $("#err");
@@ -53,6 +55,15 @@ function showAppUnlock() {
     }
     enterLibrary();
   };
+}
+
+/** The password is forgotten: the scrapbook goes off this device and the first screen comes back. It may be the only copy, so a word is typed first. */
+async function appForgetLocked() {
+  const word = t("지우기"), type = t("지우려면 «{0}»을(를) 입력하세요", word);
+  const body = t("이 기기의 스크랩북과 그 원본, 키를 모두 지우고 처음부터 시작합니다. 다른 기기에 없는 것은 되찾을 수 없습니다.");
+  if ((await askText({ title: t("이 기기의 데이터 지우기"), body: body + " " + type, placeholder: word, ok: word, icon: "trash", check: async (v) => (v.trim() === word ? "" : type) })) == null) return;
+  try { await DS.wipe(); } catch (e) { return toast(e.message, "err"); }
+  location.replace("/");
 }
 
 /** The first screen's choice (6-boot.js `showWelcome` draws and binds it). */
@@ -108,8 +119,8 @@ function bindAppRole(c) {
   const b = $("#dev-role", c);
   if (b) b.onclick = () => openAppRole();
 }
-/** Whether an archive other than this device is known. */
-const appOtherArchive = () => DS.archives().some((a) => a.id !== DS.me().device);
+/** Whether the scrapbook has another archive than this device. (One that was disconnected is none any more.) */
+const appOtherArchive = () => DS.devices().some((d) => d.role === "archive" && d.current && !d.this);
 
 function openAppRole() {
   const was = DS.me().role;
@@ -176,23 +187,33 @@ function appSyncChanged() {
   syncWakeUpdate();
   infoOrigRefresh();
 }
-/** What was shared to the app is in the scrapbook: its folder and tags were picked in the share sheet, so this only says so. `adding`: that many are about to be. */
-async function appShared({ ids = [], errors = [], adding = 0 }) {
+/**
+ * What was shared to the app is in the scrapbook: its folder and tags were picked in the share sheet, so this only says so.
+ * `left`: that many could not be added (`errors`: why). `adding`: that many are about to be.
+ */
+async function appShared({ ids = [], left = 0, errors = [], adding = 0 }) {
   if (adding) return void (APPUI.entered && toast(t("공유한 항목 {0}개를 추가하는 중…", adding)));
   const w = APPUI.shared;
   w.ids.push(...ids);
-  w.errors.push(...errors);
-  if (!APPUI.entered || !(w.ids.length || w.errors.length)) return;
-  APPUI.shared = { ids: [], errors: [] };
-  const n = new Set(w.ids).size;
-  if (n) appAdded();
-  if (w.errors.length) return toast(t("공유한 항목을 추가하지 못했습니다: {0}", w.errors[0]), "err", 6000);
+  if (ids.length || left) { w.left = left; w.errors = errors; } // (what is left waits: the last run knows)
+  if (!APPUI.entered || !(w.ids.length || w.left)) return;
+  APPUI.shared = { ids: [], left: 0, errors: [] };
+  const n = new Set(w.ids).size, why = w.errors[0] || "";
+  if (n) appAdded(w.ids);
+  if (w.left) return toast(n ? t("공유한 항목 {0}개를 추가했지만 {1}개는 추가하지 못했습니다. 앱을 다시 열면 또 시도합니다: {2}", n, w.left, why) : t("공유한 항목 {0}개를 추가하지 못했습니다. 앱을 다시 열면 또 시도합니다: {1}", w.left, why), "err", 8000);
   toast(t("공유한 항목 {0}개를 추가했습니다", n), "ok", 5000, { label: t("보기"), fn: () => setView("recent") });
 }
 
 // ---------------------------------------------------- adding, and files out
-/** After an add: what only this device has is said, the first few times (an archive has everything anyway). */
-function appAdded() { if (DS.me().role !== "archive") noteOnlyHereAdded(); }
+/**
+ * After an add: what only this device has is said, the first few times (an archive has everything anyway), and what will always
+ * be only here (`confirmTooBigForAdd`: how large a video is that came from the photo picker or a share shows only now).
+ */
+function appAdded(ids = []) {
+  const big = ids.filter((id) => tooBigToSend((DS.get(id) || {}).size)).length;
+  if (big) toast(t("4GiB가 넘는 파일 {0}개는 다른 기기로 보낼 수 없어 이 기기에만 있습니다", big), "err", 8000);
+  else if (DS.me().role !== "archive") noteOnlyHereAdded();
+}
 
 /** Photos and videos from the system's picker, as they are in the library. */
 async function appPickPhotos() {

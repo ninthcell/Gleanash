@@ -212,7 +212,7 @@ function logout() {
     if (lo.unknown) parts.push(t("이 기기에만 있는 것이 있는지 아직 확인하지 못했습니다. 다른 기기에 없는 것은 로그아웃하면 되찾을 수 없습니다."));
     if (lo.pictures) parts.push(t("이 기기에만 있는 사진 {0}장은 아직 다른 기기로 넘어가지 않았습니다. 로그아웃하면 지워지고 되찾을 수 없습니다.", lo.pictures));
     // After a disconnect the counts below are everything written here until the archive is met again.
-    if (lo.recheck && (lo.edits || lo.addresses || lo.writes)) parts.push(recheckText(), t("확인이 끝나기 전에 로그아웃하면 보관 PC에 없는 변경은 되찾을 수 없습니다."));
+    if (lo.recheck && (lo.edits || lo.addresses || lo.writes)) parts.push(recheckText(), t("확인이 끝나기 전에 로그아웃하면 보관 기기에 없는 변경은 되찾을 수 없습니다."));
     else {
       if (lo.edits) parts.push(t("다른 기기에 아직 보내지 않은 편집 {0}개도 사라집니다.", lo.edits));
       if (lo.addresses) parts.push(t("아직 그림을 받아 오지 않은 주소만 있는 항목 {0}개도 사라집니다.", lo.addresses));
@@ -241,7 +241,7 @@ function logout() {
       err.hidden = true;
       try { await DS.wipe(); } catch (e) {
         console.error(e);
-        err.innerHTML = `${ico("alert")}<div><b>${esc(t("이 기기의 데이터를 다 지우지 못했습니다. 이 앱을 연 다른 탭과 창을 닫고 다시 시도하세요."))}</b><br><small>${esc(String((e && e.message) || e))}</small></div>`;
+        err.innerHTML = `${ico("alert")}<div><b>${esc(NATIVE() ? t("이 기기의 데이터를 다 지우지 못했습니다. 앱을 완전히 닫았다가 다시 열고 시도하세요.") : t("이 기기의 데이터를 다 지우지 못했습니다. 이 앱을 연 다른 탭과 창을 닫고 다시 시도하세요."))}</b><br><small>${esc(String((e && e.message) || e))}</small></div>`;
         err.hidden = false;
         yes.innerHTML = `${ico("refresh")}${t("다시 시도")}`;
         yes.disabled = false;

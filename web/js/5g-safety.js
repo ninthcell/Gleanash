@@ -13,7 +13,7 @@ function safetyOnStore(e) {
   if (e.full && !SAFE.told) { SAFE.told = true; toast(DS.space().text, "err"); }
   if (!e.full && SAFE.told) { SAFE.told = false; toast(t("공간이 생겨 저장과 받기를 이어 갑니다"), "ok"); }
   const b = document.getElementById("space-banner");
-  if (b) b.hidden = !e.full;
+  if (b) b.outerHTML = spaceBannerHtml(); // (its text says how much is needed)
 }
 function spaceText() {
   return t("이 브라우저에 저장 공간이 모자라 저장과 받기를 멈췄습니다. 다른 사이트 데이터나 이 앱의 캐시 원본을 비우면 이어 갑니다");
@@ -72,14 +72,15 @@ function bindStorage(c) {
   };
   if (Date.now() - STORAGE_UI.at > 5000) storageRefresh();
 }
+const clearNotReadyText = () => (NATIVE() ? t("동기화가 아직 준비되지 않아 비우지 못했습니다. 잠시 뒤 다시 시도해 주세요") : t("다른 탭이나 동기화가 아직 준비되지 않아 비우지 못했습니다. 잠시 뒤 다시 시도해 주세요"));
 /** Ask what would go, confirm, drop, say how much. */
 async function clearCacheUi() {
   const b = document.getElementById("dev-clear-cache");
   if (b) b.disabled = true;
   try {
     let plan;
-    try { plan = await DS.cachedOriginals(); } catch (_) { return toast(t("다른 탭이나 동기화가 아직 준비되지 않아 비우지 못했습니다. 잠시 뒤 다시 시도해 주세요"), "err"); }
-    if (!plan.count) return toast(t("비울 수 있는 원본이 없습니다. 이 기기에만 있거나 보관 기기가 아직 확인하지 않은 원본은 지우지 않습니다"));
+    try { plan = await DS.cachedOriginals(); } catch (_) { return toast(clearNotReadyText(), "err"); }
+    if (!plan.count) return toast(DS.caps.roles ? t("비울 수 있는 원본이 없습니다. 이 기기에만 있거나, 보관 기기가 아직 확인하지 않았거나, 이 기기가 '원본 전체 보관'일 때 받은 원본은 지우지 않습니다") : t("비울 수 있는 원본이 없습니다. 이 기기에만 있거나 보관 기기가 아직 확인하지 않은 원본은 지우지 않습니다"));
     if (!(await askConfirm({
       title: t("캐시된 원본을 비울까요?"),
       body: t("보관 기기가 확인한 원본 {0}개({1})를 이 기기에서 지웁니다. 다시 열면 보관 기기에서 받아 옵니다. 이 기기에만 있는 원본과 아직 확인되지 않은 원본은 지우지 않습니다.", plan.count, fmtSize(plan.bytes)),
@@ -88,7 +89,7 @@ async function clearCacheUi() {
     const r = await DS.clearCachedOriginals();
     toast(t("원본 {0}개({1})를 비웠습니다", r.count, fmtSize(r.bytes)), "ok");
   } catch (e) {
-    toast(e && e.message === "NotReady" ? t("다른 탭이나 동기화가 아직 준비되지 않아 비우지 못했습니다. 잠시 뒤 다시 시도해 주세요") : (e && e.message) || String(e), "err");
+    toast(e && e.message === "NotReady" ? clearNotReadyText() : (e && e.message) || String(e), "err");
   } finally { await storageRefresh(); }
 }
 
@@ -199,9 +200,9 @@ function unseenArchives() {
 function unseenArchiveText(u) {
   const sole = DS.archives().length <= 1;
   return [
-    t("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 PC가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", u.name, u.days),
+    t("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 기기가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", u.name, u.days),
     t("그동안 그 기기만 확인한 원본은 이 기기에서 지우지 않고 남겨 둡니다."),
-    sole ? t("그 PC가 유일한 보관 기기입니다. 그 컴퓨터를 정말 잃었을 때만 '연결 끊기'를 하세요. 연결을 끊어도 원본은 돌아오지 않습니다.") : t("그 컴퓨터를 정말 잃었을 때만 기기 목록에서 그 기기의 '연결 끊기'를 하세요."),
+    sole ? t("그 기기가 유일한 보관 기기입니다. 정말 잃어버렸을 때만 '연결 끊기'를 하세요. 연결을 끊어도 원본은 돌아오지 않습니다.") : t("정말 잃어버렸을 때만 기기 목록에서 그 기기의 '연결 끊기'를 하세요."),
   ].join(" ");
 }
 /**
@@ -307,7 +308,7 @@ function openMovePhone() {
     const n = notYetElsewhere();
     const el = $("#mv-count", sh);
     if (!el) return;
-    el.textContent = n < 0 ? t("아직 다른 기기와 연결되지 않아 알 수 없습니다. 보관 PC를 켜 두고 이 화면을 열어 두세요.") : n && syncRecheck() ? recheckText() : n ? t("아직 이 폰에만 있는 것 {0}개. 보관 PC를 켜 두고 이 화면을 열어 두세요.", n) : t("이 폰에만 있는 것이 없습니다. 이 폰을 잃어도 잃는 것이 없습니다.");
+    el.textContent = n < 0 ? t("아직 다른 기기와 연결되지 않아 알 수 없습니다. 보관 기기를 켜 두고 이 화면을 열어 두세요.") : n && syncRecheck() ? recheckText() : n ? t("아직 이 폰에만 있는 것 {0}개. 보관 기기를 켜 두고 이 화면을 열어 두세요.", n) : t("이 폰에만 있는 것이 없습니다. 이 폰을 잃어도 잃는 것이 없습니다.");
     el.dataset.n = String(n);
     $("#mv-add", sh).disabled = n !== 0 && !sh.dataset.skip;
     $("#mv-out", sh).disabled = n !== 0 && !sh.dataset.skip;
@@ -315,7 +316,7 @@ function openMovePhone() {
   upd();
   timer = setInterval(upd, 1000);
   $("#mv-skip", sh).onclick = async () => {
-    if (!(await askConfirm({ title: t("기다리지 않고 진행 (위험)"), body: notYetElsewhere() < 0 ? t("아직 다른 기기와 연결되지 않아 알 수 없습니다. 보관 PC를 켜 두고 이 화면을 열어 두세요.") : t("이 폰에만 있는 {0}개는 이 폰을 잃으면 함께 잃습니다.", notYetElsewhere()), ok: t("진행"), danger: true }))) return;
+    if (!(await askConfirm({ title: t("기다리지 않고 진행 (위험)"), body: notYetElsewhere() < 0 ? t("아직 다른 기기와 연결되지 않아 알 수 없습니다. 보관 기기를 켜 두고 이 화면을 열어 두세요.") : t("이 폰에만 있는 {0}개는 이 폰을 잃으면 함께 잃습니다.", notYetElsewhere()), ok: t("진행"), danger: true }))) return;
     sh.dataset.skip = "1";
     upd();
   };

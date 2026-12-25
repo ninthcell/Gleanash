@@ -254,7 +254,7 @@ async function confirmTooBigForAdd(files) {
   const big = files.filter((f) => tooBigToSend(f.size || 0));
   if (!big.length) return true;
   const size = fmtSize(big.reduce((n, f) => n + f.size, 0));
-  return askConfirm({ title: t("4GiB가 넘는 파일은 다른 기기로 보낼 수 없습니다"), body: NATIVE() ? t("{0}개 파일({1})이 4GiB를 넘습니다. 추가하면 이 기기에만 있고 다른 기기로 넘어가지 않습니다. 그래도 추가할까요?", big.length, size) : t("{0}개 파일({1})이 4GiB를 넘습니다. 추가하면 이 기기에만 있고 보관 PC로 넘어가지 않으며, 이 브라우저의 데이터가 지워지면 함께 사라집니다. 그래도 추가할까요?", big.length, size), ok: t("추가"), icon: "alert" });
+  return askConfirm({ title: t("4GiB가 넘는 파일은 다른 기기로 보낼 수 없습니다"), body: NATIVE() ? t("{0}개 파일({1})이 4GiB를 넘습니다. 추가하면 이 기기에만 있고 다른 기기로 넘어가지 않습니다. 그래도 추가할까요?", big.length, size) : t("{0}개 파일({1})이 4GiB를 넘습니다. 추가하면 이 기기에만 있고 보관 기기로 넘어가지 않으며, 이 브라우저의 데이터가 지워지면 함께 사라집니다. 그래도 추가할까요?", big.length, size), ok: t("추가"), icon: "alert" });
 }
 
 /** How long an add runs before its progress sheet shows: one picture is sealed well under this
@@ -315,7 +315,7 @@ async function uploadFiles(files, meta, extra = {}) {
   const shown = await pr.done();
   await DS.reload();
   if (failed) toast(t("{0}개는 올리지 못했습니다", failed) + (lastErr ? ": " + lastErr.message : ""), "err");
-  if (ids.length && APP()) appAdded();
+  if (ids.length && APP()) appAdded(ids);
   // After a progress sheet, the saved sheet waits for it to slide out; without one it opens at once.
   if (ids.length) setTimeout(() => openSavedSheet(ids, extra), shown ? 300 : 0);
   else if (lastErr) throw lastErr;

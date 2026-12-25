@@ -315,7 +315,7 @@ function onlyHereState(lo) {
   return { stage, n, bytes: lo.bytes || 0, age, blocked, noArchive };
 }
 /** The words of step 2 (the device list's notice) and step 3 (the sheet); the sign of the cards is in them (`withIcon`). */
-const onlyHereText = (os) => t("카드에 {2} 표시가 있는 사진 {0}개({1})가 아직 이 기기에만 있습니다. 보관 PC를 켜고 이 앱을 열어 두세요. 넘어가기 전에는 사진 앱에서 지우지 마세요.", os.n, fmtSize(os.bytes), ONLY_HERE_MARK);
+const onlyHereText = (os) => t("카드에 {2} 표시가 있는 사진 {0}개({1})가 아직 이 기기에만 있습니다. 보관 기기를 켜고 이 앱을 열어 두세요. 넘어가기 전에는 사진 앱에서 지우지 마세요.", os.n, fmtSize(os.bytes), ONLY_HERE_MARK);
 /** The view of the originals only on this device: from the chip, the device list's line and notice, and the step 3 sheet. */
 function openOnlyHereView() { setView("onlyhere"); }
 /** The notice at the top of the device list from step 2 on. */
@@ -400,7 +400,7 @@ function noteOnlyHereAdded() {
     const told = +localStore.get(ONLY_HERE_ADD_KEY) || 0;
     if (told >= ONLY_HERE_ADD_MAX || !DS.ready() || DS.devices().some((d) => d.role === "archive" && d.connected)) return;
     localStore.set(ONLY_HERE_ADD_KEY, String(told + 1));
-    toast(t("카드에 {0} 표시가 있는 사진은 PC가 받을 때까지 이 기기에만 있습니다. 사진 앱에서 지우지 마세요.", ONLY_HERE_MARK), "", 6000);
+    toast(t("카드에 {0} 표시가 있는 사진은 보관 기기가 받을 때까지 이 기기에만 있습니다. 사진 앱에서 지우지 마세요.", ONLY_HERE_MARK), "", 6000);
   }, 800);
 }
 
@@ -435,8 +435,8 @@ function webkitNoticeHtml() {
   const mac = !ENV.ios;
   return `<div class="dialog" id="webkit-notice"><span class="dlg-ic">${ico("info")}</span><h3>${esc(t("이 {0}에 저장되는 방식", dev))}</h3>
     <p class="body-text">${esc(t("스크랩북은 이 기기의 웹 앱 저장 공간에 저장됩니다. {0} 저장 공간이 아주 부족해지면 {1}가 이 데이터를 지울 수 있고, Gleanash Go는 이를 미리 알 수 없습니다.", dev, os))}</p>
-    <p class="body-text" id="webkit-notice-only-here">${withIcon(t("이 기기에서 추가한 사진 중 카드에 {0} 표시가 있는 것은 보관 PC가 받아 갈 때까지 이 기기에만 있습니다. 그 전에 지워지면 사진 앱에 남은 원본을 다시 추가해야 되살릴 수 있습니다.", ONLY_HERE_MARK))}</p>
-    <p class="body-text">${withIcon(t("사진을 추가한 뒤에는 보관 PC를 켜고 이 앱을 열어 두세요. {0} 표시가 사라질 때까지 사진 앱에서 지우지 마세요.", ONLY_HERE_MARK))}</p>
+    <p class="body-text" id="webkit-notice-only-here">${withIcon(t("이 기기에서 추가한 사진 중 카드에 {0} 표시가 있는 것은 보관 기기가 받아 갈 때까지 이 기기에만 있습니다. 그 전에 지워지면 사진 앱에 남은 원본을 다시 추가해야 되살릴 수 있습니다.", ONLY_HERE_MARK))}</p>
+    <p class="body-text">${withIcon(t("사진을 추가한 뒤에는 보관 기기를 켜고 이 앱을 열어 두세요. {0} 표시가 사라질 때까지 사진 앱에서 지우지 마세요.", ONLY_HERE_MARK))}</p>
     ${mac ? `<p class="body-text" id="webkit-notice-mac">${esc(t("Mac에서는 Chrome이나 Edge에서 앱으로 설치하면 브라우저가 이 데이터를 지우지 않도록 보호하는지 확인할 수 있습니다."))}</p>` : ""}
     <div class="actions"><button class="btn primary st" id="webkit-notice-ok">${t("알겠습니다")}</button></div></div>`;
 }
@@ -470,7 +470,7 @@ function webkitStorageRowHtml() {
 /** The first screen's one line for a WebKit device, under the connect button (before the notice itself). */
 function webkitConnectNoteHtml() {
   if (!webkitNoticeApplies()) return "";
-  return `<p class="note-line" id="webkit-connect-note" style="margin-top:10px">${esc(t("이 기기 저장 공간이 아주 부족해지면 데이터가 지워질 수 있습니다. 이 기기에서 추가한 사진은 PC로 넘어가기 전까지 사진 앱에서 지우지 마세요."))}</p>`;
+  return `<p class="note-line" id="webkit-connect-note" style="margin-top:10px">${esc(t("이 기기 저장 공간이 아주 부족해지면 데이터가 지워질 수 있습니다. 이 기기에서 추가한 사진은 보관 기기로 넘어가기 전까지 사진 앱에서 지우지 마세요."))}</p>`;
 }
 
 // ---------------------------------------------------- installed apps and other browsers

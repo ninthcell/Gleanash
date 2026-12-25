@@ -110,7 +110,7 @@ try {
   await g.js(`openDisconnect("mpc", "My PC"); true`);
   check(await g.until(`!!document.querySelector("#confirm-dialog #dlg-ok")`, 5000), "the confirmation opens");
   let body = await g.js(`document.querySelector("#confirm-dialog").innerText`);
-  check(body.includes(await g.js(`t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 그 PC가 꺼져 있을 뿐이라면 연결을 끊지 마세요.", "My PC")`)) && body.includes("되찾을 수 없습니다"), "it says 'My PC' is the only archive, with the three statements", body);
+  check(body.includes(await g.js(`t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 그 기기가 꺼져 있을 뿐이라면 연결을 끊지 마세요.", "My PC")`)) && body.includes("되찾을 수 없습니다"), "it says 'My PC' is the only archive, with the three statements", body);
   await g.js(`document.querySelector("#confirm-dialog #dlg-ok").click()`);
   check(await g.until(`!!document.querySelector("#text-dialog #dlg-in")`, 5000), "then the name is asked");
   body = await g.js(`document.querySelector("#text-dialog").innerText`);
@@ -151,8 +151,8 @@ try {
     const text = unseenArchiveText({ name: "My PC", days: 8 }), html = safetyDevicesHtml();
     [DS.unseenArchives, DS.archives, archiveDevices] = keep;
     return { text, unseen: (html.match(/archive-unseen/g) || []).length, one: html.includes('id="one-archive"'),
-      normal: t("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 PC가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", "My PC", 8),
-      sole: t("그 PC가 유일한 보관 기기입니다. 그 컴퓨터를 정말 잃었을 때만 '연결 끊기'를 하세요. 연결을 끊어도 원본은 돌아오지 않습니다.") };
+      normal: t("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 기기가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", "My PC", 8),
+      sole: t("그 기기가 유일한 보관 기기입니다. 정말 잃어버렸을 때만 '연결 끊기'를 하세요. 연결을 끊어도 원본은 돌아오지 않습니다.") };
   } catch (e) { return { error: String(e && e.stack || e) }; } })()`);
   if (un.error) check(false, "the notice could be made", un.error);
   else check(un.text.startsWith(un.normal) && un.text.endsWith(un.sole), "'it was only off' first, losing it (the only archive) last", un.text);

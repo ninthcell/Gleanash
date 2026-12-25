@@ -467,9 +467,9 @@ pub fn archive_warning(s: &Session, now: u64) -> Option<String> {
         // The ordinary reason first (it was off), losing the computer last.
         return Some(format!(
             "{} {} {}",
-            trf!("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 PC가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", name, days),
+            trf!("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 기기가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", name, days),
             tr("그동안 그 기기만 확인한 원본은 이 기기에서 지우지 않고 남겨 둡니다."),
-            tr("그 컴퓨터를 정말 잃었을 때만 기기 목록에서 그 기기의 '연결 끊기'를 하세요.")
+            tr("정말 잃어버렸을 때만 기기 목록에서 그 기기의 '연결 끊기'를 하세요.")
         ));
     }
     let devs = s.info_devices();

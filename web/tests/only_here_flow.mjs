@@ -113,7 +113,7 @@ try {
   check(await t.until(`document.querySelectorAll("#content .card").length === 1`, 5000), "…with the one item", await t.js(`document.querySelectorAll("#content .card").length`));
   check(await t.js(`document.querySelector("#lh-h1").textContent === t("이 기기에만 있음")`), "…titled 'only on this device'");
   const note = await t.js(`(() => { const n = document.querySelector("#oh-view-note"); return n ? { text: n.textContent.trim(), icon: !!n.querySelector(".oh-ic svg"), first: n === document.querySelector("#content").firstElementChild || n.nextElementSibling === document.querySelector("#content .grid") } : null; })()`);
-  check(note && note.icon && note.first && note.text === (await t.js(`t("{0} 표시가 있는 사진은 보관 PC가 받아 갈 때까지 이 기기에만 있습니다.", "")`)).trim(), "…one line on top with the sign in it", note);
+  check(note && note.icon && note.first && note.text === (await t.js(`t("{0} 표시가 있는 사진은 보관 기기가 받아 갈 때까지 이 기기에만 있습니다.", "")`)).trim(), "…one line on top with the sign in it", note);
   check(await t.js(`!!document.querySelector("#content .card .c-mark svg")`) && await t.js(`document.querySelector("#content .card .c-mark").getAttribute("aria-label") === t("이 기기에만 있음")`), "the card carries the sign, with the view option off");
   await shot(t, "view.png");
   await t.js(`setView("all")`);
@@ -144,7 +144,7 @@ try {
   await t.js(`openDevices()`);
   await t.until(`!!document.querySelector("#dev-only-here-alert")`, 5000);
   const al = await t.js(`(() => { const a = document.querySelector("#dev-only-here-alert"); const body = document.querySelector("#devices-body"); return a ? { text: a.textContent.trim(), first: body.firstElementChild === a, icon: !!a.querySelector(".oh-ic svg"), view: !!a.querySelector("#dev-only-here-view") } : null; })()`);
-  check(al && al.first && /^카드에\s+표시가 있는 사진 1개\([^)]+\)가 아직 이 기기에만 있습니다\. 보관 PC를 켜고 이 앱을 열어 두세요\. 넘어가기 전에는 사진 앱에서 지우지 마세요\.\s*이 사진 보기$/.test(al.text) && al.icon && al.view, "the device list's notice, at its very top, with the sign, count and size, and a way to the view", al);
+  check(al && al.first && /^카드에\s+표시가 있는 사진 1개\([^)]+\)가 아직 이 기기에만 있습니다\. 보관 기기를 켜고 이 앱을 열어 두세요\. 넘어가기 전에는 사진 앱에서 지우지 마세요\.\s*이 사진 보기$/.test(al.text) && al.icon && al.view, "the device list's notice, at its very top, with the sign, count and size, and a way to the view", al);
   check(await t.js(`!!document.querySelector("#dev-only-here") && document.querySelector("#devices-body").firstElementChild.compareDocumentPosition(document.querySelector("#dev-only-here")) & Node.DOCUMENT_POSITION_FOLLOWING`) > 0, "…above the old rows");
   await t.js(`document.querySelector("#toast") && document.querySelector("#toast").remove()`);
   await wait(300);
@@ -224,7 +224,7 @@ try {
   await t.js(`setView("onlyhere")`);
   check(await t.until(`S.view === "onlyhere" && document.querySelectorAll("#content .card").length === 1`, 5000), "the view lists the item before it is confirmed");
   await t.js(`(async () => { const ids = [...L.localOnly]; await L.store.removeLocal(ids); for (const id of ids) { L.localOnly.delete(id); L.localAt.delete(id); } updateLocalOnly(); })()`);
-  check(await t.until(`!!document.querySelector("#oh-empty")`, 5000) && await t.js(`document.querySelector("#oh-empty").textContent === t("모두 PC로 넘어갔습니다") && !document.querySelector("#oh-view-note")`), "…and when an archive confirmed it, the view is empty with 'everything has moved over'");
+  check(await t.until(`!!document.querySelector("#oh-empty")`, 5000) && await t.js(`document.querySelector("#oh-empty").textContent === t("모두 보관 기기로 넘어갔습니다") && !document.querySelector("#oh-view-note")`), "…and when an archive confirmed it, the view is empty with 'everything has moved over'");
   await shot(t, "view-empty.png");
   await t.js(`setView("all")`);
   await t.until(`S.view === "all"`, 5000);
@@ -264,17 +264,17 @@ try {
     if (i === 1) { await shot(t, "add-notice.png"); toastIcon = await t.js(`!!document.querySelector("#toast .oh-ic svg")`); }
     toasts.push(await t.js(`(document.querySelector("#toast") || { textContent: "" }).textContent`));
   }
-  check(/^카드에 +표시가 있는 사진은 PC가 받을 때까지 이 기기에만 있습니다\. 사진 앱에서 지우지 마세요\.$/.test(toasts[0]), "add 1: the notice", toasts);
+  check(/^카드에 +표시가 있는 사진은 보관 기기가 받을 때까지 이 기기에만 있습니다\. 사진 앱에서 지우지 마세요\.$/.test(toasts[0]), "add 1: the notice", toasts);
   check(toastIcon, "the notice has the sign in it (drawn in the toast)");
-  check(/PC가 받을 때까지/.test(toasts[1]) && /PC가 받을 때까지/.test(toasts[2]), "add 2 and 3: again");
-  check(!/PC가 받을 때까지/.test(toasts[3]) && await t.js(`localStorage.getItem("onlyHereAddNotice")`) === "3", "add 4: no more (3 per device)", [toasts[3], await t.js(`localStorage.getItem("onlyHereAddNotice")`)]);
+  check(/보관 기기가 받을 때까지/.test(toasts[1]) && /보관 기기가 받을 때까지/.test(toasts[2]), "add 2 and 3: again");
+  check(!/보관 기기가 받을 때까지/.test(toasts[3]) && await t.js(`localStorage.getItem("onlyHereAddNotice")`) === "3", "add 4: no more (3 per device)", [toasts[3], await t.js(`localStorage.getItem("onlyHereAddNotice")`)]);
   await t.close();
   t = await open({ persisted: true });
   await library(t);
   await archives(t, "connected");
   await add(t);
   await wait(1200);
-  check(await t.js(`!/PC가 받을 때까지/.test((document.querySelector("#toast") || { textContent: "" }).textContent) && localStorage.getItem("onlyHereAddNotice") === null`), "with an archive connected: no notice (and not counted)");
+  check(await t.js(`!/보관 기기가 받을 때까지/.test((document.querySelector("#toast") || { textContent: "" }).textContent) && localStorage.getItem("onlyHereAddNotice") === null`), "with an archive connected: no notice (and not counted)");
   await t.close();
 
   // WebKit: unknown does not raise the step.

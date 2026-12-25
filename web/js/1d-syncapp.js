@@ -891,7 +891,7 @@ function syncRecheck() {
   return !!(SYNC.st && SYNC.st.recheck) && typeof archiveDevices === "function" && archiveDevices().length > 0;
 }
 /** The words said instead of those counts while `syncRecheck()`. */
-const recheckText = () => t("기기 연결을 끊은 뒤라 보관 PC와 다시 확인하는 중입니다. PC를 켜면 끝납니다.");
+const recheckText = () => t("기기 연결을 끊은 뒤라 보관 기기와 다시 확인하는 중입니다. 보관 기기를 켜면 끝납니다.");
 /**
  * Other devices passed on that an archive has this original (the engine's `heard_clear`): no longer shown as only
  * here. Display only: the file, the store's mark and the offers to the archives stay until an archive acknowledges it itself.

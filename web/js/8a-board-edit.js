@@ -350,7 +350,7 @@ function boardCopy(b) {
   const ids = boardOutIds(b);
   if (!ids.length) return false;
   if (DESK()) copyItems(ids);
-  else if (ids.length > 1) toast(t("웹에서는 한 번에 한 장만 복사할 수 있습니다"));
+  else if (ids.length > 1) toast(copyOneText());
   else copyItem(entryOf(ids[0]) || boardSelected(b).find((el) => el.item && el.item.id === ids[0]).item);
   return true;
 }
