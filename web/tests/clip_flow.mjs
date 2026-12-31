@@ -10,6 +10,8 @@
 //  5. [원본으로] (toast, the pill, the ⋯ menu) opens the original with its range set to the clip's A and B
 //  6. the data source answered as the desktop's does (a promise for `originalOf`): the same flow
 //  7. a clip whose original is gone says so
+//  8. (run before 7) the camera button: the frame on screen becomes a picture of its own (pixels, name, folder, tag), the same
+//     frame twice is one picture, [보기] opens it, a frame of a playing clip, and it outlives the video
 //  Screenshots (the evidence of the task): `--shots=<dir>`.
 //
 //   node web/tests/clip_flow.mjs [browser.exe] [--shots=dir]
@@ -114,7 +116,7 @@ try {
     await a.js(`S.list = [DS.get(${VID})]; openViewer(0); true`);
     check(await barReady(ids.vid), "a video in the trash opens");
     await a.js(`${P}.setLoop(3000, 8000); true`);
-    check(await a.js(`!document.querySelector(".viewer .vb-addclip")`), "…it has no add-clip button");
+    check(await a.js(`!document.querySelector(".viewer .vb-addclip, .viewer .vb-frame")`), "…it has no add-clip button and no camera button");
     await closeViewer();
     await a.js(`DS.edit([${VID}], { trash: false }).then(() => refreshLib()).then(() => true)`);
     await a.js(`refresh(); true`);
@@ -292,6 +294,47 @@ try {
     await closeViewer();
     await a.js(`DS.originalOf = window.__origOf; true`);
 
+    // ---------------------------------------------------------------- 8. the frame on screen as a picture of its own
+    console.log("8: the camera button");
+    const pics = () => a.js(`S.lib.items.filter((i) => i.ext === "png" && i.id !== ${JSON.stringify(ids.pic)}).map((i) => ({ id: i.id, name: i.name, mime: i.mime, w: i.width, h: i.height, thumb: i.has_thumb, clip: !!i.clip, file: !!i.file, tags: i.tags, folders: i.folders, size: i.size }))`);
+    const pressFrame = () => clickSel(".viewer .slide:nth-child(2) .vb-frame");
+    const FID = await a.js(`(async () => { const f = await DS.createFolder("Dance", null); await DS.edit([${VID}], { add_tags: ["pose"], add_folders: [f.id] }); await refreshLib(); return f.id; })()`);
+    check(await openAt(ids.vid), "the video opens");
+    await a.js(`${P}.resetLoop(); ${V}.pause(); ${V}.currentTime = 5.0; true`);
+    await a.until(`!${V}.seeking && ${V}.currentTime === 5`, 5000);
+    check(await a.js(`(() => { const r = ${BAR}.querySelector(".vb-frame").getBoundingClientRect(); return r.width >= 44 && r.height >= 44; })()`), "the button is there with the whole video in range (44 px)");
+    await shot("9-frame-button");
+    const seenPx = await a.js(`(() => { const v = ${V}, c = document.createElement("canvas"); c.width = v.videoWidth; c.height = v.videoHeight; const g = c.getContext("2d"); g.drawImage(v, 0, 0); window.__seen = g.getImageData(0, 0, c.width, c.height).data; return __seen.length; })()`);
+    await pressFrame();
+    await a.until(`S.lib.items.some((i) => i.ext === "png" && i.id !== ${JSON.stringify(ids.pic)})`, 20000);
+    let fr8 = await pics();
+    check(fr8.length === 1 && fr8[0].name === "dance_ref 0:05.0" && fr8[0].mime === "image/png" && fr8[0].w === 640 && fr8[0].h === 360 && fr8[0].thumb && fr8[0].file && !fr8[0].clip && fr8[0].size > 0, "a press makes one ordinary picture at the video's size, with an original of its own", fr8);
+    check(fr8[0] && JSON.stringify(fr8[0].tags) === '["pose"]' && JSON.stringify(fr8[0].folders) === JSON.stringify([FID]), "…in the video's folder, with its tag", fr8);
+    const PID = JSON.stringify(fr8[0].id);
+    const diff = await a.js(`(async () => { const b = await createImageBitmap(await DS.heldPicture(DS.get(${PID}))); const c = document.createElement("canvas"); c.width = b.width; c.height = b.height; const g = c.getContext("2d"); g.drawImage(b, 0, 0); const d = g.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i++) n = Math.max(n, Math.abs(d[i] - __seen[i])); return { n, len: d.length }; })()`);
+    check(diff && diff.len === seenPx && diff.n === 0, "…its pixels are the frame that was on screen", diff);
+    check((await viewerId()) === ids.vid && await a.js(`/프레임을 이미지로/.test(document.querySelector("#toast").textContent)`), "the viewer stays on the video and the toast says it");
+    await shot("10-frame-saved");
+    await a.until(`!${BAR}.querySelector(".vb-frame").disabled`, 5000);
+    await pressFrame();
+    check(await a.until(`/이미 저장한/.test(document.querySelector("#toast").textContent)`, 10000) && (await pics()).length === 1, "the same frame again: no new record, the toast says so");
+    await a.js(`document.querySelector("#toast .tact").click(); true`);
+    check(await a.until(`document.querySelector(".viewer").dataset.id === ${PID} && !!document.querySelector(".viewer .slide:nth-child(2) img")`, 10000), "[보기] goes to the picture");
+    await closeViewer();
+    // while it plays, on a clip: the name is the original's, the time the file's
+    check(await openAt(CID), "a clip opens");
+    await a.until(`!${V}.paused && ${V}.currentTime > 3.2`, 10000);
+    await pressFrame();
+    await a.until(`S.lib.items.filter((i) => i.ext === "png").length === 3`, 20000);
+    fr8 = (await pics()).filter((x) => JSON.stringify(x.id) !== PID);
+    check(fr8.length === 1 && /^dance_ref 0:0[3-8]\.\d$/.test(fr8[0].name) && !fr8[0].clip, "a frame of a playing clip is named by the original and the file's time", fr8);
+    check(await a.js(`!${V}.paused`), "…and the clip plays on");
+    await a.s("Emulation.setDeviceMetricsOverride", { width: 390, height: 780, deviceScaleFactor: 2, mobile: false });
+    await wait(1500);
+    await shot("11-frame-button-phone");
+    await a.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 700, deviceScaleFactor: 1, mobile: false });
+    await closeViewer();
+
     // ---------------------------------------------------------------- 7. the original is gone
     console.log("7: the original is gone");
     await a.js(`DS.deleteForever([${VID}]).then(() => true)`);
@@ -303,6 +346,7 @@ try {
     check(await a.js(`!document.querySelector(".viewer .vbar") && /삭제/.test(document.querySelector(".viewer .vstate").textContent)`), "…with no player");
     check(await a.js(`/원본이 삭제됨/.test(document.querySelector("#v-orig").textContent) && document.querySelector("#v-orig").disabled`), "…and the pill says the original is deleted");
     await shot("7-original-gone");
+    check(await a.js(`DS.heldPicture(DS.get(${PID})).then((b) => !!b && b.size > 0)`), "the saved frame is still whole without the video");
     await closeViewer();
 
     const csp = await a.js("JSON.stringify(window.__csp || [])");

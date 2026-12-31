@@ -12,7 +12,7 @@
 // taken when it opened instead of the user's change):
 //   - tags: adding a tag in the sheet keeps a tag another device added
 //     meanwhile (the sheet sends element adds / removes, not the whole list);
-//   - folders: the same for the folder picker (only what the user toggled);
+//   - folders: the same for the folder picker (only what the user toggled; each tap is written at once, no button);
 //   - stars: tapping a star toggles against the rating stored now;
 //   - the address of a link (or address-only) item takes only a web address.
 //   node web/tests/edit_buffer.mjs [browser.exe]
@@ -106,10 +106,26 @@ try {
   await a.until(`!!document.querySelector('#fl [data-f="${F1}"]')`, 5000);
   // The user removes F1 only; F2 was added remotely and is not touched.
   await a.js(`document.querySelector('#fl [data-f="${F1}"]').click()`);
-  await a.js(`document.querySelector("#f-ok").click()`);
   await a.until(`!itemById(${J(ID)}).folders.includes(${J(F1)})`, 10000);
   const t5 = await item();
   check(t5.folders.includes(F2) && !t5.folders.includes(F1), "removing one folder in the picker keeps the folder the other device added", t5.folders);
+  check(await a.js(`!!document.querySelector("#fl") && !document.querySelector("#f-ok")`), "the tap is written while the picker is open, and there is no 확인 button");
+  const line = () => a.js(`document.querySelector("#i-folders").textContent`);
+  check(await a.until(`document.querySelector("#i-folders").textContent === "F2"`, 5000), "the info sheet's folder line follows", await line());
+  // Quick taps are written in their order: on, off, on.
+  await a.js(`(() => { const b = document.querySelector('#fl [data-f="${F1}"]'); b.click(); b.click(); b.click(); })()`);
+  check(await a.until(`document.querySelector("#i-folders").textContent.includes("F1")`, 10000) && (await wait(500), (await item()).folders.includes(F1)), "three quick taps end on", await item());
+  // A write that fails puts the box back.
+  await a.js(`(() => { window.__edit = DS.edit; DS.edit = async () => { throw new Error("no"); }; document.querySelector('#fl [data-f="${F1}"]').click(); })()`);
+  check(await a.until(`document.querySelector('#fl [data-f="${F1}"]').getAttribute("aria-pressed") === "true"`, 5000) && (await item()).folders.includes(F1), "a failed write puts the box back");
+  await a.js(`DS.edit = window.__edit`);
+  // A new folder takes the picture in at once.
+  await a.js(`document.querySelector("#f-new").click()`);
+  await a.until(`!!document.querySelector("#dlg-in")`, 5000);
+  await a.js(`(() => { document.querySelector("#dlg-in").value = "F3"; document.querySelector("#dlg-ok").click(); })()`);
+  check(await a.until(`S.lib.folders.some((f) => f.name === "F3" && itemById(${J(ID)}).folders.includes(f.id))`, 10000), "a new folder takes the picture in at once", await item());
+  check(await a.until(`[...document.querySelectorAll('#fl [aria-pressed="true"]')].some((b) => b.textContent.includes("F3"))`, 5000), "and is listed, on");
+  await a.js(`editItems([${J(ID)}], { remove_folders: [${J(F1)}] })`);
   await a.js(`closeAll()`);
 
   console.log("6: rating tapped in an open sheet after the other device changed it");
@@ -121,6 +137,7 @@ try {
   check(t6.star === 3, "tapping 3 stars after the other device set 0 gives 3 (toggled against the stored rating)", t6.star);
   await a.js(`closeAll()`);
 
+  await a.until(`!document.querySelector(".sheet")`, 5000); // the closed sheets are gone (they have the same ids)
   console.log("7: folders of a selection: on for all, half for some; off takes the pictures out");
   const ID2 = await a.js(`(async () => { const id = await addAddress("https://example.com/q.png"); await editItems([id], { add_folder: ${J(F1)} }); await editItems([id], { add_folder: ${J(F2)} }); return id; })()`);
   await a.until(`itemById(${J(ID2)}).folders.includes(${J(F1)}) && itemById(${J(ID2)}).folders.includes(${J(F2)})`, 10000);
@@ -131,11 +148,31 @@ try {
   check((await state(F2)) === "true" && (await state(F1)) === "mixed", "a folder both pictures are in is on, one only one is in is half", [await state(F2), await state(F1)]);
   await a.js(`document.querySelector('#fl [data-f="${F2}"]').click()`); // off: takes both out of F2
   await a.js(`document.querySelector('#fl [data-f="${F1}"]').click()`); // half → on: puts both in F1
+  await a.until(`itemById(${J(ID)}).folders.includes(${J(F1)})`, 10000);
+  await a.js(`document.querySelector('#fl [data-f="${F1}"]').click()`); // off
+  await a.js(`document.querySelector('#fl [data-f="${F1}"]').click()`); // half again: only the one that was in it
+  check((await state(F1)) === "mixed" && await a.until(`!itemById(${J(ID)}).folders.includes(${J(F1)}) && itemById(${J(ID2)}).folders.includes(${J(F1)})`, 10000), "off, then half again: only the picture that was in it is back");
+  await a.js(`document.querySelector('#fl [data-f="${F1}"]').click()`); // on
+  await a.until(`itemById(${J(ID)}).folders.includes(${J(F1)})`, 10000);
   check((await state(F2)) === "false" && (await state(F1)) === "true", "a tap turns half into on and on into off", [await state(F2), await state(F1)]);
-  await a.js(`document.querySelector("#f-ok").click()`);
   await a.until(`!itemById(${J(ID2)}).folders.includes(${J(F2)})`, 10000);
   const t7 = await Promise.all([ID, ID2].map((id) => a.js(`itemById(${J(id)}).folders`)));
   check(t7.every((f) => f.includes(F1) && !f.includes(F2)), "both pictures are in F1 and out of F2", t7);
+  await a.js(`closeAll()`);
+  // The phone's selection ends when the picker closes after a change, and stays when nothing changed.
+  await a.until(`!document.querySelector(".sheet")`, 5000);
+  await a.js(`(() => { setSelecting(true); S.sel = new Set([${J(ID)}, ${J(ID2)}]); addSelectionToFolders(); })()`);
+  await a.until(`layers.length === 1 && !!document.querySelector('.sheet.open #fl')`, 5000);
+  await a.js(`closeTop()`);
+  await a.until(`!layers.length`, 5000);
+  await wait(300);
+  check(await a.js(`S.selecting && S.sel.size === 2`), "closing the picker without a change keeps the selection");
+  await a.js(`addSelectionToFolders()`);
+  await a.until(`layers.length === 1`, 5000);
+  await a.js(`[...document.querySelectorAll('#fl [data-f="${F2}"]')].pop().click()`);
+  await a.until(`itemById(${J(ID)}).folders.includes(${J(F2)})`, 10000);
+  await a.js(`closeTop()`);
+  check(await a.until(`!S.selecting && !S.sel.size && !entries.length`, 5000), "closing it after a change ends the selection");
   await a.js(`closeAll()`);
 
   console.log("8: a link takes only a web address; a media item's source takes anything");

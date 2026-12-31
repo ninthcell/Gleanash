@@ -268,6 +268,15 @@ pub enum Request {
         #[serde(default)]
         preview: Option<ClipPreviewArg>,
     },
+    /// A frame of the video `src` as a picture of its own: an ordinary item
+    /// with an original, in the video's folders and with its tags. Answers
+    /// `{id, existed}` as `add_clip`. Added v1, additive.
+    AddFrame {
+        src: String,
+        name: String,
+        /// The picture (PNG/JPEG), base64.
+        data: String,
+    },
     Add {
         path: String,
         #[serde(default)]
@@ -1937,6 +1946,17 @@ impl Control {
                     Ok((it, existed)) => Ok(json!({"id": it.id, "existed": existed})),
                     Err(crate::session::ClipFail::Clip(e)) => Err(Error::new("bad_request", e.to_string())),
                     Err(crate::session::ClipFail::Other(m)) => Err(Error::failed(m)),
+                }
+            }
+            R::AddFrame { src, name, data } => {
+                let s = self.need()?;
+                let bytes = crate::crypto::b64d(&data).ok_or_else(|| Error::new("bad_request", "data: not base64"))?;
+                if !matches!(image::guess_format(&bytes), Ok(image::ImageFormat::Png | image::ImageFormat::Jpeg)) {
+                    return Err(Error::new("bad_request", "data: not a PNG or JPEG"));
+                }
+                match s.add_frame(&src, &name, &bytes).map_err(Error::failed)? {
+                    Some((it, existed)) => Ok(json!({"id": it.id, "existed": existed})),
+                    None => Err(Error::new("bad_request", "src: no such video here")),
                 }
             }
             R::Add { path, folder } => {

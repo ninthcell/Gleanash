@@ -29,6 +29,17 @@ function b64encode(u8) {
   return s;
 }
 
+/** A Blob as base64, by the browser itself where it can (a frame of a 4K video is over 10 MB). */
+function blobB64(blob) {
+  if (typeof FileReader === "undefined") return blob.arrayBuffer().then((b) => b64encode(new Uint8Array(b)));
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.slice(r.result.indexOf(",") + 1));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
 /** The shell's own transport (window.__TAURI__ with withGlobalTauri). */
 function tauriTransport() {
   const T = window.__TAURI__, enc = new TextEncoder(), dec = new TextDecoder();
@@ -294,6 +305,14 @@ function makeTauriSource(tr, { phone = false } = {}) {
       const args = { src: srcId, a, b };
       if (prev) args.preview = { width: prev.width, height: prev.height, palette: prev.palette || [], palette_w: prev.palette_w || [], data: b64encode(new Uint8Array(await prev.thumb.arrayBuffer())) };
       const r = await call("add_clip", args);
+      let item = null;
+      try { item = norm(await call("item", { id: r.id })); } catch (_) { item = st.items.get(r.id) || null; }
+      return { id: r.id, existed: !!r.existed, item };
+    },
+    /** A frame of the video `srcId` (a PNG Blob) as a picture of its own: the shell seals it. {id, existed, item}. */
+    async addFrame(srcId, name, blob) {
+      if (phone && src.isDemo()) demoNoteAdded();
+      const r = await call("add_frame", { src: srcId, name, data: await blobB64(blob) });
       let item = null;
       try { item = norm(await call("item", { id: r.id })); } catch (_) { item = st.items.get(r.id) || null; }
       return { id: r.id, existed: !!r.existed, item };
