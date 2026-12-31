@@ -292,6 +292,23 @@ fn durable_mark_never_ahead_of_what_survives_a_cut() {
     let _ = std::fs::remove_dir_all(&app);
 }
 
+/// iOS: an update of the app moves its container; the library in it keeps its name (and so its marker and device id).
+#[test]
+fn a_folder_in_the_apps_container_keeps_its_name_when_the_container_moves() {
+    let base = tmp("container");
+    let name = |home: &str| {
+        let lib = base.join(home).join("Library").join("Gleanash").join("scrapbook");
+        std::fs::create_dir_all(&lib).unwrap();
+        disk::in_container(&std::fs::canonicalize(&lib).unwrap(), &base.join(home))
+    };
+    let first = name("AAAA-1111").expect("in the container");
+    assert_eq!(first, Path::new("~").join("Library").join("Gleanash").join("scrapbook"));
+    assert_eq!(name("BBBB-2222"), Some(first));
+    // Elsewhere: no name of this kind, the whole path is used.
+    assert_eq!(disk::in_container(&std::fs::canonicalize(&base).unwrap(), &base.join("AAAA-1111")), None);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn device_marker_rotates_copies_and_restores_only() {
     let (d, app) = (tmp("marker"), tmp("marker-app"));
@@ -489,6 +506,46 @@ fn blobs_offsets_resume_missing_and_deferred_deletion() {
     s.close().unwrap();
     let s = Store::open(&d, &app, opts).unwrap();
     assert!(!s.has_blob("item0001", BlobKind::Thumb), "removal is durable");
+    drop(s);
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_dir_all(&app);
+}
+
+/// What a cache lets go of first: the original not opened for the longest time. Storing one is its first use, and the order
+/// is on the disk.
+#[test]
+fn originals_come_in_the_order_of_their_last_use() {
+    let (d, app) = (tmp("used"), tmp("used-app"));
+    let clock = Arc::new(AtomicU64::new(now_ms() + 60_000));
+    let c2 = clock.clone();
+    let opts = Options { clock: Arc::new(move || c2.load(Ordering::SeqCst)), ..fast() };
+    let s = Store::create(&d, &app, "lib1", &keys(), opts.clone()).unwrap();
+    assert!(s.originals_by_use().is_empty() && s.previews_len() == 0);
+    for (id, n) in [("item0001", 10), ("item0002", 200), ("item0003", 3000)] {
+        s.put_original(id, &mut &vec![7u8; n][..]).unwrap();
+        s.put_preview(id, &vec![1u8; n / 10]).unwrap();
+    }
+    assert_eq!(s.previews_len(), 1 + 20 + 300);
+    s.put_preview("item0001", &[1u8; 5]).unwrap();
+    assert_eq!(s.previews_len(), 5 + 20 + 300, "a replaced preview counts once");
+
+    let order = |s: &Store| s.originals_by_use().into_iter().map(|x| (x.id, x.len)).collect::<Vec<_>>();
+    let of = |ids: &[(&str, u64)]| ids.iter().map(|(id, n)| (id.to_string(), *n)).collect::<Vec<_>>();
+    for id in ["item0003", "item0001", "item0002"] {
+        s.touch_original(id);
+        clock.fetch_add(5_000, Ordering::SeqCst);
+    }
+    assert_eq!(order(&s), of(&[("item0003", 3000), ("item0001", 10), ("item0002", 200)]));
+    let used: Vec<u64> = s.originals_by_use().iter().map(|x| x.used).collect();
+    assert_eq!((used[1] - used[0], used[2] - used[1]), (5_000, 5_000));
+    s.touch_original("item0003");
+    s.touch_original("item0009");
+    s.touch_original("../item0001");
+    assert_eq!(order(&s), of(&[("item0001", 10), ("item0002", 200), ("item0003", 3000)]));
+    s.drop_blob("item0002", BlobKind::Original).unwrap();
+    s.close().unwrap();
+    let s = Store::open(&d, &app, opts).unwrap();
+    assert_eq!(order(&s), of(&[("item0001", 10), ("item0003", 3000)]));
     drop(s);
     let _ = std::fs::remove_dir_all(&d);
     let _ = std::fs::remove_dir_all(&app);
@@ -908,6 +965,125 @@ fn clean_marker_rule() {
     let s = Store::open(&d, &app, fast()).unwrap();
     assert!(s.rotated_on_open().is_some(), "an old marker: one rotation");
     drop(s);
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_dir_all(&app);
+}
+
+/// A store put down without being closed (an app in the background): the marker says "closed cleanly" while
+/// nothing changes, so an end the system gives it keeps the id. The first change, its own or received,
+/// takes the mark back durably before it is written, and is refused when that cannot be done.
+#[test]
+fn a_resting_store_keeps_its_id_until_something_changes() {
+    let (d, app) = (tmp("rest"), tmp("rest-app"));
+    let mk = || disk::read_marker(&app, &disk::path_key(&d), "lib1").unwrap();
+    let s = Store::create(&d, &app, "lib1", &keys(), fast()).unwrap();
+    let dev = s.device();
+    s.commit(&[put("aaaa", "YQ==")]).unwrap();
+    assert!(!s.is_resting());
+    s.rest().unwrap();
+    assert_eq!((mk().device.as_str(), mk().counter, mk().clean), (dev.as_str(), 1, true), "what was committed is durable and marked");
+    assert!(s.is_resting());
+    // Reading, showing, flushing and compacting change nothing.
+    assert_eq!(s.hello().v.get(&dev), 1);
+    s.delta_for(&VClock::new()).unwrap();
+    s.flush_now().unwrap();
+    s.compact().unwrap();
+    s.rest().unwrap();
+    assert!(s.is_resting() && mk().clean);
+    s.crash();
+    let s = Store::open(&d, &app, fast()).unwrap();
+    assert_eq!((s.device(), s.rotated_on_open()), (dev.clone(), None), "ended while it rested: same id");
+    assert!(!mk().clean);
+    // A commit after it: a kill leads to a new id again.
+    s.rest().unwrap();
+    s.commit(&[put("bbbb", "Yg==")]).unwrap();
+    assert!(!s.is_resting() && !mk().clean, "taken back with the change");
+    s.crash();
+    let s = Store::open(&d, &app, fast()).unwrap();
+    assert_eq!(s.rotated_on_open(), Some(dev.as_str()));
+    let dev2 = s.device();
+    // The same for what a peer sends.
+    s.rest().unwrap();
+    let mut b = Replica::new("lib1", "peerb");
+    b.put("rem1", ITEM, "cg==", None).unwrap();
+    s.apply_delta(&b.delta_for(&VClock::new()).unwrap()).unwrap();
+    assert!(!s.is_resting() && !mk().clean);
+    // Put down once more, then closed as the app ends: still clean.
+    s.rest().unwrap();
+    assert!(mk().clean);
+    s.shut().unwrap();
+    assert!(s.commit(&[put("cccc", "Yw==")]).is_err());
+    assert!(mk().clean, "a refused write takes nothing back");
+    s.rest().unwrap();
+    drop(s);
+    let s = Store::open(&d, &app, fast()).unwrap();
+    assert_eq!((s.device(), s.rotated_on_open()), (dev2.clone(), None));
+    // The mark cannot be taken back (here: its folder is gone and a file is in its place): no change.
+    s.rest().unwrap();
+    let (devices, aside) = (disk::marker_dir(&app), app.join("aside"));
+    std::fs::rename(&devices, &aside).unwrap();
+    std::fs::write(&devices, b"in the way").unwrap();
+    assert!(s.commit(&[put("dddd", "ZA==")]).is_err(), "refused");
+    assert!(s.with(|r| r.record("dddd").is_none()) && s.is_resting(), "nothing of it was applied");
+    std::fs::remove_file(&devices).unwrap();
+    std::fs::rename(&aside, &devices).unwrap();
+    assert!(mk().clean);
+    s.commit(&[put("dddd", "ZA==")]).unwrap();
+    assert!(!mk().clean);
+    s.close().unwrap();
+    let _ = std::fs::remove_dir_all(&d);
+    let _ = std::fs::remove_dir_all(&app);
+}
+
+/// A store at rest while other threads go on changing it: each change took the mark back first, so what
+/// is on the disk with a clean mark is always everything that was written.
+#[test]
+fn a_store_put_down_among_changes_is_marked_clean_only_when_whole() {
+    let (d, app) = (tmp("rest-race"), tmp("rest-race-app"));
+    let s = Arc::new(Store::create(&d, &app, "lib1", &keys(), fast()).unwrap());
+    let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let calm = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let threads: Vec<_> = (0..3)
+        .map(|t| {
+            let (s, stop, calm) = (s.clone(), stop.clone(), calm.clone());
+            std::thread::spawn(move || {
+                let mut n = 0;
+                while !stop.load(std::sync::atomic::Ordering::SeqCst) {
+                    if !calm.load(std::sync::atomic::Ordering::SeqCst) {
+                        s.commit(&[put(&format!("t{t}x{n:04}"), "YQ==")]).unwrap();
+                        n += 1;
+                    }
+                    std::thread::sleep(std::time::Duration::from_micros(300));
+                }
+            })
+        })
+        .collect();
+    let mut rested = 0;
+    for i in 0..200 {
+        // Every fourth time the changes pause (the one being made still comes in): where they are quick enough, a rest
+        // among them finds no gap.
+        calm.store(i % 4 == 0, std::sync::atomic::Ordering::SeqCst);
+        if s.rest().is_ok() {
+            rested += 1;
+        }
+        // Read under the store's lock, so no change is half way.
+        s.with(|r| {
+            let m = disk::read_marker(&app, &disk::path_key(&d), "lib1").unwrap();
+            if m.clean {
+                assert_eq!((m.device.as_str(), m.counter), (r.device(), r.counter()), "clean, but not whole");
+            }
+        });
+    }
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    for t in threads {
+        t.join().unwrap();
+    }
+    assert!(rested > 0);
+    s.shut().unwrap();
+    drop(s);
+    let s = Store::open(&d, &app, fast()).unwrap();
+    assert_eq!(s.rotated_on_open(), None);
+    s.close().unwrap();
     let _ = std::fs::remove_dir_all(&d);
     let _ = std::fs::remove_dir_all(&app);
 }

@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ the data source (docs/ARCHITECTURE.md §7)
 // The one place the screens get data from and perform actions. Two
-// implementations with the same surface:
+// implementations with the same surface (and 1f-appsource.js, what the iPhone app lays over the second):
 //   HWasmSource  (this file): the phone / PWA — the library in this page
 //                (1b-session.js on core.wasm, HStore, HNet, 1d/1e sync and membership)
 //   HTauriSource (1g-tauri.js): the desktop shell — the native session behind
@@ -49,6 +49,8 @@
 //                                    none (a video's frame, a picture only the browser decodes); promise of true when written
 //   addClip(srcId, a, b, prev)       a clip of a video: the span a-b (ms of the original's timeline) with its
 //                                    first frame {thumb, width, height, palette, palette_w} or null; promise of {id, existed, item}
+//   addFrame(srcId, name, blob)      a frame of a video as a picture of its own (a PNG Blob), in the video's folders and with its tags;
+//                                    promise of {id, existed, item}
 //   clipsOf(ids|null)                the ids of the clips that lose their original when `ids` (null: the whole trash) are deleted for good (a value or a promise)
 //   originalOf(clip)                 the entry a clip was made from (a value or a promise), or null when it is gone
 //   boardsUsing(ids, trash)          how many boards lose a picture when `ids` (with `trash`, also the whole trash) are deleted for good (a promise)
@@ -64,6 +66,7 @@
 //   fetchOriginal(it, on)            bring the original here; on("fetching"|"direct"|"offline"|"nospace", info); .cancel() (the engine decides the path)
 //   originalState(it)                promise of the inspector's one line ("이 기기에 있음" …)
 //   pendingState(id) localOnly() info()
+//   onlyHere()                       the entries whose original is only on this device (a Set of ids; empty on an archive)
 //   edit(ids, e)                     element operations: {name, star, annotation, url, add_tags, remove_tags,
 //                                    add_folders, remove_folders, move_folder, trash} (the desktop's ItemEdit)
 //   deleteForever(ids) emptyTrash() tidy(id)
@@ -87,7 +90,7 @@
 //                                    the originals that may be dropped now {count, bytes}; drop them
 //   recentlyDeleted()                promise of rows {id, kind: "item"|"folder", name, locked, at, days_left}
 //   restoreDeleted(ids) forgetDeleted(ids)   "되살리기" (promise of the ids brought back) / "지금 지우기"
-//   archives()                       [{id, name}] devices with the archive role
+//   archives()                       [{id, name, kind}] devices with the archive role
 //   unseenArchives()                 [{name, days}] archives this cache has not connected to for 7 days or more
 // The desktop only (caps.backup): backupState() backup() setBackup(dest, every) backupNow()
 //   missingOriginals() newLibraryFromBackup({backup, dir, password, day?, newPassword?}) moveToNewLibrary({dir, newPassword}) moveToNewLibraryProbe()
@@ -146,11 +149,11 @@ const HWasmSource = (() => {
     else if (v === "onlyhere") items = items.filter((i) => recordsOf(i).some((id) => L.onlyHere.has(id))); // originals no archive has yet
     else if (v.startsWith("folder:")) { const ids = new Set(sub(v.slice(7))); items = items.filter((i) => i.folders.some((f) => ids.has(f))); }
     else if (v.startsWith("tag:")) { const tg = v.slice(4); items = items.filter((i) => i.tags.includes(tg)); }
-    const words = (q.search || "").trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const words = (q.search || "").trim().toLowerCase().normalize("NFC").split(/\s+/).filter(Boolean);
     if (words.length) items = items.filter((i) => {
       const c = i.cite;
       const cites = c ? [c.title, ...(c.author || []).map((a) => a.family || a.literal || ""), c.container, c.doi, c.arxiv, c.abstract] : [];
-      const hay = (i.name + "." + i.ext + " " + i.tags.join(" ") + " " + i.annotation + " " + i.url + (c ? " " + cites.filter(Boolean).join(" ") : "")).toLowerCase();
+      const hay = (i.name + "." + i.ext + " " + i.tags.join(" ") + " " + i.annotation + " " + i.url + (c ? " " + cites.filter(Boolean).join(" ") : "")).toLowerCase().normalize("NFC");
       return words.every((w) => hay.includes(w.replace(/^#/, "")));
     });
     // The filter popover: every tag, any of the folders (with their sub-folders), any of the
@@ -307,6 +310,8 @@ const HWasmSource = (() => {
     setPreview: (it, prev) => setItemPreview(it, prev),
     /** A clip of the video `src` (entry id), the span a–b ms of its timeline, with its first frame `prev` (or null): {id, existed, item} (1b-session.js). */
     addClip: (srcId, a, b, prev) => addClipOf(srcId, a, b, prev),
+    /** A frame of the video `srcId` (a PNG Blob) as a picture of its own: {id, existed, item} (1b-session.js). */
+    addFrame: (srcId, name, blob) => { if (L.demo) demoNoteAdded(); return addFrameOf(srcId, name, blob); },
     /** The entry a clip was made from, or null when it is gone (a value, or a promise on the desktop). */
     originalOf: (it) => clipOriginalOf(it),
     boardGet: (id) => boardContentOf(id),
@@ -349,12 +354,11 @@ const HWasmSource = (() => {
     /** Can "PDF 다시 찾기" run now? Gleanash Go needs a connected desktop and the network; with no desktop says why. */
     refindState() {
       if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, why: t("오프라인") };
-      const st = typeof SYNC !== "undefined" ? SYNC.st : null;
-      const desktop = ((st && st.peers) || []).some((p) => p.kind === "desktop" && p.sync !== "hello");
-      return desktop ? { ok: true, why: "" } : { ok: false, why: t("연결된 기기 없음") };
+      return typeof SYNC !== "undefined" && syncFetcher() ? { ok: true, why: "" } : { ok: false, why: t("연결된 기기 없음") };
     },
     refindPdf: (it) => syncRefindPdf(it.id, it.url),
     localOnly: () => { updateLocalOnly(); return syncLocalOnly(); },
+    onlyHere: () => L.onlyHere,
     info() {
       if (!L.store || !L.store.h) return null;
       try { const i = L.store.info(); return { device: i.device, counter: i.counter, digest: i.digest, backend: L.store.blobs.backend, leader: !!L.store.leader }; } catch (_) { return null; }
@@ -449,6 +453,8 @@ const HWasmSource = (() => {
     },
     // ---- adding (the phone adds File objects from the picker, a share, a paste or a drop)
     addFile: (file, meta) => { if (L.demo) demoNoteAdded(); return uploadOne(file, meta); }, // (a picture added to the demo is lost with the tab: 5j-demoui.js asks once)
+    /** The last `addFile` met an entry that was there. */
+    lastAddMerged: () => !!L.lastAddMerged,
     addAddress: (url, meta) => addAddress(url, meta),
     // ---- writing
     edit: (ids, e) => editItems(ids, e),
@@ -499,7 +505,7 @@ const HWasmSource = (() => {
     restoreDeleted: (ids) => restoreDeleted(ids),
     forgetDeleted: (ids) => forgetDeleted(ids),
     unseenArchives: () => unseenArchives(),
-    archives: () => archiveDevices().map(([id, d]) => ({ id, name: d.name || deviceKindLabel(d.kind) })),
+    archives: () => archiveDevices().map(([id, d]) => ({ id, name: d.name || deviceKindLabel(d.kind), kind: d.kind })),
     // ---- files out
     save: (it) => saveOriginal(it),
     share: (it) => shareItem(it),

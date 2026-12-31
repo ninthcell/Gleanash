@@ -10,14 +10,14 @@ it), read `private/AGENTS.md` next: it adds the maintainers' machines, tools and
 Gleanash is an end-to-end encrypted image library with no server. Every device holds a full replica of the (sealed)
 records and syncs peer to peer through a small relay (Cloudflare Worker) that sees only ciphertext. There are two apps,
 and the platform decides each one's role:
-- **Gleanash**, the native app (the Windows desktop app; macOS, Android and iOS apps are planned), is always an
-  `archive`: it keeps every original and can create a library.
+- **Gleanash**, the native app (Windows, macOS, iPhone and iPad; Android is planned), can create a library. On a computer
+  it is always an `archive`: it keeps every original. On an iPhone or iPad the person chooses `archive` or `cache`.
 - **Gleanash Go**, the web app (PWA: phone, Mac, any browser), is always a `cache`: it keeps the records, the previews it
   shows and the originals it has opened. It only connects to an existing library and cannot create one (only a
   `--dev-create` test build can).
 
-No screen lets you pick or change a role. Both run the same Rust core: natively in Gleanash, as `core.wasm` in the
-browser. The Windows app runs the shared web UI in Tauri + WebView2.
+Only the iPhone app has a screen to pick a role. All run the same Rust core, natively in Gleanash and as `core.wasm` in the
+browser, and the same web UI: the native apps in Tauri (WebView2, WKWebView).
 
 ## Repository map
 
@@ -34,12 +34,14 @@ browser. The Windows app runs the shared web UI in Tauri + WebView2.
 | `wasm/` | `gleanash-wasm`: core + sync for the browser over a C ABI (JSON in/out) |
 | `shared/` | plain (decrypted) types of the desktop window model |
 | `src/` | crate `gleanash`: the desktop backend library (session, worker, sync, pairing, the command dispatcher `control.rs`, the app's own update) |
+| `shell/` | `gleanash-shell`: what the Tauri shells share: the `gl://` protocol (previews, originals with ranges, the envelope over `POST /ipc`) and its worker pool, the page's origin and navigation rule |
 | `desktop-tauri/` | `gleanash-desktop`: the Tauri 2 desktop app over the dispatcher (`README.md`; contract in `docs/DESKTOP_IPC.md`) |
+| `mobile-tauri/` | `gleanash-mobile`: the app for iPhone and iPad over the dispatcher, its Xcode project and its share extension in Swift (`README.md`; contract in `docs/DESKTOP_IPC.md` §12) |
 | `web/` | Gleanash Go, the PWA: `js/` (numbered files joined by `build.mjs`), `tests/` (Node and headless-Edge tests; list in `web/README.md`) |
 | `relay/` | the relay Worker and its tests (`npm install` once, for wrangler) |
 | `verify/` | Lean 4 and ProVerif models and proofs of the sync layers and the handshake (`README.md` in Korean, `notes/`, `OBLIGATIONS.md`) |
 | `i18n/strings.json` | every UI string (ko, en, ja, zh), shared by desktop and web |
-| `packaging/` | the release build (`build-release.ps1`) and its quick checks |
+| `packaging/` | the release builds (`build-release.ps1`, `build-mac.sh`, `build-ios.sh`) and their quick checks |
 | `tools/` | `sweep` (the whole verification run; set up for the maintainers' build machine through `rx`), `licenses.mjs` (the open-source notice), `release-sign/` (the update signing tool), `pqc-xcheck/`, `demo-pack/` |
 
 ## Documents: what each is for
@@ -55,7 +57,7 @@ browser. The Windows app runs the shared web UI in Tauri + WebView2.
 | `docs/PROVEN_PROPERTIES.md` (ko), `docs/whitepaper/` | what the proofs promise, in plain words |
 | `docs/VERIFY_FINDINGS.md` (ko) | before touching sync/store/membership code: findings from the proofs, their fixes and status |
 | `verify/README.md` (ko) | proof work, or a refinement test fails |
-| `web/README.md`, `desktop-tauri/README.md`, `relay/README.md` | building and testing those parts |
+| `web/README.md`, `desktop-tauri/README.md`, `mobile-tauri/README.md`, `relay/README.md` | building and testing those parts |
 | `PERF_NOTES.md` | scale and performance measurements |
 
 ## Invariants: never break these
@@ -94,7 +96,7 @@ When a change touches one of these, say so in the commit message and the pull re
 - Toolchains: Rust 1.100.1, Node 26.12.1, Lean from `verify/lean-toolchain` (through elan).
 - **Fresh checkout:** run `node web/build.mjs` once. Without `web/dist`, every cargo run rebuilds `gleanash-desktop` (its build script watches `../web/dist`).
 - `cargo test --workspace` (the desktop's live sync tests need `npm install` in `relay/` once).
-- **Single suites:** `web/README.md` (Tests), `verify/README.md` (실행), `desktop-tauri/README.md`, `relay/README.md`.
+- **Single suites:** `web/README.md` (Tests), `verify/README.md` (실행), `desktop-tauri/README.md`, `mobile-tauri/README.md`, `relay/README.md`.
   - Long Rust model/simulation suites run in the `simcheck` profile (release optimisation with `overflow-checks` and `debug-assertions`); short unit suites stay in debug.
   - Sim sizes: `SIM_SEEDS`, `MSIM_SEEDS`, `MSYNC_SEEDS`, `MODEL_SEEDS`, …
 - **Ports.** Browser and relay tests take `--port` (relay; wrangler's inspector uses port+1000). Cargo relay tests read `GLEANASH_TEST_RELAY_PORT` (also +1) and `LIVE_PORT`. When other test runs may be going on, pick a free block above 20000. Headless Edge takes a random CDP port in 9500–9899.

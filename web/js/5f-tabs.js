@@ -386,18 +386,18 @@ function onlyHereHtml(role) {
 function blockedHtml(role) {
   const b = role === "archive" || DESK() ? null : DS.localOnly().blocked;
   if (!b || !b.n) return "";
-  return `<p class="note-line" id="dev-local-blocked" style="padding:4px 4px 0">${esc(t("큰 동영상 {0}개({1})는 PC와 같은 Wi-Fi에 있을 때만 넘어갑니다", b.n, fmtSize(b.bytes)))}<span class="note-btn"><button class="btn sm st" id="dev-blocked-help">${t("직접 연결 도움말")}</button></span></p>`;
+  return `<p class="note-line" id="dev-local-blocked" style="padding:4px 4px 0">${esc(t("큰 동영상 {0}개({1})는 보관 기기와 같은 Wi-Fi에 있을 때만 넘어갑니다", b.n, fmtSize(b.bytes)))}${NATIVE() ? "" : `<span class="note-btn"><button class="btn sm st" id="dev-blocked-help">${t("직접 연결 도움말")}</button></span>`}</p>`;
 }
 /**
  * "원본 보내기 잠시 멈춤": on a web device (a cache), a switch that keeps the originals added here from going to
  * another device for now, for cellular data. Previews and records still go. Off by default; the state comes from the
- * settings once read (bindDevicesTab). Nothing on the desktop, for an archive, in the demo or on a public PC.
+ * settings once read (bindDevicesTab). Nothing in a native app, for an archive, in the demo or on a public PC.
  */
 function holdOriginalsHtml(role) {
-  if (role === "archive" || DESK() || L.demo || publicPc()) return "";
+  if (role === "archive" || NATIVE() || L.demo || publicPc()) return "";
   const n = DS.localOnly().pictures || 0;
   const on = !!SYNC.holdOriginals;
-  return `<label class="dlg-toggle" id="dev-hold-row" style="margin-top:8px"><input type="checkbox" id="dev-hold" ${on ? "checked" : ""}><span>${t("원본 보내기 잠시 멈춤")}<br><small id="dev-hold-note">${esc(on && n ? t("멈춰 두어 사진 {0}개의 원본이 보관 PC로 넘어가지 않고 있습니다. 끄면 이어서 보냅니다.", n) : t("셀룰러 데이터를 아끼려면 켜 두세요. 이 기기에서 추가한 사진의 원본을 다른 기기로 보내지 않습니다. 미리보기와 정리한 내용은 계속 보냅니다."))}</small></span></label>`;
+  return `<label class="dlg-toggle" id="dev-hold-row" style="margin-top:8px"><input type="checkbox" id="dev-hold" ${on ? "checked" : ""}><span>${t("원본 보내기 잠시 멈춤")}<br><small id="dev-hold-note">${esc(on && n ? t("멈춰 두어 사진 {0}개의 원본이 보관 기기로 넘어가지 않고 있습니다. 끄면 이어서 보냅니다.", n) : t("셀룰러 데이터를 아끼려면 켜 두세요. 이 기기에서 추가한 사진의 원본을 다른 기기로 보내지 않습니다. 미리보기와 정리한 내용은 계속 보냅니다."))}</small></span></label>`;
 }
 /** The device list (설정 → 기기, the desktop's dialog): notices, the devices, add device, this device's name, compare again. */
 function devicesBodyHtml() {
@@ -417,12 +417,13 @@ function devicesBodyHtml() {
     <div class="actions">${publicPc() ? "" : `<button class="btn primary st" id="dev-add">${ico("plus")}${t("기기 추가")}</button>`}<button class="btn st" id="dev-rename">${ico("edit")}${t("이 기기 이름")}</button></div>
     <div class="caption"><span>${t("이 기기")} · ${esc(me.name)}</span></div>
     <p class="note-line" id="dev-this-note" style="padding:8px 4px 0">${thisDeviceNote(me.role)}</p>
+    ${DS.caps.roles ? appRoleRowHtml(me.role) : ""}
     ${onlyHereHtml(me.role)}
     ${blockedHtml(me.role)}
     ${holdOriginalsHtml(me.role)}
     ${webkitStorageRowHtml()}
     ${storageHtml()}
-    <div class="stack" style="margin-top:16px"><button class="btn st" id="dev-again">${ico("refresh")}${t("다시 비교")}</button>${DESK() ? "" : `<button class="btn st" id="dev-lan-help">${ico("info")}${t("직접 연결 도움말")}</button>`}</div>
+    <div class="stack" style="margin-top:16px"><button class="btn st" id="dev-again">${ico("refresh")}${t("다시 비교")}</button>${NATIVE() ? "" : `<button class="btn st" id="dev-lan-help">${ico("info")}${t("직접 연결 도움말")}</button>`}</div>
     ${DS.caps.backup ? backupDevicesHtml() : ""}`;
 }
 function bindDevices(c, redraw) {
@@ -431,6 +432,7 @@ function bindDevices(c, redraw) {
   bindSafetyDevices(c);
   bindTempNotice(c);
   if (DS.caps.backup) bindBackupDevices(c);
+  if (DS.caps.roles) bindAppRole(c); // 5k-app.js
   c.querySelectorAll("[data-disc]").forEach((b) => (b.onclick = (e) => { e.stopPropagation(); openDisconnect(b.dataset.disc, b.dataset.name); }));
   const again = () => { DS.compareAgain(); toast(t("모든 기록을 다시 비교합니다"), "ok"); };
   $("#dev-again", c).onclick = again;
@@ -526,7 +528,7 @@ const removedBy = () => DS.member().by.join(", ") || t("다른 기기");
 const removedArchive = () => DS.me().role === "archive";
 /** A disconnected identity cannot re-pair (PROTOCOL §9.4): the way back is a new connection. */
 const removedWayBack = () => (removedArchive()
-  ? t("이 PC에는 원본이 모두 있지만 다른 기기에는 연 것과 추가한 것만 있을 수 있습니다. 지우지 말고 이 기기의 사본으로 계속 쓰세요. 다시 연결하려면 다른 보관 기기에 원본이 모두 있는지 확인한 뒤 이 기기의 데이터를 지우고 '기기 추가'로 새로 연결하세요.")
+  ? t("이 기기에는 원본이 모두 있지만 다른 기기에는 연 것과 추가한 것만 있을 수 있습니다. 지우지 말고 이 기기의 사본으로 계속 쓰세요. 다시 연결하려면 다른 보관 기기에 원본이 모두 있는지 확인한 뒤 이 기기의 데이터를 지우고 '기기 추가'로 새로 연결하세요.")
   : t("다시 쓰려면 이 기기의 데이터를 지운 뒤 다른 기기의 '기기 추가'로 새로 연결하세요."));
 /** The two answers: on an archive keeping the copy comes first and erasing is the plain one; elsewhere as before. */
 function removedButtonsHtml(sm) {
@@ -563,7 +565,7 @@ async function memberKeep() {
 }
 async function memberWipe() {
   const c = DS.counts();
-  if (removedArchive() && DS.eraseInfo) return memberWipeArchive();
+  if (removedArchive()) return APP() ? appArchiveWipe() : memberWipeArchive();
   if (!(await askConfirm({ title: t("이 기기의 데이터 지우기"), body: t("이 기기에 저장된 스크랩북(항목 {0}개)와 키를 지웁니다. 다시 쓰려면 다른 기기에서 '기기 추가'로 연결하세요.", c.all + c.trash), ok: t("지우기"), danger: true }))) return;
   if (publicPc()) return endPublicPc();
   try { await DS.wipe(); } catch (e) { toast(e.message, "err"); }
@@ -693,8 +695,8 @@ function lastArchivesOf(targets) {
 async function lastArchiveConfirm(gone) {
   const names = gone.map(deviceDisplayName).join(", "), word = deviceDisplayName(gone[0]);
   const body = [
-    t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 원본 전체는 그 PC에만 있고, 이 기기와 다른 기기에는 연 것과 추가한 것만 있습니다.", names),
-    t("그 PC가 꺼져 있을 뿐이라면 연결을 끊지 마세요. 켜면 저절로 따라잡습니다. 연결을 끊으면 그 PC의 원본은 이 스크랩북으로 돌아오지 않습니다."),
+    t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 원본 전체는 그 기기에만 있고, 이 기기와 다른 기기에는 연 것과 추가한 것만 있습니다.", names),
+    t("그 기기가 꺼져 있을 뿐이라면 연결을 끊지 마세요. 켜면 저절로 따라잡습니다. 연결을 끊으면 그 기기의 원본은 이 스크랩북으로 돌아오지 않습니다."),
     t("연결을 끊으려면 «{0}»을(를) 입력하세요", word),
   ].join(" ");
   const typed = await askText({ title: t("유일한 보관 기기의 연결 끊기"), body, placeholder: word, ok: t("연결 끊기"), icon: "connect",
@@ -723,7 +725,7 @@ async function openDisconnect(member, name) {
   const toggle = { value: true };
   // The only archive is said in this dialog too; its name is typed after it.
   const sole = lastArchivesOf(all)[0];
-  const warn = sole ? t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 그 PC가 꺼져 있을 뿐이라면 연결을 끊지 마세요.", deviceDisplayName(sole)) + "\n" : "";
+  const warn = sole ? t("'{0}'은(는) 이 스크랩북의 유일한 보관 기기입니다. 그 기기가 꺼져 있을 뿐이라면 연결을 끊지 마세요.", deviceDisplayName(sole)) + "\n" : "";
   const ok = await askConfirm({ title: t("'{0}' 연결 끊기", name), body: warn + disconnectBody(), ok: t("연결 끊기"), danger: true,
     toggle: also.length ? { label: t("그 기기가 추가한 기기도 함께 연결 끊기 ({0})", also.map(memberName).join(", ")), state: toggle } : null });
   if (ok) await disconnectChecked(toggle.value ? all : [member]);
@@ -743,15 +745,15 @@ function openMoreSheet() {
     <div class="caption"><span>${t("설정")}</span></div>
     <div class="temp-slot"></div>
     <div class="list">
-      ${L.demo ? "" : `<button class="nav st" id="d-devices">${ico("devices")}<span class="lbl">${t("기기")}</span><span class="cnt">${DS.devices().length}</span></button>`}
+      ${DS.isDemo() ? "" : `<button class="nav st" id="d-devices">${ico("devices")}<span class="lbl">${t("기기")}</span><span class="cnt">${DS.devices().length}</span></button>`}
       <div class="row" id="d-theme"><span>${ico("contrast")}</span><span class="lbl">${t("화면 테마")}</span></div>
       <div class="chips wrap" style="padding:0 14px 12px" role="group" aria-label="${t("화면 테마")}">${[["system", t("시스템")], ["light", t("밝게")], ["dark", t("어둡게")]].map(([k, l]) => `<button class="chip st ${theme === k ? "on" : ""}" data-theme="${k}" aria-pressed="${theme === k}">${l}</button>`).join("")}</div>
       ${publicPc() ? "" : `<button class="nav st" id="d-lang">${ico("globe")}<span class="lbl">${LANG === "en" ? "Language" : t("언어") + " · Language"}</span><span class="cnt">${LANGS[LANG]}</span></button>`}
       ${installRowsHtml()}
       <button class="nav st" id="d-rename">${ico("edit")}<span class="lbl">${t("스크랩북 이름 바꾸기")}</span></button>
-      ${publicPc() || L.demo ? "" : `<button class="nav st" id="d-pass">${ico("key")}<span class="lbl">${t("스크랩북 비밀번호 바꾸기")}</span></button>`}
+      ${publicPc() || DS.isDemo() ? "" : `<button class="nav st" id="d-pass">${ico("key")}<span class="lbl">${t("스크랩북 비밀번호 바꾸기")}</span></button>`}
     </div>
-    <div class="list" style="margin-top:10px"><button class="nav danger st" id="d-logout">${ico("logout")}<span class="lbl">${L.demo ? t("데모 끝내기") : publicPc() ? t("끝내기") : t("로그아웃")}</span></button></div>
+    <div class="list" style="margin-top:10px"><button class="nav danger st" id="d-logout">${ico("logout")}<span class="lbl">${DS.isDemo() ? t("데모 끝내기") : publicPc() ? t("끝내기") : t("로그아웃")}</span></button></div>
     <p id="d-build" class="build-id" style="padding:14px 4px 0;line-height:1.6">${esc(appName())} ${esc(window.GLEANASH_VERSION || "")}<br>${buildInfoHtml()}<br>${legalLinksHtml()}</p>${feedbackHtml()}`, null, { label: t("더 보기"), onTop: () => redraw() });
   sh.id = "more-sheet";
   // The menu entries (select, reload) close this sheet and act. The settings
@@ -770,7 +772,7 @@ function openMoreSheet() {
   const over = (fn) => () => fn();
   on("#v-select", () => { closeTop(); setTimeout(() => setSelecting(true), 50); });
   on("#v-folder", over(() => openFolderSettings(fid)));
-  on("#v-reload", () => { closeTop(); DS.reload(); });
+  on("#v-reload", () => { closeTop(); (DS.refreshAll || DS.reload)(); });
   on("#d-devices", over(openDevices));
   paintTempNotices();
   bindSafetyMore(sh);
@@ -786,10 +788,12 @@ function openMoreSheet() {
   on("#d-logout", () => logout());
   bindLegalLinks(sh);
 }
+/** The language the person picked: the page's, and in a native app its backend's (the notices it writes). */
+const chooseLang = (code) => (NATIVE() ? deskSetLang(code) : setLang(code));
 function openLangSheet() {
   const ls = openSheet(`<h3>${LANG === "en" ? "Language" : t("언어") + " · Language"}</h3><div class="list">${Object.entries(LANGS).map(([c, n]) =>
     `<button class="nav st ${c === LANG ? "on" : ""}" data-lang="${c}"><span class="lbl">${n}</span>${c === LANG ? ico("check") : ""}</button>`).join("")}</div>`);
-  ls.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => { if (b.dataset.lang !== LANG) setLang(b.dataset.lang); else closeTop(); }));
+  ls.querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => { if (b.dataset.lang !== LANG) chooseLang(b.dataset.lang); else closeTop(); }));
 }
 async function renameLibraryAsk(after) {
   const name = await askText({ title: t("스크랩북 이름"), value: DS.name(), icon: "edit" });

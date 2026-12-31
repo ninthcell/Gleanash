@@ -1,0 +1,527 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		61E4A500000000000000001E /* libglmobile.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 61E4A500000000000000001D /* libglmobile.a */; };
+		61E4A500000000000000002F /* strings.json in Resources */ = {isa = PBXBuildFile; fileRef = 61E4A5000000000000000035 /* strings.json */; };
+		61E4A500000000000000002C /* GleanashShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 61E4A5000000000000000029 /* GleanashShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		61E4A500000000000000004D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 61E4A5000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 61E4A5000000000000000010;
+			remoteInfo = Gleanash;
+		};
+		61E4A500000000000000002D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 61E4A5000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 61E4A5000000000000000020;
+			remoteInfo = GleanashShare;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		61E4A5000000000000000017 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				61E4A500000000000000002C /* GleanashShare.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		61E4A500000000000000001D /* libglmobile.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libglmobile.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		61E4A5000000000000000019 /* Gleanash.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Gleanash.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		61E4A5000000000000000029 /* GleanashShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GleanashShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		61E4A5000000000000000034 /* Gleanash.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Gleanash.xcconfig; sourceTree = "<group>"; };
+		61E4A5000000000000000035 /* strings.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = strings.json; path = ../../i18n/strings.json; sourceTree = SOURCE_ROOT; };
+		61E4A5000000000000000049 /* GleanashUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = GleanashUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		61E4A500000000000000001B /* Exceptions for "App" folder in "Gleanash" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 61E4A5000000000000000010 /* Gleanash */;
+		};
+		61E4A500000000000000002B /* Exceptions for "Share" folder in "GleanashShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 61E4A5000000000000000020 /* GleanashShare */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		61E4A500000000000000001A /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				61E4A500000000000000001B /* Exceptions for "App" folder in "Gleanash" target */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		61E4A500000000000000002A /* Share */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				61E4A500000000000000002B /* Exceptions for "Share" folder in "GleanashShare" target */,
+			);
+			path = Share;
+			sourceTree = "<group>";
+		};
+		61E4A500000000000000005A /* Common */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Common;
+			sourceTree = "<group>";
+		};
+		61E4A500000000000000004A /* UITests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = UITests;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		61E4A5000000000000000015 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				61E4A500000000000000001E /* libglmobile.a in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		61E4A5000000000000000025 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		61E4A5000000000000000045 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		61E4A5000000000000000002 = {
+			isa = PBXGroup;
+			children = (
+				61E4A5000000000000000034 /* Gleanash.xcconfig */,
+				61E4A500000000000000001A /* App */,
+				61E4A500000000000000002A /* Share */,
+				61E4A500000000000000005A /* Common */,
+				61E4A500000000000000004A /* UITests */,
+				61E4A5000000000000000035 /* strings.json */,
+				61E4A5000000000000000003 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		61E4A5000000000000000003 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				61E4A5000000000000000019 /* Gleanash.app */,
+				61E4A500000000000000001D /* libglmobile.a */,
+				61E4A5000000000000000029 /* GleanashShare.appex */,
+				61E4A5000000000000000049 /* GleanashUITests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		61E4A5000000000000000010 /* Gleanash */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 61E4A5000000000000000011 /* Build configuration list for PBXNativeTarget "Gleanash" */;
+			buildPhases = (
+				61E4A500000000000000001C /* Build the Rust library */,
+				61E4A5000000000000000014 /* Sources */,
+				61E4A5000000000000000015 /* Frameworks */,
+				61E4A5000000000000000016 /* Resources */,
+				61E4A5000000000000000017 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				61E4A500000000000000002E /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				61E4A500000000000000001A /* App */,
+				61E4A500000000000000005A /* Common */,
+			);
+			name = Gleanash;
+			productName = Gleanash;
+			productReference = 61E4A5000000000000000019 /* Gleanash.app */;
+			productType = "com.apple.product-type.application";
+		};
+		61E4A5000000000000000020 /* GleanashShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 61E4A5000000000000000021 /* Build configuration list for PBXNativeTarget "GleanashShare" */;
+			buildPhases = (
+				61E4A5000000000000000024 /* Sources */,
+				61E4A5000000000000000025 /* Frameworks */,
+				61E4A5000000000000000026 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				61E4A500000000000000002A /* Share */,
+				61E4A500000000000000005A /* Common */,
+			);
+			name = GleanashShare;
+			productName = GleanashShare;
+			productReference = 61E4A5000000000000000029 /* GleanashShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		61E4A5000000000000000040 /* GleanashUITests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 61E4A5000000000000000041 /* Build configuration list for PBXNativeTarget "GleanashUITests" */;
+			buildPhases = (
+				61E4A5000000000000000044 /* Sources */,
+				61E4A5000000000000000045 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				61E4A500000000000000004E /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				61E4A500000000000000004A /* UITests */,
+			);
+			name = GleanashUITests;
+			productName = GleanashUITests;
+			productReference = 61E4A5000000000000000049 /* GleanashUITests.xctest */;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		61E4A5000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastUpgradeCheck = 2730;
+				TargetAttributes = {
+					61E4A5000000000000000010 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					61E4A5000000000000000020 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					61E4A5000000000000000040 = {
+						CreatedOnToolsVersion = 27.3;
+						TestTargetID = 61E4A5000000000000000010;
+					};
+				};
+			};
+			buildConfigurationList = 61E4A5000000000000000031 /* Build configuration list for PBXProject "Gleanash" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+				ko,
+				ja,
+				"zh-Hans",
+			);
+			mainGroup = 61E4A5000000000000000002;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 61E4A5000000000000000003 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				61E4A5000000000000000010 /* Gleanash */,
+				61E4A5000000000000000020 /* GleanashShare */,
+				61E4A5000000000000000040 /* GleanashUITests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		61E4A5000000000000000016 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		61E4A5000000000000000026 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				61E4A500000000000000002F /* strings.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		61E4A500000000000000001C /* Build the Rust library */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Build the Rust library";
+			outputPaths = (
+				"$(BUILT_PRODUCTS_DIR)/libglmobile.a",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "sh \"$SRCROOT/build-rust.sh\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		61E4A5000000000000000014 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		61E4A5000000000000000024 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		61E4A5000000000000000044 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		61E4A500000000000000002E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 61E4A5000000000000000020 /* GleanashShare */;
+			targetProxy = 61E4A500000000000000002D /* PBXContainerItemProxy */;
+		};
+		61E4A500000000000000004E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 61E4A5000000000000000010 /* Gleanash */;
+			targetProxy = 61E4A500000000000000004D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		61E4A5000000000000000012 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Gleanash.entitlements;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					UIKit,
+					"-framework",
+					WebKit,
+					"-framework",
+					AVFoundation,
+					"-framework",
+					CoreMedia,
+					"-framework",
+					ImageIO,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					Security,
+					"-liconv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(GLEANASH_APP_ID)";
+				PRODUCT_NAME = Gleanash;
+				SWIFT_OBJC_BRIDGING_HEADER = App/Bridge.h;
+			};
+			name = Debug;
+		};
+		61E4A5000000000000000013 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = App/Gleanash.entitlements;
+				INFOPLIST_FILE = App/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-framework",
+					UIKit,
+					"-framework",
+					WebKit,
+					"-framework",
+					AVFoundation,
+					"-framework",
+					CoreMedia,
+					"-framework",
+					ImageIO,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					Security,
+					"-liconv",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(GLEANASH_APP_ID)";
+				PRODUCT_NAME = Gleanash;
+				SWIFT_OBJC_BRIDGING_HEADER = App/Bridge.h;
+			};
+			name = Release;
+		};
+		61E4A5000000000000000022 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share/Share.entitlements;
+				INFOPLIST_FILE = Share/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(GLEANASH_APP_ID).share";
+				PRODUCT_NAME = GleanashShare;
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		61E4A5000000000000000023 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Share/Share.entitlements;
+				INFOPLIST_FILE = Share/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "$(GLEANASH_APP_ID).share";
+				PRODUCT_NAME = GleanashShare;
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+		61E4A5000000000000000032 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 61E4A5000000000000000034 /* Gleanash.xcconfig */;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				ONLY_ACTIVE_ARCH = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		61E4A5000000000000000033 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 61E4A5000000000000000034 /* Gleanash.xcconfig */;
+			buildSettings = {
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		61E4A5000000000000000042 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(GLEANASH_APP_ID).uitests";
+				PRODUCT_NAME = GleanashUITests;
+				TEST_TARGET_NAME = Gleanash;
+			};
+			name = Debug;
+		};
+		61E4A5000000000000000043 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(GLEANASH_APP_ID).uitests";
+				PRODUCT_NAME = GleanashUITests;
+				TEST_TARGET_NAME = Gleanash;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		61E4A5000000000000000011 /* Build configuration list for PBXNativeTarget "Gleanash" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				61E4A5000000000000000012 /* Debug */,
+				61E4A5000000000000000013 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		61E4A5000000000000000021 /* Build configuration list for PBXNativeTarget "GleanashShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				61E4A5000000000000000022 /* Debug */,
+				61E4A5000000000000000023 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		61E4A5000000000000000031 /* Build configuration list for PBXProject "Gleanash" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				61E4A5000000000000000032 /* Debug */,
+				61E4A5000000000000000033 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		61E4A5000000000000000041 /* Build configuration list for PBXNativeTarget "GleanashUITests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				61E4A5000000000000000042 /* Debug */,
+				61E4A5000000000000000043 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 61E4A5000000000000000001 /* Project object */;
+}

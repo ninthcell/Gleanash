@@ -147,7 +147,7 @@ try {
     check(await noticeOpen(t), "the notice opens when the installed app enters the scrapbook");
     const txt = await t.js(`document.querySelector("#webkit-notice").textContent`);
     check(txt.includes(`이 ${dev}에 저장되는 방식`) && txt.includes(`${dev} 저장 공간이 아주 부족해지면 ${os}가`), `its words name the ${dev} and ${os}`, txt);
-    check(/보관 PC를 켜고/.test(txt) && /사진 앱에서 지우지 마세요/.test(txt), "…and the two things to do");
+    check(/보관 기기를 켜고/.test(txt) && /사진 앱에서 지우지 마세요/.test(txt), "…and the two things to do");
     check(await t.js(`document.querySelectorAll("#webkit-notice .body-text .oh-ic svg").length === 2 && !!document.querySelector("#webkit-notice-only-here .oh-ic svg")`), "…with the sign of the cards in the paragraph about photos only on this device, and in the one about what to do");
     check(await t.js(`!!document.querySelector("#webkit-notice-mac")`) === (ua === "mac"), "the Chrome/Edge line is on the Mac version only");
     check(await t.js(`localStorage.getItem("webkitStorageNotice")`) === "1", "shown is remembered in localStorage");

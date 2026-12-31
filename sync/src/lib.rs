@@ -98,6 +98,9 @@ pub struct Config {
     /// First retry of a blob no peer had (doubles up to `retry_max_ms`).
     pub retry_ms: u64,
     pub retry_max_ms: u64,
+    /// Remember which originals came from other devices ([`SyncState::fetched`]), for a host that keeps no mark of its own on
+    /// what was added there (the web app does): [`Status::local_originals`] is right only with it.
+    pub note_fetched: bool,
     /// Rescan for missing blobs at most this often after changes.
     pub rescan_ms: u64,
     /// Recompute the local-only set at most this often after changes.
@@ -172,6 +175,7 @@ impl Default for Config {
             reads_per_peer: 2,
             retry_ms: 30_000,
             retry_max_ms: 3_600_000,
+            note_fetched: false,
             rescan_ms: 1_000,
             local_only_ms: 1000,
             save_ms: 2_000,
@@ -281,6 +285,11 @@ pub struct SyncState {
     /// not opened, record not here): checked again on `Recheck`, also after
     /// a restart, and acknowledged as verified once they open.
     pub unverified: BTreeSet<String>,
+    /// Originals a `cache` holds that came from another device: item id → who sent it (`m:<member>` or `d:<device>`), kept
+    /// while the copy is here and the sender is a member ([`Config::note_fetched`]). Display only
+    /// ([`Status::local_originals`]); nothing reads it to keep or drop a file.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub fetched: BTreeMap<String, String>,
     /// Archives this device had a session with, and when it last did (its
     /// own wall clock; never synced, never taken from another device or from
     /// the archive's clock). An acknowledgement counts for dropping a copy
@@ -880,6 +889,15 @@ pub struct Status {
     /// an edit made here is not "only here" for that.
     #[serde(default)]
     pub local_records: Vec<String>,
+    /// Of `local_records`: the items with a current version this device wrote, under any of its ids, sorted: what was added or
+    /// edited here, not what another device brought. Not in the JSON: a front end in the browser asks the replica.
+    #[serde(skip)]
+    pub local_edits: Vec<String>,
+    /// Of `local_only`: the items whose original is here and nowhere else as far as this device knows, sorted: no archive has
+    /// acknowledged it (hearsay counts too), and it did not come from a device that is still a member
+    /// ([`SyncState::fetched`]). Not in the JSON, as `local_edits`.
+    #[serde(skip)]
+    pub local_originals: Vec<String>,
     /// Items the direct acknowledgements alone would still list as only here
     /// but that `local_only` leaves out because other devices passed on that
     /// an archive has them (`held_by`), sorted.

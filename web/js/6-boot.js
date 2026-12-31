@@ -64,30 +64,35 @@ function bindCreateWelcome(err, busy) {
 /**
  * The first screen on a device without a library: Gleanash Go only connects to a
  * library made in the Gleanash app (§5.2: its pairing code), and says where to get that app. A test build
- * (`GLEANASH_DEV_CREATE`) also offers "new library". `opts`: { mode: "join" | "create" (test build), code }
+ * (`GLEANASH_DEV_CREATE`) also offers "new library", and so does the iPhone app (5k-app.js), where connecting asks what the
+ * device keeps. `opts`: { mode: "join" | "create" (the app, a test build), code }
  * (a pairing link opens "join" with its code). `ended`: a public-PC session just ended here (5i-publicpc.js).
  */
 function showWelcome(opts = {}) {
   if (welcomeStop) { welcomeStop(); welcomeStop = null; }
-  const mode = (opts.mode === "create" && !GLEANASH_DEV_CREATE ? "" : opts.mode) || ""; // a deploy build has no "create"
+  const app = APP();
+  const mode = (opts.mode === "create" && !GLEANASH_DEV_CREATE && !app ? "" : opts.mode) || ""; // a deploy build has no "create"
   const camera = mode === "join" && !opts.code && canScanPairCode();
   const codeHint = () => t("스크랩북이 있는 기기에서 '기기 추가'를 누르면 나오는 코드를 넣으세요");
   const scanHint = () => t("스크랩북이 있는 기기에서 '기기 추가'를 누른 뒤 QR 코드를 스캔하세요");
   document.documentElement.classList.remove("in-lib");
   const foot = `${wipeHintHtml()}<span class="lang-wrap"><select id="lang-pick" class="lang-pick" aria-label="Language">${Object.entries(LANGS).map(([c, n]) => `<option value="${c}" ${c === LANG ? "selected" : ""}>🌐 ${n}</option>`).join("")}</select></span>${versionHtml()}`;
   let body;
-  if (GLEANASH_DEV_CREATE && mode === "create") {
+  if (app && mode !== "join") {
+    body = mode === "create" ? appCreateHtml() : appWelcomeHtml();
+  } else if (GLEANASH_DEV_CREATE && mode === "create") {
     body = createWelcomeHtml();
   } else if (mode === "join") {
-    body = `<div class="mark">${ico("connect")}</div><h2>${t("스크랩북에 연결하기")}</h2>
+    body = `<div class="mark">${ico("connect")}</div><h2>${app ? t("다른 기기에서 연결하기") : t("스크랩북에 연결하기")}</h2>
       <p class="lead" id="join-hint">${camera ? scanHint() : codeHint()}</p>
       <div class="notice join-note" id="join-relay" hidden>${ico("info")}<div></div></div>
-      <div class="notice join-note" id="join-note">${ico("info")}<div>${t("사진 원본은 이 스크랩북의 보관 기기(Gleanash를 설치한 컴퓨터)에 있습니다. 이 기기에는 미리보기와 열어 본 사진만 받아 둡니다. 이 기기에서 추가한 사진은 보관 기기로 넘어갈 때까지 이 기기에 둡니다.")}</div></div>
+      ${app ? "" : `<div class="notice join-note" id="join-note">${ico("info")}<div>${t("사진 원본은 이 스크랩북의 보관 기기(Gleanash를 설치한 컴퓨터)에 있습니다. 이 기기에는 미리보기와 열어 본 사진만 받아 둡니다. 이 기기에서 추가한 사진은 보관 기기로 넘어갈 때까지 이 기기에 둡니다.")}</div></div>`}
       ${camera ? `<button class="btn primary st" type="button" id="join-scan">${ico("qr")}${t("QR 코드 스캔")}</button>
       <video id="join-camera" class="join-camera" autoplay muted playsinline aria-hidden="true" hidden></video>` : ""}
       <input id="code" class="code-in" placeholder="XXXX-XXXX-XXXX" aria-label="${t("연결 코드")}" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(opts.code || "")}" ${camera ? "hidden" : "required"}>
       <input type="password" id="pw" placeholder="${t("스크랩북 비밀번호")}" aria-label="${t("스크랩북 비밀번호")}" autocomplete="current-password" hidden>
-      <label class="dlg-toggle join-public"><input type="checkbox" id="public-pc" aria-describedby="public-pc-note"><span>${t("공용 PC · 이 기기를 기억하지 않음")}<small id="public-pc-note">${t("탭을 닫거나 새로 고치면 연결이 끝나고, 이 브라우저에 스크랩북이 남지 않습니다. 다시 쓰려면 다른 기기의 '기기 추가'가 필요합니다.")}</small></span></label>
+      ${app ? `<div id="join-role" role="radiogroup" aria-label="${t("이 기기에 둘 원본")}" hidden>${appRoleChoiceHtml("join-role", "cache")}</div>`
+    : `<label class="dlg-toggle join-public"><input type="checkbox" id="public-pc" aria-describedby="public-pc-note"><span>${t("공용 PC · 이 기기를 기억하지 않음")}<small id="public-pc-note">${t("탭을 닫거나 새로 고치면 연결이 끝나고, 이 브라우저에 스크랩북이 남지 않습니다. 다시 쓰려면 다른 기기의 '기기 추가'가 필요합니다.")}</small></span></label>`}
       <button class="btn primary st" type="submit" id="lb"${camera ? " hidden" : ""}>${t("연결")}</button>
       ${camera ? `<button class="btn st" type="button" id="join-mode">${t("코드 직접 입력")}</button>` : ""}
       <div class="err" id="err" role="alert"></div>
@@ -106,11 +111,12 @@ function showWelcome(opts = {}) {
   const elsewhere = `<div class="notice warn join-note" id="public-elsewhere" role="status" hidden>${ico("info")}<div>${esc(publicPcElsewhereText())}</div></div>`;
   document.getElementById("app").innerHTML = `<div class="login"><form id="lf" data-mode="${mode || "choose"}">${elsewhere}${body}${foot}</form></div>`;
   paintPublicElsewhere();
-  $("#lang-pick").onchange = (e) => setLang(e.target.value);
+  $("#lang-pick").onchange = (e) => chooseLang(e.target.value);
   const back = $("#w-back");
   if (back) back.onclick = leaveWelcome;
   if (!mode) {
-    if (GLEANASH_DEV_CREATE) $("#w-create").onclick = () => showWelcome({ mode: "create" });
+    const create = $("#w-create"); // (the app, a test build)
+    if (create) create.onclick = () => showWelcome({ mode: "create" });
     $("#w-join").onclick = () => showWelcome({ mode: "join" });
     const demo = $("#w-demo");
     if (demo) demo.onclick = async () => { // the demo scrapbook: the same as `/?demo`
@@ -133,16 +139,17 @@ function showWelcome(opts = {}) {
   $("#lf").addEventListener("compositionend", () => (ime = false));
   $("#lf").addEventListener("submit", (e) => { if (ime) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   const busy = (on, label) => { $("#lb").disabled = on; $("#lb").textContent = label; };
+  if (app && mode === "create") return bindAppCreate(err, busy);
   if (GLEANASH_DEV_CREATE && mode === "create") return bindCreateWelcome(err, busy);
   // join: code → find the device showing it (this device's public keys go first, §13.7) → bundle
   // with the certificate → password → keys and store
   const form = $("#lf"), input = $("#code"), pwInput = $("#pw"), submit = $("#lb"), hint = $("#join-hint");
   const scan = $("#join-scan"), video = $("#join-camera"), changeMode = $("#join-mode");
-  // Public PC: the browser is asked not to keep the password.
+  // Public PC (not in the app): the browser is asked not to keep the password.
   const publicBox = $("#public-pc");
   // The note on top says where added pictures go, which differs there.
-  const note = $("#join-note").lastElementChild, noteKept = note.textContent;
-  publicBox.onchange = () => {
+  const note = publicBox && $("#join-note").lastElementChild, noteKept = note && note.textContent;
+  if (publicBox) publicBox.onchange = () => {
     pwInput.autocomplete = publicBox.checked ? "off" : "current-password";
     note.textContent = publicBox.checked ? t("사진 원본은 이 스크랩북의 보관 기기(Gleanash를 설치한 컴퓨터)에 있습니다. 이 브라우저는 미리보기와 열어 본 사진만 메모리에 받아 둡니다. 사진 추가는 보관 기기가 켜져 있을 때만 할 수 있습니다.") : noteKept;
   };
@@ -215,13 +222,15 @@ function showWelcome(opts = {}) {
       const host = DS.joinRelayHost();
       if (host) { $("#join-relay").hidden = false; $("#join-relay").lastElementChild.textContent = t("이 스크랩북은 개인 릴레이 {0}을(를) 씁니다", host); }
       pwInput.hidden = false;
+      if (app) $("#join-role").hidden = false;
       pwInput.focus();
       busy(false, t("연결"));
       return;
     }
     const pw = pwInput.value;
     if (!pw) return;
-    const temporary = publicBox.checked;
+    const temporary = !!publicBox && publicBox.checked;
+    const lock = (on) => { back.disabled = on; for (const i of form.querySelectorAll("#public-pc, #join-role input")) i.disabled = on; };
     // A password manager finds nothing to save: the field is emptied and gone before anything else happens.
     if (temporary) { pwInput.value = ""; pwInput.remove(); }
     // Not connected after all: the (empty) field comes back for another try.
@@ -230,13 +239,13 @@ function showWelcome(opts = {}) {
       busy(false, t("연결"));
       err(text);
     };
-    back.disabled = publicBox.disabled = true;
+    lock(true);
     busy(true, t("암호 키 만드는 중…"));
     try {
-      if (!(await DS.joinFinish(pw, { temporary }))) return retry(t("비밀번호가 틀렸습니다"));
+      if (!(await DS.joinFinish(pw, app ? { role: appRolePicked(form) } : { temporary }))) return retry(t("비밀번호가 틀렸습니다"));
       enterLibrary();
     } catch (ex) { retry(ex.message); }
-    finally { back.disabled = publicBox.disabled = false; paintPublicElsewhere(); }
+    finally { lock(false); paintPublicElsewhere(); }
   };
   if (!camera) setTimeout(() => (opts.code ? submit : input).focus(), 50);
 }
@@ -267,14 +276,15 @@ function enterLibrary() {
   const hash = location.hash;
   if (hash || location.search) history.replaceState(null, "", "/");
   if (!DESK() && !L.demo && /[#&]r=/.test(hash)) relayAcceptHash(hash).catch((e) => console.warn("relay link", e));
-  if (!L.demo) askPersistentStorage(); // (the demo keeps nothing)
+  if (!DS.isDemo()) askPersistentStorage(); // (the demo keeps nothing)
   webkitNoticeOnEnter(); // 5c-install.js: how an Apple device keeps the scrapbook, once
   if (publicPc()) publicPcUiStart();
   renderShell();
   refresh();
   if (typeof pdfPosSweepSoon === "function") pdfPosSweepSoon(); // reading positions of gone or now locked PDFs
   if (!DESK()) collapseWelcome(); // the first screen's back steps are behind the library now
-  if (L.demo) demoUiStart(); // 5j-demoui.js: the start dialog, at every start of the demo
+  if (DS.isDemo()) demoUiStart(); // 5j-demoui.js: the start dialog, at every start of the demo
+  if (APP()) return appEntered(); // 5k-app.js
   if (!L.demo && typeof lnaOnLibrary === "function") lnaOnLibrary().catch(() => {}); // direct connection card (5h-lanhelp.js)
   handleIncoming();
 }
@@ -300,8 +310,9 @@ function showOtherTab() {
 
 async function start() {
   DS.on(onSourceEvent);
-  if (DESK()) document.title = "Gleanash"; // index.html says "Gleanash Go" (the web app); the Windows window is Gleanash
+  if (NATIVE()) document.title = "Gleanash"; // index.html says "Gleanash Go" (the web app)
   if (DESK()) return deskStart(); // the desktop's start screen and window (7-desktop.js)
+  if (APP()) return appStart(); // the iPhone app's (5k-app.js)
   await rebaseHistory(); // a reload may open on one of our back steps: reach the base first
   // `/?demo`: the demo scrapbook, before any stored library is looked at; a connected one stays as it is.
   // The query goes, so a reload is the first screen (or the connected library), as for a public-PC session.
@@ -336,5 +347,5 @@ async function start() {
   enterLibrary();
 }
 
-if (!DESK()) registerServiceWorker(); // no service worker in the desktop shell (its pages are served by the shell)
+if (!NATIVE()) registerServiceWorker(); // no service worker in a native shell (it serves its pages itself)
 start();

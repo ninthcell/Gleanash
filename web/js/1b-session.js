@@ -664,7 +664,7 @@ async function addLocalFile(file, meta, prev) {
     const m = await merged(async () => { await L.store.blobs.remove(id, "original"); await L.store.blobs.remove(id, "thumb"); });
     if (m) return m;
   }
-  const fname = (file.name || "").split(/[\\/]/).pop();
+  const fname = composedName(file.name).split(/[\\/]/).pop();
   const dot = fname.lastIndexOf(".");
   let ext = dot > 0 && fname.length - dot <= 6 ? fname.slice(dot + 1).toLowerCase() : "";
   if (!ext) ext = ({ "image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp", "video/mp4": "mp4" })[file.type] || "";
@@ -679,7 +679,7 @@ async function addLocalFile(file, meta, prev) {
     Object.assign(info, { width: prev.width, height: prev.height, palette: prev.palette, palette_w: prev.palette_w, has_thumb: true });
     await L.store.blobs.put(id, "thumb", await HCrypto.sealFile(fk, id, "thumb", new Uint8Array(await prev.thumb.arrayBuffer())));
   }
-  const name = (meta.name || (dot > 0 ? fname.slice(0, dot) : fname) || "").trim() || `image-${Math.floor(now / 1000)}`;
+  const name = (composedName(meta.name) || (dot > 0 ? fname.slice(0, dot) : fname)).trim() || `image-${Math.floor(now / 1000)}`;
   // Marked only-here in the commit's own transaction (A4: a tab killed in between left
   // the original unprotected from eviction).
   await writeOps(() => HCore.call("merge.new_item", { h: libH(), clock: L.clock, now, id, name, file: info, folders: meta.folders || [], tags: meta.tags || [], url: meta.url || file.sourceUrl || "", annotation: meta.annotation || "" }), undefined, [id]);
@@ -752,6 +752,20 @@ async function addClipOf(srcId, a, b, prev) {
   }
   await refreshLib();
   return { id: out.id, existed: !!out.existed, item: itemById(followId(out.id)) };
+}
+
+/** A frame of the video entry `srcId` (a PNG Blob) as an ordinary picture named `name`, in the video's folders (so under its
+ *  lock too) and with its tags; nothing in it points to the video. {id, existed, item}; `existed`: that very picture was there. */
+async function addFrameOf(srcId, name, blob) {
+  if (!L.store || !S.lib) throw new Error(t("스크랩북이 열려 있지 않습니다"));
+  await refreshLib();
+  const from = itemById(followId(srcId));
+  if (!from) throw new Error(t("항목이 없습니다"));
+  const file = new File([blob], "frame.png", { type: "image/png" });
+  const id = await addLocalFile(file, { name, folders: [...from.folders], tags: [...from.tags] }, await makePreview(file));
+  const existed = !!L.lastAddMerged;
+  await refreshLib();
+  return { id, existed, item: itemById(followId(id)) };
 }
 
 /** The entry a clip was made from: by the record id, else by the content hash; null when it is gone. */

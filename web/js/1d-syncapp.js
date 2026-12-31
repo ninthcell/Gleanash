@@ -800,13 +800,13 @@ function syncStatusChanged() {
 // A phone stops the page when its screen turns off, and with it the sync: after a trip, the person would have to keep
 // tapping the screen until every new photo reached the PC. While originals added here are waiting and an archive is
 // connected that can take some of them, the screen is kept on (Screen Wake Lock); when the last one has gone, the
-// person is told they may close the app. Nothing on the desktop, in a browser without the API, or while paused.
+// person is told they may close the app. Nothing on the desktop, without the API, or while paused.
 const WAKE = { lock: null, asking: false, want: false, held: false };
 function syncWakeUpdate() {
-  if (DESK() || L.demo || typeof navigator === "undefined" || !navigator.wakeLock) return;
-  const st = SYNC.st, lo = L.lastLo || { pictures: 0, blocked: { n: 0 } };
+  if (DESK() || DS.isDemo() || typeof navigator === "undefined" || !navigator.wakeLock) return;
+  const lo = (NATIVE() ? DS.localOnly() : L.lastLo) || { pictures: 0, blocked: { n: 0 } };
   const n = lo.pictures || 0, blocked = (lo.blocked && lo.blocked.n) || 0;
-  const archive = !!(st && st.peers && st.peers.some((p) => p.role === "archive" && p.sync !== "hello"));
+  const archive = ((NATIVE() ? DS.sync() : SYNC.st || {}).peers || []).some((p) => p.role === "archive" && p.sync !== "hello");
   const want = n > blocked && archive && !SYNC.holdOriginals;
   WAKE.want = want;
   if (want) WAKE.held = true;
@@ -891,7 +891,7 @@ function syncRecheck() {
   return !!(SYNC.st && SYNC.st.recheck) && typeof archiveDevices === "function" && archiveDevices().length > 0;
 }
 /** The words said instead of those counts while `syncRecheck()`. */
-const recheckText = () => t("기기 연결을 끊은 뒤라 보관 PC와 다시 확인하는 중입니다. PC를 켜면 끝납니다.");
+const recheckText = () => t("기기 연결을 끊은 뒤라 보관 기기와 다시 확인하는 중입니다. 보관 기기를 켜면 끝납니다.");
 /**
  * Other devices passed on that an archive has this original (the engine's `heard_clear`): no longer shown as only
  * here. Display only: the file, the store's mark and the offers to the archives stay until an archive acknowledges it itself.
@@ -1145,11 +1145,12 @@ function syncWhereText() {
 }
 
 // ------------------------------------------------------------------ address-only items
-/** Ask a connected desktop to fill address-only items (the leader tab; a few at a time, failures wait 5 minutes). */
+/** A connected device that can download web addresses: the native app (as `fetch_url` in sync/src/machine.rs chooses). */
+const syncFetcher = () => ((SYNC.st && SYNC.st.peers) || []).some((p) => p.kind !== "web" && p.sync !== "hello");
+/** Ask a connected native app to fill address-only items (the leader tab; a few at a time, failures wait 5 minutes). */
 function syncFetchPending() {
   const eng = SYNC.engine;
-  if (!eng || !S.lib || !SYNC.st) return;
-  if (!SYNC.st.peers.some((p) => p.kind === "desktop" && p.sync !== "hello")) return;
+  if (!eng || !S.lib || !syncFetcher()) return;
   const now = Date.now();
   let busy = 0;
   for (const f of SYNC.fetching.values()) if (!f.done && !f.error) busy++;
@@ -1177,8 +1178,8 @@ function syncFetchDone(req, error) {
     syncRefindDone(tag, error);
   }
 }
-/** A paper link item's "PDF 다시 찾기": send fetch_url to the desktop (the leader tab does),
- * resolve when the desktop answers done, reject with "PDF를 찾지 못했습니다" otherwise. */
+/** A paper link item's "PDF 다시 찾기": send fetch_url to a native app (the leader tab does),
+ * resolve when it answers done, reject with "PDF를 찾지 못했습니다" otherwise. */
 function syncRefindIssue(id, url, tag) {
   const eng = SYNC.engine;
   if (!eng) return;
@@ -1197,8 +1198,7 @@ function syncRefindDone(tag, error) {
 function syncRefindPdf(id, url) {
   const fail = () => Promise.reject(new Error(t("PDF를 찾지 못했습니다")));
   if (typeof navigator !== "undefined" && navigator.onLine === false) return fail();
-  const desktop = ((SYNC.st && SYNC.st.peers) || []).some((p) => p.kind === "desktop" && p.sync !== "hello");
-  if (!desktop) return fail();
+  if (!syncFetcher()) return fail();
   const tag = ++SYNC.refindTag;
   const p = new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -1211,7 +1211,7 @@ function syncRefindPdf(id, url) {
   else syncPost({ t: "refind", tag, id, url });
   return p;
 }
-/** State of an address-only item: "fetching" (asked a desktop), "failed" (its error), or "" (waiting for a desktop). */
+/** State of an address-only item: "fetching" (asked a native app), "failed" (its error), or "" (waiting for one). */
 function syncPendingState(id) {
   const f = SYNC.fetching.get(id);
   if (!f) return "";

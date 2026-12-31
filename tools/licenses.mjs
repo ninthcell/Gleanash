@@ -4,8 +4,8 @@
 //   node tools/licenses.mjs --check   exit 1 when that file is not what this script would write now, or a
 //                                     shipped crate has a licence we do not allow (GPL family and the like)
 //
-// What ships: the Rust crates the desktop app (`gleanash-desktop`, Windows and macOS) and the web app's core
-// (`gleanash-wasm`, wasm32) are built from, through normal dependencies only (build and dev dependencies are not in
+// What ships: the Rust crates the desktop app (`gleanash-desktop`, Windows and macOS), the iPhone app (`gleanash-mobile`) and
+// the web app's core (`gleanash-wasm`, wasm32) are built from, through normal dependencies only (build and dev dependencies are not in
 // the program), read from `cargo metadata --locked`; plus the JavaScript we vendor (`web/vendor/`). Each crate's own
 // licence files (LICENSE*, COPYING*, NOTICE*) are copied word for word, so its copyright lines are kept; identical texts
 // are stored once. A crate without such a file gets the standard text of its licence (`tools/licenses/`).
@@ -26,6 +26,7 @@ const STD = path.join(ROOT, "tools", "licenses");
 /** The programs we ship and the targets each is built for. */
 const ROOTS = [
   { pkg: "gleanash-desktop", targets: ["x86_64-pc-windows-msvc", "aarch64-apple-darwin"] },
+  { pkg: "gleanash-mobile", targets: ["aarch64-apple-ios"] },
   { pkg: "gleanash-wasm", targets: ["wasm32-unknown-unknown"] },
 ];
 

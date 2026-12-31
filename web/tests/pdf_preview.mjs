@@ -9,7 +9,8 @@
 //  3. a second browser joins the library through the relay: the record and its preview reach the other
 //     device, whose card shows the preview
 //  4. a broken PDF and a password-protected PDF: one attempt each, remembered with the reason, no
-//     retry, and the card keeps its PDF badge and placeholder
+//     retry, and the card keeps its PDF badge and placeholder; one whose reader never answers is given
+//     up after a while, and the next PDF gets its preview
 // Screenshots: `--shots=<dir>`.
 //
 //   node web/tests/pdf_preview.mjs [browser.exe] [--port 20945] [--shots=dir]
@@ -54,8 +55,8 @@ const streamObj = (bytes, extra = "") => {
 };
 
 /** One letter-size page with a red field and black text: easy to recognise in the preview. */
-function samplePdf() {
-  const content = "0.92 0.18 0.18 rg 36 36 540 720 re f\n0 0 0 rg\nBT /F1 36 Tf 72 700 Td (PDF preview) Tj ET\n";
+function samplePdf(text = "PDF preview") {
+  const content = `0.92 0.18 0.18 rg 36 36 540 720 re f\n0 0 0 rg\nBT /F1 36 Tf 72 700 Td (${text}) Tj ET\n`;
   return buildPdf([
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
@@ -112,6 +113,8 @@ const profiles = [];
 const newBrowser = async () => { const br = await browser({ exe: EXE, profile: fs.mkdtempSync(path.join(tmp, "profile-")), base: srv.base }); profiles.push(br); return br; };
 const B64 = {
   sample: samplePdf().toString("base64"),
+  silent: samplePdf("No answer").toString("base64"),
+  next: samplePdf("The next one").toString("base64"),
   password: passwordPdf().toString("base64"),
   broken: brokenPdf().toString("base64"),
 };
@@ -272,7 +275,19 @@ try {
   check(locked && locked.has_thumb === false && /password/.test(locked.why), "the locked PDF says it needs a password, no preview", locked);
   check(locked && locked.calls === 3 && locked.after === 3, "asking again does not try the locked PDF again", locked && { calls: locked.calls, after: locked.after });
   check(locked && locked.ph && locked.badge === "PDF" && locked.open === 0, "its card stays the PDF placeholder with the badge; its frame is closed", locked);
-  check(await a.js(`!VP.busy && VP.queue.length === 0`), "the queue is idle");
+
+  // (a reader that never says it is ready, for this one PDF)
+  await a.js(`VP.pdfMs = 1500; window.__closed = 0; const __counted = window.pdfOpen;
+    window.pdfOpen = () => { window.pdfOpen = __counted; return { ready: new Promise(() => {}), thumbSize: () => new Promise(() => {}), close: () => { window.__closed++; } }; }; true`);
+  const silentId = await addPdf("silent.pdf", B64.silent);
+  check(await a.until(`VP.busy`, 10000), "a PDF whose reader never answers is tried");
+  const nextId = await addPdf("next.pdf", B64.next);
+  check(await a.until(`VP.failed.has(${J(silentId)})`, 15000), "…and given up after its time");
+  const silent = await a.js(`({ why: videoPreviewWhy(${J(silentId)}), closed: window.__closed })`);
+  check(silent && silent.why === "pdf: timeout" && silent.closed === 1, "with the reason; its frame is closed", silent);
+  await a.js(`VP.pdfMs = 60000; true`);
+  check(await a.until(`itemById(${J(nextId)}).has_thumb === true`, 60000), "the PDF behind it gets its preview");
+  check(await a.until(`!VP.busy && VP.queue.length === 0`, 10000), "the queue is idle");
   const cspA = await a.js(`JSON.stringify(window.__csp || [])`);
   check(cspA === "[]" && !a.errors.length, "no CSP violations or page errors", { csp: cspA, errors: a.errors });
 } catch (e) {

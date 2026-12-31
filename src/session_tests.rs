@@ -594,7 +594,7 @@ fn join_after_a_password_change_past_epoch_0() {
     a.disconnect(a.removal_targets(&c.member_file().me(), true)).unwrap();
     a.change_password(old_pw, new_pw).unwrap();
     assert_eq!(a.store().keys().unwrap().e, 1, "the bundle's base is epoch 1");
-    let try_join = |pw: &str| join(&t.lib("b-app"), &t.lib("b"), "", false, "AAAA-BBBB-CCCC", pw, Some(offer_member(&a)), None);
+    let try_join = |pw: &str| join(&t.lib("b-app"), &t.lib("b"), "", false, "AAAA-BBBB-CCCC", pw, None, Some(offer_member(&a)), None);
     assert!(matches!(try_join(old_pw), Opened::JoinPassword(..)), "the old password is refused");
     let b = match try_join(new_pw) {
         Opened::Ready(b) => b,

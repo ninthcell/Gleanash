@@ -181,7 +181,9 @@ const browsers = [], profiles = [];
 const newBrowser = async () => { const pr = fs.mkdtempSync(path.join(tmp, "profile-")); profiles.push(pr); const b = await browser({ exe: EXE, profile: pr, base: srv.base }); browsers.push(b); return b; };
 const bState = (tab) => tab.js(`(() => { const i = L.store.info(); return { v: JSON.stringify(i.v), digest: i.digest, n: S.lib ? S.lib.items.length : -1, device: i.device }; })()`);
 const pState = async (p) => { const s = await p.status(); return { v: JSON.stringify(s.v), digest: s.digest, s }; };
-async function converged(tab, p, ms = 60000) {
+// (Up to two minutes: a record is journaled on both sides before it counts, and a flush that takes a millisecond alone
+// took seconds while other tests wrote to the same drive. It returns as soon as the two are equal.)
+async function converged(tab, p, ms = 120000) {
   return until(async () => { const [a, b] = [await bState(tab), await pState(p)]; return a && a.v === b.v && a.digest === b.digest; }, ms, 150);
 }
 async function convergedTabs(t1, t2, ms = 60000) {
@@ -198,19 +200,30 @@ const thumbsHere = (tab) => tab.js(`L.store.blobs.all().then((l) => l.filter((m)
 // each call is answered within 60 s (cdp.mjs), and 200 MB takes longer than that on a loaded machine or a drive that
 // flushes slowly (every received piece is one strict transaction).
 const askOriginal = (id) => `window.__dl = { done: false, ms: 0 }; { const d = window.__dl, t0 = performance.now(); syncFetchOriginal(itemById(${JSON.stringify(id)})).then(() => { d.ms = performance.now() - t0; d.done = true; }); }`;
-/** Wait for transfers as long as they make progress (`look()` → {done, got: a count that grows while they do}): false once it did not for `stallMs`. */
-async function whileArriving(look, stallMs = 60000) {
-  let got = 0, since = Date.now();
+/**
+ * Wait for transfers as long as they make progress (`look()` → {done, got: a count that grows while they do, finishing}):
+ * false once it did not for `stallMs`. After the last byte a download is finished (`finishPart`, web/js/1a-store.js: the pieces are
+ * copied into the file, the file is checked with its key, then the record says it is here): `got` stands still for that
+ * time, and for 200 MB that was over a minute while other tests flushed the same drive. So while `finishing` says how
+ * many downloads are in that step, the step gets `finishMs` instead, counted from when it began.
+ */
+async function whileArriving(look, stallMs = 60000, finishMs = 300000) {
+  let got = 0, since = Date.now(), fin = 0;
   for (;;) {
     const s = await look();
     if (s && s.done === true) return true;
-    if (s && s.got > got) { got = s.got; since = Date.now(); }
-    else if (Date.now() - since > stallMs) { console.log(`    no progress for ${stallMs / 1000} s (at ${got})`, JSON.stringify(s)); return false; }
+    const f = (s && s.finishing) || 0;
+    if (s && (s.got > got || f !== fin)) { got = Math.max(got, s.got); fin = f; since = Date.now(); }
+    else if (Date.now() - since > (f ? finishMs : stallMs)) { console.log(`    no progress for ${Math.round((Date.now() - since) / 1000)} s (at ${got}${f ? ", being finished" : ""})`, JSON.stringify(s)); return false; }
     await wait(200);
   }
 }
+/** How many downloads the tab's engine is finishing now (`ids`: only these; all without). */
+const finishingJs = (ids) => `(SYNC.engine ? SYNC.engine.finishing : [])${ids ? `.filter((k) => ${JSON.stringify(ids.map((id) => id + "/original"))}.includes(k))` : ""}.length`;
+/** The steps of the store's last finish, in ms from its start (`copied`, `checked`, `stored`: those it got through). */
+const lastFinish = (tab) => tab.js(`L.store.blobs.lastFinish ? { ...L.store.blobs.lastFinish, now: Math.round(performance.now() - L.store.blobs.lastFinish.t0), t0: undefined } : null`);
 /** The original asked with `askOriginal` is stored here. */
-const stored = (tab, id) => whileArriving(() => tab.js(`L.store.blobs.meta(${JSON.stringify(id)}, "original").then((m) => ({ done: window.__dl.done, got: (m && m.got) || 0 }))`));
+const stored = (tab, id) => whileArriving(() => tab.js(`L.store.blobs.meta(${JSON.stringify(id)}, "original").then((m) => ({ done: window.__dl.done, got: (m && m.got) || 0, finishing: ${finishingJs([id])} }))`));
 
 let A, a, P;
 try {
@@ -251,7 +264,7 @@ try {
     const [e1, e2] = [PICS[0], PICS[1]];
     const tA = Date.now();
     await a.js(`patchItem(${JSON.stringify(e1)}, { name: "from the browser", star: 3 })`);
-    check(await converged(a, P, 30000), "browser edit reached the peer (vectors + checksums equal)");
+    check(await converged(a, P), "browser edit reached the peer (vectors + checksums equal)");
     T["browser → peer edit"] = Date.now() - tA;
     const tB = Date.now();
     await peerEdit(P, [e2], { name: "from the desktop", tags: ["desk"] });
@@ -259,7 +272,7 @@ try {
     T["peer → browser edit"] = Date.now() - tB;
     // Concurrent edits of the same item: both sides end equal.
     await Promise.all([a.js(`patchItem(${JSON.stringify(e1)}, { annotation: "note A" })`), peerEdit(P, [e1], { annotation: "note B", star: 5 })]);
-    check(await converged(a, P, 30000), "concurrent edits of one item converge");
+    check(await converged(a, P), "concurrent edits of one item converge");
     const x = await a.js(`(() => { const x = itemById(${JSON.stringify(e1)}); return { n: x.name, a: x.annotation, s: x.star }; })()`);
     check(x.n === "from the browser" && ["note A", "note B"].includes(x.a), "merged item (field by field)", x);
     // "Compare again" (the sheet's button): a new machine and new sessions, hello and checksums again.
@@ -295,13 +308,15 @@ try {
     await P.cmd({ cmd: "blob", id, kind: "original", path: tmpFile(sealed) });
     await P.cmd({ cmd: "blob", id, kind: "thumb", path: tmpFile(await HCrypto.sealFile(fk, id, "thumb", png(64, 48, [30, 60, 90]))) });
     await P.cmd({ cmd: "commit", ops: [await itemOp(id, "big file", { ext: "bin", mime: "application/octet-stream", size: n, added: Date.now(), fk, ch, has_thumb: true })] });
-    check(await converged(a, P, 30000), "the large original's record reached the browser");
+    check(await converged(a, P), "the large original's record reached the browser");
     check(await a.until(`SYNC.st && SYNC.st.peers.some((p) => p.path === "direct")`, 30000), "a direct path is up for the large original", await syncSt(a));
     const t0 = Date.now();
     await a.js(`(async () => { await refreshLib(); ${askOriginal(id)} return true; })()`);
     const got = await stored(a, id);
     T[`${MB} MB original fetched`] = Date.now() - t0;
-    check(got, `the ${MB} MB original arrived (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+    T[`${MB} MB original: finished (copied into the file, checked, recorded) in`] = ((await lastFinish(a)) || {}).stored || 0;
+    // (when it did not: is the peer still there, what did it say last, what does the tab's engine see)
+    check(got, `the ${MB} MB original arrived (${((Date.now() - t0) / 1000).toFixed(1)} s)`, got ? undefined : { peerExit: P.p.exitCode, peerSaid: P.errLog.slice(-3), finish: await lastFinish(a), sync: await syncSt(a) });
     const r = await a.js(`(async () => { const src = await L.store.blobs.source(${JSON.stringify(id)}, "original"); const m = await L.store.blobs.meta(${JSON.stringify(id)}, "original");
       const rd = await HCrypto.openFileReader(${JSON.stringify(fk)}, ${JSON.stringify(id)}, "original", src); const h = HCrypto.sha256(); const t = performance.now(); await rd.copyTo(async (p) => h.update(p));
       const b = await rd.readRange(${n - 5000}, 8); return { where: m.where, size: m.size, ch: HCrypto.b64e(h.digest()), ms: performance.now() - t, tail: Array.from(b) }; })()`);
@@ -320,7 +335,7 @@ try {
     await P.cmd({ cmd: "blob", id: id2, kind: "original", path: tmpFile(sealed2) });
     await P.cmd({ cmd: "blob", id: id2, kind: "thumb", path: tmpFile(await HCrypto.sealFile(fk2, id2, "thumb", png(64, 48, [30, 60, 90]))) });
     await P.cmd({ cmd: "commit", ops: [await itemOp(id2, "big file 2", { ext: "bin", mime: "application/octet-stream", size: n, added: Date.now(), fk: fk2, ch: ch2, has_thumb: true })] });
-    check(await converged(a, P, 30000), "the second large original's record reached the browser");
+    check(await converged(a, P), "the second large original's record reached the browser");
     // Three steps: the range while it is arriving (in the page, so nothing comes between the stream URL and the read),
     // the wait for the download (from here), then what is left once it is stored.
     const early = await a.js(`(async () => {
@@ -379,7 +394,7 @@ try {
       await P.cmd({ cmd: "commit", ops: [await itemOp(id, `focus video ${k}`, { ext: "mp4", mime: "video/mp4", size: n, added: base + k, fk, ch: crypto.createHash("sha256").update(plain).digest("base64"), has_thumb: true })] });
       vids.push({ id, head: Array.from(plain.subarray(0, 8)) });
     }
-    check(await converged(a, P, 30000), "the three videos' records reached the browser");
+    check(await converged(a, P), "the three videos' records reached the browser");
     await a.js(`refreshLib()`);
     // Every received piece waits a little, so the first one cannot end before the third has been asked for.
     await a.js(`{ const f = L.store.blobs.appendPart.bind(L.store.blobs); L.store.blobs.__appendPart = f; L.store.blobs.appendPart = async (...x) => { await new Promise((r) => setTimeout(r, 8)); return f(...x); }; true }`);
@@ -417,7 +432,7 @@ try {
     // Closing the viewer does not stop the others: all three are stored in the end (background).
     await a.js(`closeAll()`);
     check(await a.until(`SYNC.focus === null`, 5000), "viewer closed: nothing on screen is told to the engine", await a.js(`SYNC.focus`));
-    const all = async () => { await watch(); let got = 0; for (const v of order) got += ((await meta(v.id)) || {}).got || 0; return { done: order.every((v) => done[v.id] !== undefined), got }; };
+    const all = async () => { await watch(); let got = 0; for (const v of order) got += ((await meta(v.id)) || {}).got || 0; return { done: order.every((v) => done[v.id] !== undefined), got, finishing: await a.js(finishingJs()) }; };
     check(await whileArriving(all), "all three videos are stored in the end (the ones left behind keep coming)", { first, done });
     await a.js(`{ L.store.blobs.appendPart = L.store.blobs.__appendPart; true }`);
 
@@ -442,7 +457,7 @@ try {
     await P.cmd({ cmd: "blob", id, kind: "original", path: tmpFile(await HCrypto.sealFile(fk, id, "original", plain)) });
     await P.cmd({ cmd: "blob", id, kind: "thumb", path: tmpFile(await HCrypto.sealFile(fk, id, "thumb", png(64, 48, [90, 90, 30]))) });
     await P.cmd({ cmd: "commit", ops: [await itemOp(id, "idle video", { ext: "mp4", mime: "video/mp4", size: n, added: Date.now() + 8e6, fk, ch: crypto.createHash("sha256").update(plain).digest("base64"), has_thumb: true })] });
-    check(await converged(a, P, 30000), "its record reached the browser");
+    check(await converged(a, P), "its record reached the browser");
     await a.js(`refreshLib()`);
     // Slow pieces (the download takes seconds), and what the viewer gets when it asks for a stream of the arriving file.
     await a.js(`{ const f = L.store.blobs.__appendPart; L.store.blobs.appendPart = async (...x) => { await new Promise((r) => setTimeout(r, 8)); return f.apply(L.store.blobs, x); };
@@ -480,7 +495,7 @@ try {
       pair.push(id);
     }
     const [X, Y] = pair;
-    check(await converged(a, P, 30000), "the two originals' records reached the browser");
+    check(await converged(a, P), "the two originals' records reached the browser");
     await a.js(`refreshLib()`);
     await a.js(`{ const B = L.store.blobs, f = B.finishPart; B.__finishPart = f; const F = window.__fin = { started: 0, ended: 0, release: null, yFirst: 0, haves: [] };
       B.finishPart = async function (id, ...x) { if (id !== ${J(X)}) return f.call(B, id, ...x); F.started = performance.now(); await new Promise((r) => { F.release = r; setTimeout(r, 30000); }); try { return await f.call(B, id, ...x); } finally { F.ended = performance.now(); } };
@@ -537,7 +552,7 @@ try {
     console.log("5: tab closed mid-transfer, reopened: the download resumes");
     const [big] = await peerPictures(P, 1, { w: 1450, h: 1450, noise: true, name: "big" });
     const size = (await P.status()) && fs.statSync(path.join(tmp, "f" + fileSeq)).size;
-    check(await converged(a, P, 30000), `a ${(size / 1048576).toFixed(1)} MB original on the peer`);
+    check(await converged(a, P), `a ${(size / 1048576).toFixed(1)} MB original on the peer`);
     // Every received piece waits 15 ms in this tab before it is written (the engine awaits its
     // writes, so the transfer slows to match): the poll below finds the download in progress
     // however fast the machine is. The reopened tab has no such delay.
@@ -599,7 +614,7 @@ try {
     await a.go("/");
     check(await a.until(`!!S.lib && !!SYNC.engine`, 30000), "reopened");
     const t0 = Date.now();
-    check(await converged(a, P, 60000), "converged after a long absence", await syncSt(a));
+    check(await converged(a, P), "converged after a long absence", await syncSt(a));
     T["full reconcile after absence"] = Date.now() - t0;
     // The status the page holds follows the replica a moment later: wait for the counter.
     const st = await until(async () => { const x = await syncSt(a); return x && x.stats.fulls_in >= 1 && x; }, 15000) || await syncSt(a);
@@ -636,7 +651,7 @@ try {
     // Opening a big original that is only on the peer: waits for a direct path,
     // and there is no "send anyway" button to override that.
     const [far] = await peerPictures(P, 1, { w: 2000, h: 2000, noise: true, name: "far" });
-    check(await converged(a, P, 30000), "a > 10 MiB original on the peer");
+    check(await converged(a, P), "a > 10 MiB original on the peer");
     await a.js(`openViewer(S.list.findIndex((i) => i.id === ${JSON.stringify(far)}))`);
     check(await a.until(`(() => { const s = document.querySelector(".viewer .vstate"); return s && s.dataset.state === "direct" && !s.querySelector("[data-anyway]"); })()`, 10000), "viewer: waiting for a direct connection, with no relay override", await a.js(`(document.querySelector(".viewer .vstate") || {}).outerHTML`));
     await wait(2000);
@@ -697,7 +712,7 @@ try {
     await a.js(`patchItem(${JSON.stringify(PICS[6])}, { name: "while the relay was down" })`);
     const t0 = Date.now();
     relay = await startRelay({ port: PORT });
-    check(await converged(a, P, 60000), "relay back: both reconnected and the edit made meanwhile arrived");
+    check(await converged(a, P), "relay back: both reconnected and the edit made meanwhile arrived");
     T["relay restart → converged"] = Date.now() - t0;
   }
 
@@ -710,7 +725,7 @@ try {
     await a.js(`patchItem(${JSON.stringify(PICS[7])}, { name: "made offline" })`);
     const t0 = Date.now();
     relay = await startRelay({ port: PORT });
-    check(await converged(a, P, 60000), "relay up: connected by itself and synced the offline edit");
+    check(await converged(a, P), "relay up: connected by itself and synced the offline edit");
     T["offline start → synced"] = Date.now() - t0;
     check(await a.until(`document.querySelector("#b-sync").dataset.state === "ok"`, 15000), "indicator: in sync", await a.js(`document.querySelector("#b-sync").dataset.state`));
   }
@@ -741,7 +756,7 @@ try {
       const ch = crypto.createHash("sha256").update(plain).digest("base64");
       if (peerHas) await P.cmd({ cmd: "blob", id, kind: "original", path: tmpFile(await HCrypto.sealFile(fk, id, "original", plain)) });
       await P.cmd({ cmd: "commit", ops: [await itemOp(id, name, { ext: "png", mime: "image/png", size: n, added: Date.now() + 9e6 + k, fk, ch, has_thumb: false })] });
-      check(await converged(a, P, 60000), `${name}: the record reached the browser`);
+      check(await converged(a, P), `${name}: the record reached the browser`);
       check(await a.until(`!!S.lib.item(${J(id)}) && S.lib.item(${J(id)}).ch === ${J(ch)}`, 30000), `${name}: shown, with its content hash`);
       check(!(await a.js(`L.store.blobs.has(${J(id)}, "original")`)), `${name}: no original on this device`);
       return { id, fk, ch, n };

@@ -26,6 +26,8 @@ tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
 gleanash = { path = ".." }
+# The `gl://` protocol and the page's rules, shared with the mobile shell.
+gleanash-shell = { path = "../shell" }
 gleanash-store = { path = "../store" }
 # custom-protocol: serve the embedded pages (no dev server, also in debug builds).
 tauri = { version = "2.13", features = ["tray-icon", "image-png", "custom-protocol"] }

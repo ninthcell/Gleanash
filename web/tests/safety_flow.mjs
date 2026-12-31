@@ -513,7 +513,7 @@ try {
   check(await t.js(`!document.querySelector("#dev-local-blocked")`), "nothing held back by the tunnel: no such line");
   await t.js(`(() => { DS.localOnly = () => ({ pictures: 3, edits: 0, addresses: 0, writes: 0, total: 3, blocked: { n: 2, bytes: 30 * 1048576 } }); openDevices(); return true; })()`);
   check(await t.until(`!!document.querySelector("#dev-local-blocked")`, 5000), "held back by the tunnel: the device list says it moves only on the same Wi-Fi");
-  check(await t.js(`document.querySelector("#dev-local-blocked").textContent.startsWith(t("큰 동영상 {0}개({1})는 PC와 같은 Wi-Fi에 있을 때만 넘어갑니다", 2, fmtSize(30 * 1048576)))`), "with the count and the size", await t.js(`document.querySelector("#dev-local-blocked").textContent`));
+  check(await t.js(`document.querySelector("#dev-local-blocked").textContent.startsWith(t("큰 동영상 {0}개({1})는 보관 기기와 같은 Wi-Fi에 있을 때만 넘어갑니다", 2, fmtSize(30 * 1048576)))`), "with the count and the size", await t.js(`document.querySelector("#dev-local-blocked").textContent`));
   await t.js(`document.querySelector("#dev-blocked-help").click()`);
   check(await t.until(`!!document.querySelector("#lan-help")`, 5000), "the line leads to the direct-connection help");
   await t.js(`closeAll()`);

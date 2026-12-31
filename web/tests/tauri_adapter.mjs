@@ -473,6 +473,8 @@ check("device list: `temp` of the dispatcher's rows (0 without it)", drows.find(
     const ok = (result) => ({ v: 1, id: env.id, ok: true, result });
     if (env.cmd === "add_clip") return ok({ id: "clip1", existed: !!env.src.startsWith("again") });
     if (env.cmd === "item" && env.id === "clip1") return ok(wireItem("clip1", { file: false, clip: { src: "vid1", sch: "h", a: 3000, b: 8000 } }));
+    if (env.cmd === "add_frame") return ok({ id: "frame1", existed: false });
+    if (env.cmd === "item" && env.id === "frame1") return ok(wireItem("frame1", { ext: "png", mime: "image/png" }));
     if (env.cmd === "item" && env.id === "vid1") return ok(wireItem("vid1"));
     if (env.cmd === "original_of") return ok(env.id === "clip1" ? wireItem("vid1") : null);
     if (env.cmd === "clips_of") return ok({ count: 1, ids: ["clipX"] });
@@ -487,11 +489,28 @@ check("device list: `temp` of the dispatcher's rows (0 without it)", drows.find(
   await src.addClip("vid1", 3000, 8000, null);
   check("addClip: no frame, no `preview` field", !("preview" in sent.filter((e) => e.cmd === "add_clip").pop()));
   check("addClip: `existed` comes through", (await src.addClip("again1", 3000, 8000, null)).existed === true);
+  const f = await src.addFrame("vid1", "vid1 0:03.2", new Blob([new Uint8Array([1, 2, 3, 4])]));
+  const fenv = sent.filter((e) => e.cmd === "add_frame").pop();
+  check("addFrame: the command carries the video, the name and the picture as base64; the answer has the new item", fenv && fenv.src === "vid1" && fenv.name === "vid1 0:03.2" && fenv.data === "AQIDBA==" && f.id === "frame1" && !f.existed && f.item && f.item.file && !f.item.clip, { fenv, f });
   const o = await src.originalOf(r.item);
   check("originalOf: the entry the core finds (`original_of`, by `src`, then by the content hash)", o && o.id === "vid1" && !o.clip && sent.some((e) => e.cmd === "original_of" && e.id === "clip1"), o);
   check("originalOf: null when it is gone", (await src.originalOf({ id: "orphan", clip: { src: "gone", a: 0, b: 1000 } })) === null);
   check("clipsOf: ids go as `ids`, null means the trash", JSON.stringify(await src.clipsOf(["vid1"])) === '["clipX"]' && sent.filter((e) => e.cmd === "clips_of").pop().ids[0] === "vid1" && (await src.clipsOf(null)) && sent.filter((e) => e.cmd === "clips_of").pop().trash === true);
   transport.call = real;
+}
+// What an event brings while everything is being asked for is newer than the answers that are on their way.
+{
+  const real = transport.call, before = src.folders().map((f) => f.id), n = sent.length;
+  let answer = null;
+  const held = new Promise((r) => { answer = r; });
+  transport.call = async (env) => { const a = await real(env); if (env.cmd !== "status") await held; return a; };
+  const loaded = src.loadAll();
+  for (let i = 0; i < 200 && !sent.slice(n).some((e) => e.cmd === "folders"); i++) await sleep(5);
+  emit("gl:event", { v: 1, ev: "library", rev: 99, items: [], folders: [{ id: "newer", name: "newer", parent: null, locked: false, open: false }] });
+  answer();
+  await loaded;
+  transport.call = real;
+  check("loading: folders that came meanwhile stay, the rest is as answered", !before.includes("newer") && stable(src.folders().map((f) => f.id)) === '["newer"]' && src.name() === "Recorded" && typeof src.counts().all === "number", src.folders());
 }
 emit("gl:event", { v: 1, ev: "closed" });
 check("closed: not ready, the cache dropped", !src.ready() && !src.get(REC.ids[1]));

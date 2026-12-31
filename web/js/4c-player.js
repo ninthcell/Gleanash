@@ -15,7 +15,7 @@
 //                                  an end past which a zoomed bar has a handle
 //         .vb-knob                 the playing position (a vertical line)
 //     .vb-extra                    between the scrub bar and the mute button: button.vb-rate (the speed, "1×"), button.vb-loop
-//                                  (loop toggle)
+//                                  (loop toggle); the viewer adds button.vb-frame (save the frame on screen) after them
 //     vb-cap                      the range's capsule, `.on` while the loop is on and the range is not the whole video:
 //                                  button.vb-reset (↺) and .vb-clip (an EMPTY slot: C4's "add clip" button goes in here). It is
 //                                  not in the bar's row, so that the scrub bar is as wide with it as without: it floats right of

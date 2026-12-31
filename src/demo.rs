@@ -500,7 +500,7 @@ pub fn run(d: &Arc<Mutex<Demo>>, job: Job, send: &dyn Fn(Reply)) {
             }
             g.changed();
             send(Reply::Added(ids));
-            send(Reply::Changed(Ok(trf!("{0}개를 추가했습니다 (데모: 이 컴퓨터에만 임시 저장)", n))));
+            send(Reply::Changed(Ok(trf!("{0}개를 추가했습니다 (데모: 이 기기에만 임시 저장)", n))));
         }
         Job::Copy(items) => {
             drop(g);

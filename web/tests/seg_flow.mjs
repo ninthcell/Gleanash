@@ -275,11 +275,13 @@ try {
     await wait(500);
 
     // ---------------------------------------------------------------- 4b. a video starts while its pieces are still being written
+    // (These scenes write a whole video piece by piece, every piece a durable transaction, inside one page script: `long`,
+    // not `js`. With other tests flushing the same drive one of them ran past the 60 s a single call gets.)
     console.log("4b: <video> plays through the service worker while the file is still arriving");
     await a.js(`window.__part = {
       take: async (id) => { const B = L.store.blobs, m = await B.meta(id, "original"); const b = await B.readRange(id, "original", 0, m.size); await B.remove(id, "original"); return b; },
     }; true`);
-    const live = await a.js(`(async () => {
+    const live = await a.long(`(async () => {
       const id = ${JSON.stringify(vid)}, B = L.store.blobs, it = itemById(id);
       const sealed = await __part.take(id), total = sealed.length, STEP = 131072;
       const n = Math.ceil(total / STEP), delay = Math.max(8, Math.min(80, 8000 / n));
@@ -336,7 +338,7 @@ try {
       const video = await waitFor(() => document.querySelector(".viewer video[data-orig]"));
       ${PAGE_WAITS}
     `;
-    const vd1 = await a.js(`(async () => { ${viewerSetup}
+    const vd1 = await a.long(`(async () => { ${viewerSetup}
       const out = { total };
       const n = Math.ceil(total / STEP), delay = Math.max(8, Math.min(80, 8000 / n));
       const writer = (async () => { while (at < total) { await put(at + STEP); on("fetching", { done: at, total }); await sleep(delay); } })();
@@ -364,7 +366,7 @@ try {
 
     // A partial file made again while a request waits: the <video> errors, the viewer goes back to waiting
     // for the whole file (no error shown) and plays it once stored.
-    const vd2 = await a.js(`(async () => { ${viewerSetup}
+    const vd2 = await a.long(`(async () => { ${viewerSetup}
       const out = { total };
       out.early = !!(await waitFor(() => video.src.includes("/__orig/") && video.readyState >= 2));
       out.src0 = video.src;
@@ -440,7 +442,7 @@ try {
       const delta = () => Object.fromEntries(Object.entries(RANGE.counters).map(([k, v]) => [k, v - c0[k]]));
     `;
     // (1) the range arrives: the first frame shows before the file is complete; after it is stored the video goes on
-    const re1 = await a.js(`(async () => { ${rangeSetup("serve")}
+    const re1 = await a.long(`(async () => { ${rangeSetup("serve")}
       const out = { total };
       stopAt = 8 * 1048576; // the download stops here until playback has moved: it did so on what had arrived, however long it took
       const wr = writer();
@@ -474,7 +476,7 @@ try {
     R.rangeEarly = re1;
 
     // (2) a damaged range: the stream ends in an error, nothing is quarantined, the viewer plays the finished file once stored
-    const re2 = await a.js(`(async () => { ${rangeSetup("damage")}
+    const re2 = await a.long(`(async () => { ${rangeSetup("damage")}
       const out = { total };
       const wr = writer();
       out.started = !!(await waitFor(() => RANGE.counters.asked > c0.asked)); // the early stream asked for its range (then it fails within a few ms)
@@ -498,7 +500,7 @@ try {
     check(re2 && re2.verdict === "unknown" && re2.replayed && re2.w === 1280 && !re2.err && !re2.notice, "once stored the video plays from the finished file, no error shown", re2);
 
     // (3) range_failed: as before the change: the video plays once the file is stored, a failed range is not asked again
-    const re3 = await a.js(`(async () => { ${rangeSetup("fail", true)}
+    const re3 = await a.long(`(async () => { ${rangeSetup("fail", true)}
       const out = { total };
       const wr = writer();
       await sleep(4000);
@@ -639,7 +641,7 @@ try {
   // ---------------------------------------------------------------- 4c. a partial file made again, and a damaged segment, end the stream
   console.log("4c: a partial file made again, and a damaged segment, end the stream in an error");
   {
-    const bad = await a.js(`(async () => {
+    const bad = await a.long(`(async () => {
       const B = L.store.blobs, out = {};
       const plain = new Uint8Array(1500000); for (let i = 0; i < plain.length; i++) plain[i] = ((i * 2654435761) >>> 13) & 255;
       const id = await addLocalFile(new File([plain], "arriving.bin", { type: "application/octet-stream" }), {}, null);

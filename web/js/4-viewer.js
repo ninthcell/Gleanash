@@ -141,23 +141,23 @@ function openViewer(index, opts = {}) {
     <button class="pill photo v-orig" id="v-orig" type="button" hidden></button>
     <div class="v-src" id="v-src"></div>
     <div class="v-pdf" id="v-pdf" hidden>
-      <label class="v-pdf-page"><input id="v-pdf-page" type="number" min="1" value="1" inputmode="numeric" aria-label="${t("쪽")}"><span aria-hidden="true">/</span><span id="v-pdf-total">0</span></label>
-      <span class="sp"></span>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-find" type="button" aria-label="${t("찾기")}" title="${t("찾기")}">${ico("search")}</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-toc" type="button" aria-label="${t("목차")}" title="${t("목차")}" hidden>${ico("toc")}</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-out" type="button" aria-label="${t("축소")}" title="${t("축소")}">${ico("minus")}</button>
-      <button class="pill photo v-pdf-pct" id="v-pdf-pct" type="button" aria-label="${t("맞추기")}" title="${t("맞추기")}">100%</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-in" type="button" aria-label="${t("확대")}" title="${t("확대")}">${ico("plus")}</button>
+      <label class="v-pdf-page"><input id="v-pdf-page" type="number" min="1" value="1" inputmode="numeric" aria-label="${t("쪽")}"><span class="v-pdf-of" aria-hidden="true">/</span><span id="v-pdf-total">0</span></label>
+      <button class="v-pdf-b st" id="v-pdf-find" type="button" aria-label="${t("찾기")}" title="${t("찾기")}">${ico("search")}</button>
+      <button class="v-pdf-b st" id="v-pdf-toc" type="button" aria-label="${t("목차")}" title="${t("목차")}" hidden>${ico("toc")}</button>
+      <span class="v-pdf-sep" aria-hidden="true"></span>
+      <button class="v-pdf-b st" id="v-pdf-out" type="button" aria-label="${t("축소")}" title="${t("축소")}">${ico("minus")}</button>
+      <button class="v-pdf-pct st" id="v-pdf-pct" type="button" aria-label="${t("맞추기")}" title="${t("맞추기")}">100%</button>
+      <button class="v-pdf-b st" id="v-pdf-in" type="button" aria-label="${t("확대")}" title="${t("확대")}">${ico("plus")}</button>
     </div>
     <div class="v-pdf-find" id="v-pdf-findbar" hidden>
       <input id="v-pdf-fq" type="text" maxlength="200" autocomplete="off" spellcheck="false" inputmode="search" placeholder="${t("찾을 내용")}" aria-label="${t("찾기")}">
       <span class="v-pdf-fcount" id="v-pdf-fcount" aria-live="polite"></span>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-fprev" type="button" aria-label="${t("이전")}" title="${t("이전")}">${ico("back")}</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-fnext" type="button" aria-label="${t("다음")}" title="${t("다음")}">${ico("chev")}</button>
-      <button class="rbtn photo st v-pdf-b" id="v-pdf-fclose" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button>
+      <button class="v-pdf-b st" id="v-pdf-fprev" type="button" aria-label="${t("이전")}" title="${t("이전")}">${ico("back")}</button>
+      <button class="v-pdf-b st" id="v-pdf-fnext" type="button" aria-label="${t("다음")}" title="${t("다음")}">${ico("chev")}</button>
+      <button class="v-pdf-b st" id="v-pdf-fclose" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button>
     </div>
     <aside class="v-pdf-toc" id="v-pdf-tocpanel" hidden aria-label="${t("목차")}">
-      <div class="v-pdf-toc-h"><b>${t("목차")}</b><button class="rbtn photo st v-pdf-b" id="v-pdf-toc-close" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button></div>
+      <div class="v-pdf-toc-h"><b>${t("목차")}</b><button class="v-pdf-b st" id="v-pdf-toc-close" type="button" aria-label="${t("닫기")}" title="${t("닫기")}">${ico("close")}</button></div>
       <div class="v-pdf-toc-list" id="v-pdf-toc-list"></div>
     </aside>
     ${DESK() ? `<button class="v-side prev" id="v-prev" aria-label="${t("이전")}">${ico("back")}</button><button class="v-side next" id="v-next" aria-label="${t("다음")}">${ico("chev")}</button><span class="pill photo v-zoom" id="v-zoom" hidden></span>` : ""}`;
@@ -177,7 +177,7 @@ function openViewer(index, opts = {}) {
   const audioHero = (it) => `<div class="aud-hero">${ico("music")}<p class="aud-name"><b>${esc(it.name)}</b></p><p class="aud-sub"><span>${esc((it.ext || "").toUpperCase())}</span><span class="aud-len"></span></p></div>`;
   /**
    * A link item: the preview large, under it the title, the site and "원본 링크에서 보기";
-   * without a preview the link card. On an address `embedLink` knows, `.lk-media` has ▶ and is where the player goes
+   * without a preview the link card. On an address `playableLink` knows, `.lk-media` has ▶ and is where the player goes
    * (with or without a preview).
    */
   const linkSlide = (it) => {
@@ -193,15 +193,15 @@ function openViewer(index, opts = {}) {
   };
   // ---- the site's embedded player. Nothing is asked of the site until ▶ is pressed; the next `render` (another
   // slide) and closing the viewer take the iframe out.
-  /** ▶ on a link item whose address has an official embed, or without a network the note; "" otherwise. */
+  /** ▶ on a link item whose address has a player this app can show, or without a network the note; "" otherwise. */
   const playHtml = (it) => {
-    if (!embedLink(it.url)) return "";
+    if (!playableLink(it.url)) return "";
     return navigator.onLine === false ? `<p class="lk-offline">${t("인터넷에 연결하면 볼 수 있습니다")}</p>`
       : `<button type="button" class="lk-play" aria-label="${t("재생")}">${ico("play")}</button>`;
   };
   /** The player takes the preview's place. Its address is the one `embedLink` built, never the item's own. */
   const startEmbed = () => {
-    const it = seq.list[idx], e = it && isLink(it) && embedLink(it.url);
+    const it = seq.list[idx], e = it && isLink(it) && playableLink(it.url);
     const box = track.children[1] && track.children[1].querySelector(".lk-media");
     if (!e || !box || box.querySelector("iframe")) return;
     const f = document.createElement("iframe");
@@ -241,8 +241,8 @@ function openViewer(index, opts = {}) {
   /** What a link item's slide is drawn from: unchanged, it is left alone (a player goes on playing). */
   const linkKey = (it) => JSON.stringify([it.url, it.name, it.has_thumb, it.fk, it.pending]);
   let drawn = "";
-  /** The button of a file card: save (phone) or open with the default app / export (desktop). */
-  const saveLabel = (it) => (!DESK() ? t("저장") : openableItem(it) ? t("기본 앱으로 열기") : t("내보내기…"));
+  /** The button of a file card: save (the web), the share sheet (the iPhone app), or open with the default app / export (desktop). */
+  const saveLabel = (it) => (!DESK() ? (NATIVE() ? t("공유") : t("저장")) : openableItem(it) ? t("기본 앱으로 열기") : t("내보내기…"));
   const saveClick = (it) => {
     if (DESK() && !openableItem(it)) return exportItems([it.id]);
     (DESK() ? DS.openExternal(it.id) : DS.save(it)).catch((e) => toast(e.message, "err"));
@@ -252,13 +252,15 @@ function openViewer(index, opts = {}) {
     const box = $("#v-src", v);
     box.innerHTML = isLink(it) ? "" : sourceLink(it.url, "pill photo st");
     box.classList.toggle("over-bar", isMedia(it));
+    box.classList.toggle("over-pdf", isPdf(it)); // (above the PDF's bar, and hidden with it)
   };
   const slideHtml = (it) => {
     if (!it) return "";
     if (it.board) return `<div class="linkcard">${ico("board")}<p><b>${esc(it.name)}</b></p><p>${esc(t("보드 · {0}", it.board.n))}</p><button class="btn primary" data-board="${esc(it.id)}">${t("보드 열기")}</button></div>`;
     if (isLink(it)) return linkSlide(it);
     if (isPdf(it)) return `<div class="pdf-view" data-pdf="${esc(it.id)}"></div>`;
-    if (isVideo(it)) return `<video data-orig="${esc(it.id)}" playsinline></video>`;
+    // (the shell serves originals from another origin: without `crossorigin` a frame drawn from the video could not be read back)
+    if (isVideo(it)) return `<video data-orig="${esc(it.id)}" playsinline${DS.kind === "tauri" ? ' crossorigin="anonymous"' : ""}></video>`;
     if (isAudio(it)) return `${audioHero(it)}<audio data-orig="${esc(it.id)}" preload="metadata"></audio>`;
     if ((it.mime || "").startsWith("image/") && !["heic", "heif", "tiff", "tif"].includes(it.ext)) return `<img data-orig="${esc(it.id)}" alt="" draggable="false">`;
     if (it.has_thumb) return `<img data-thumb="${esc(it.id)}" alt="" draggable="false">`;
@@ -360,7 +362,7 @@ function openViewer(index, opts = {}) {
     if (!alive()) return;
     const ok = await askConfirm({ title: t("PDF의 링크 열기"), body: u, ok: t("열기"), icon: "globe" });
     if (!ok || !alive()) return;
-    if (DESK() && DS.openUrl) return openSource(u);
+    if (NATIVE()) return openSource(u);
     const w = window.open(u, "_blank", "noopener,noreferrer");
     if (!w) {
       const a = document.createElement("a");
@@ -385,8 +387,15 @@ function openViewer(index, opts = {}) {
     pdfFindButtons();
     if (pdf) pdf.find("", 0).catch(() => {});
   };
+  // The PDF's bars come and go with the rest of the viewer's controls (`chrome-off`, as over a picture or a
+  // video). A phone: one tap in the page shows or hides them, and scrolling to read hides them (the frame
+  // tells both: `onTap`, `onScrolled`). The desktop: deskViewerUi, the pointer at an edge of the window, also
+  // over the frame (`onPointer`). An open find bar or contents panel keeps them on screen.
+  const pdfHold = () => pdfFindOpen || pdfTocOpen;
+  const pdfChromeOn = () => { if (ui) ui.poke(); else v.classList.remove("chrome-off"); };
   const openPdfFind = () => {
     if (!pdf) return;
+    pdfChromeOn();
     pdfFindOpen = true;
     if (pdfFindBar) pdfFindBar.hidden = false;
     if (pdfTocPanel) pdfTocPanel.hidden = true;
@@ -478,6 +487,7 @@ function openViewer(index, opts = {}) {
     if (!pdf || !pdfOutline.length) return;
     if (pdfTocOpen) { closePdfToc(); return; }
     closePdfFind();
+    pdfChromeOn();
     pdfTocOpen = true;
     if (pdfTocPanel) pdfTocPanel.hidden = false;
     paintPdfToc();
@@ -538,9 +548,14 @@ function openViewer(index, opts = {}) {
       resume = pdfPosRead(cur, ch); // (drops an entry for a locked item, a different hash, or page 1 offset 0)
       pdfRestoring = !!resume;
       stateBox.remove();
+      // What the bars cover at the top and the bottom of the frame: the padding of its box (style.css `.pdf-view`).
+      const pads = () => { const c = getComputedStyle(box); return { top: Math.round(parseFloat(c.paddingTop) || 0), bottom: Math.round(parseFloat(c.paddingBottom) || 0) }; };
       let h;
       h = pdfOpen(bytes, {
-        viewer: true, parent: box, title: it.name,
+        viewer: true, parent: box, title: it.name, pads: pads(),
+        // A phone or tablet browser (the desktop shell and a mouse do not count): the frame keeps its
+        // height fit when the browser's own bars come and go (web/pdf-frame.js resizeViewer).
+        touch: !DESK() && !!(window.matchMedia && matchMedia("(pointer: coarse)").matches),
         onView: (st) => {
           if (!alive() || h !== pdf) return;
           updatePdfUi(st);
@@ -554,12 +569,24 @@ function openViewer(index, opts = {}) {
           else closeTop();
         },
         onFindKey: () => { if (alive() && h === pdf) openPdfFind(); },
+        onTap: () => {
+          if (!alive() || h !== pdf || ui) return;
+          if (pdfTocOpen) return closePdfToc(); // (a tap beside the contents puts them away)
+          if (!pdfFindOpen) v.classList.toggle("chrome-off");
+        },
+        onScrolled: () => {
+          if (!alive() || h !== pdf || ui || pdfHold() || document.activeElement === pdfPageIn) return;
+          v.classList.add("chrome-off");
+        },
+        onPointer: (x, y) => { if (alive() && h === pdf && ui) ui.pointAt(x, y); },
         onLink: (u) => { if (alive() && h === pdf) confirmPdfLink(u, alive); },
         onPassword: () => { if (alive() && h === pdf) askPassword(h); },
         onError: (code) => { if (alive() && h === pdf) fail(code); },
       });
       pdf = h;
       pdfItem = cur;
+      const room = new ResizeObserver(() => { if (alive() && h === pdf) h.setPads(pads()); else room.disconnect(); }); // (a phone turned: other bars)
+      room.observe(box);
       h.outline().then((items) => {
         if (!alive() || h !== pdf) return;
         pdfOutline = Array.isArray(items) ? items : [];
@@ -711,7 +738,7 @@ function openViewer(index, opts = {}) {
       finished: () => { fin = true; },
       onProgress(info) {
         if (cur || busy || dead || !ok()) return;
-        if (!(DESK() ? info.partial : info.total > 0)) return;
+        if (!(NATIVE() ? info.partial : info.total > 0)) return;
         if (Date.now() - last < 300) return; // the web answers null until the header is here: look again soon
         last = Date.now();
         busy = true;
@@ -789,7 +816,7 @@ function openViewer(index, opts = {}) {
           onShown: (on) => { if (player && player.video === el && player.overlay()) v.classList.toggle("chrome-off", !on); } }); // (a video plays as it is shown; audio only when a clip was just made of it)
         if (ui) player.held(ui.shown());
         else if (player.overlay()) v.classList.toggle("chrome-off", !player.shown());
-        if (!it.deleted && !it.pending) addClipButton(player, it);
+        if (!it.deleted && !it.pending) { addClipButton(player, it); if (!aud) addFrameButton(player, it); }
         // "Cannot play" when the whole file is here and the browser still refuses it.
         el.addEventListener("error", () => { if (el.isConnected && el.dataset.whole && el.error && (el.error.code === 4 || el.error.code === 3)) cannotPlay(slide, it); });
       }
@@ -944,6 +971,59 @@ function openViewer(index, opts = {}) {
     pl.clip.appendChild(b);
     pl.press(b, () => makeClip(pl, it, b));
   };
+  // ---- the camera button: the frame on screen becomes a picture of its own (a PNG; no link to the video), and the video stays on screen
+  let frameBusy = false;
+  /** The frame `el` shows now, at the video's own size: {blob, at (seconds of the file)}. */
+  const frameOf = async (el) => {
+    if (el.seeking) { await mediaOnce(el, ["seeked"], VIDEO_STEP_MS); await frameReady(el); }
+    if (el.readyState < 2 || !el.videoWidth) throw new Error(t("그림이 아직 없습니다"));
+    const at = el.currentTime, c = document.createElement("canvas");
+    c.width = el.videoWidth; c.height = el.videoHeight;
+    c.getContext("2d").drawImage(el, 0, 0);
+    const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+    c.width = c.height = 0; // (its memory at once: a 4K frame is 32 MB)
+    if (!blob) throw new Error("PNG");
+    return { blob, at };
+  };
+  const viewFrame = (item) => {
+    const now = entryOf(DS.follow(item.id)) || item;
+    if (!v.isConnected) return openViewer(S.list.findIndex((x) => x.id === now.id));
+    if (seq.list[idx] && seq.list[idx].id !== now.id) slideNextTo(now);
+  };
+  const saveFrame = async (pl, it, btn) => {
+    if (frameBusy || publicAddRefused()) return;
+    persistOnFirstAdd(); // inside the person's action: Firefox asks only here
+    frameBusy = true;
+    btn.disabled = true; btn.setAttribute("aria-busy", "true");
+    try {
+      const f = await frameOf(pl.video); // (first: the video plays on)
+      if (!(await confirmTemporaryAdd())) return;
+      const orig = it.clip && DS.originalOf ? await Promise.resolve(DS.originalOf(it)).catch(() => null) : null;
+      const r = await DS.addFrame(it.id, `${(orig || it).name} ${fmtTenth(f.at)}`, f.blob);
+      btn.innerHTML = ico("check"); // (in full screen the toast is not seen)
+      setTimeout(() => { btn.innerHTML = ico("camera"); }, 1200);
+      toast(r.existed ? t("이미 저장한 프레임입니다") : t("프레임을 이미지로 저장했습니다"), "ok", 6000, r.item ? { label: t("보기"), fn: () => viewFrame(r.item) } : null);
+      if (APP() && !r.existed) appAdded([r.id]);
+    } catch (e) {
+      toast(t("프레임을 저장하지 못했습니다") + (e && e.message ? ": " + e.message : ""), "err");
+    } finally {
+      frameBusy = false;
+      btn.disabled = false; btn.removeAttribute("aria-busy");
+    }
+  };
+  /** The camera button after the loop toggle; not there while the file shows no picture (sound only). */
+  const addFrameButton = (pl, it) => {
+    const b = document.createElement("button"), el = pl.video;
+    b.type = "button"; b.className = "vb-btn st vb-frame";
+    b.title = t("현재 프레임을 이미지로 저장");
+    b.setAttribute("aria-label", b.title);
+    b.innerHTML = ico("camera");
+    const seen = () => { b.hidden = !el.videoWidth; };
+    seen();
+    for (const n of ["loadedmetadata", "resize", "emptied"]) el.addEventListener(n, seen);
+    pl.extra.appendChild(b);
+    pl.press(b, () => saveFrame(pl, it, b));
+  };
   /** Back to the original of a clip: its range is the clip's A and B (S6). */
   const openOriginalOf = async (clip) => {
     let orig = null;
@@ -991,20 +1071,24 @@ function openViewer(index, opts = {}) {
   // translate), not with transform: scale(). A scale transform whose factor is not a whole number made
   // Android Chrome draw a grid of faint lines along the raster tiles of a big original (checked
   // on a Galaxy S25 with a 3000x4000 JPEG: 1.37, 2.04 and 3.77 showed the lines, layout sizing did not).
-  const clearZoom = (im) => { const st = im.style; st.transform = st.width = st.height = st.maxWidth = st.maxHeight = st.flex = ""; };
-  /** The picture's box at scale 1, with whatever zoom it has taken off for the moment. */
+  const clearZoom = (im) => { const st = im.style; st.transform = st.width = st.height = st.maxWidth = st.maxHeight = st.flex = st.translate = ""; };
+  /**
+   * The picture's box at scale 1, with whatever zoom it has taken off for the moment, the middle of the stage (cx, cy) and how
+   * far the box was moved off a phone's camera (style.css).
+   */
   const measure = (im) => {
-    const st = im.style, keep = [st.transform, st.width, st.height, st.maxWidth, st.maxHeight, st.flex];
+    const st = im.style, keep = [st.transform, st.width, st.height, st.maxWidth, st.maxHeight, st.flex, st.translate];
     clearZoom(im);
-    const r = im.getBoundingClientRect();
-    [st.transform, st.width, st.height, st.maxWidth, st.maxHeight, st.flex] = keep;
-    return r;
+    const r = im.getBoundingClientRect(), m = stage.getBoundingClientRect();
+    [st.transform, st.width, st.height, st.maxWidth, st.maxHeight, st.flex, st.translate] = keep;
+    const cx = m.left + m.width / 2, cy = m.top + m.height / 2;
+    return { left: r.left, top: r.top, width: r.width, height: r.height, cx, cy, aside: r.left + r.width / 2 - cx };
   };
   const px = (n) => Math.round(n * 100) / 100 + "px"; // (no 3.8e-06px)
   const setBox = (im, s, x, y) => {
     const st = im.style;
     st.maxWidth = st.maxHeight = "none"; st.flex = "none"; // the box is bigger than the slide: neither the max sizes nor flex-shrink may cut it
-    st.width = px(base.width * s); st.height = px(base.height * s);
+    st.width = px(base.width * s); st.height = px(base.height * s); st.translate = px(base.aside);
     // the slide centres the bigger box, which moves its corner by half of the growth
     st.transform = `translate(${px(x + base.width * (s - 1) / 2)},${px(y + base.height * (s - 1) / 2)})`;
   };
@@ -1018,6 +1102,23 @@ function openViewer(index, opts = {}) {
       zl.classList.add("fresh"); clearTimeout(zl.freshT); zl.freshT = setTimeout(() => zl.classList.remove("fresh"), BOARD_BAR_MS);
     }
   };
+  /**
+   * The window has another size (a phone turned, a window on an iPad): a zoomed picture keeps its scale and its point in the
+   * middle (the nearest one when it was dragged past the middle: it stays on the screen).
+   */
+  const onSize = () => {
+    const im = curImg(), was = base;
+    if (!im || !was) return;
+    base = z.s === 1 ? null : measure(im);
+    if (base) {
+      const at = (mid, start, size) => Math.min(z.s, Math.max(0, (mid - start) / size)); // (0..s over the zoomed picture)
+      const fx = at(was.cx, was.left + z.x, was.width), fy = at(was.cy, was.top + z.y, was.height);
+      z = { s: z.s, x: base.cx - base.left - fx * base.width, y: base.cy - base.top - fy * base.height };
+    } else z = { s: 1, x: 0, y: 0 };
+    applyZoom();
+  };
+  const sizes = new ResizeObserver(onSize); // (as a phone turns, WebKit fires the window's `resize` before the viewer has its new size)
+  sizes.observe(v);
   const go = (d) => {
     const n = idx + d;
     if (d === 0 || n < 0 || n >= seq.list.length) { track.style.transition = "transform .2s"; track.style.transform = "translateX(-100%)"; return; }
@@ -1058,7 +1159,7 @@ function openViewer(index, opts = {}) {
     else if (DESK() && e.key === "Delete") { e.preventDefault(); trashHere(); }
     else if (DESK() && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") { e.preventDefault(); const it = seq.list[idx]; if (it) copyItems([it.id]); }
   };
-  const close = () => { closePdf(); if (S.viewerPdf === pdfApi) S.viewerPdf = null; if (player) player.destroy(); player = null; if (ui) ui.destroy(); onScreen = null; tellFocus(); clearTimeout(pdfSaveTimer); pdfSaveTimer = 0; document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pagehide", onPageHide); window.removeEventListener("message", onEmbedMessage); window.removeEventListener("online", onNetwork); window.removeEventListener("offline", onNetwork); S.onReplaced = null; S.viewerKeep = null; S.viewerOpenOriginal = null; S.viewerInfoClosed = null; setThemeColorViewer(false); if (BOARD) setThemeColorViewer(true); v.remove(); fetches.forEach((f) => f.cancel()); urls.forEach((u) => u.done()); document.body.style.overflow = BOARD ? "hidden" : ""; document.removeEventListener("keydown", onKey, true); if (DESK() && !opts.list) deskViewerClosed(seq.list[idx]); };
+  const close = () => { closePdf(); if (S.viewerPdf === pdfApi) S.viewerPdf = null; if (player) player.destroy(); player = null; if (ui) ui.destroy(); onScreen = null; tellFocus(); clearTimeout(pdfSaveTimer); pdfSaveTimer = 0; document.removeEventListener("visibilitychange", onVisible); window.removeEventListener("pagehide", onPageHide); window.removeEventListener("message", onEmbedMessage); window.removeEventListener("online", onNetwork); window.removeEventListener("offline", onNetwork); sizes.disconnect(); S.onReplaced = null; S.viewerKeep = null; S.viewerOpenOriginal = null; S.viewerInfoClosed = null; setThemeColorViewer(false); if (BOARD) setThemeColorViewer(true); v.remove(); fetches.forEach((f) => f.cancel()); urls.forEach((u) => u.done()); document.body.style.overflow = BOARD ? "hidden" : ""; document.removeEventListener("keydown", onKey, true); if (DESK() && !opts.list) deskViewerClosed(seq.list[idx]); };
   document.addEventListener("keydown", onKey, true);
   // The picture on screen merged into an entry with another id: keep showing it under that id.
   S.onReplaced = (a, b) => {
@@ -1068,7 +1169,7 @@ function openViewer(index, opts = {}) {
     if (it && it.id === b) $("#v-title", v).textContent = it.name;
   };
   pushLayer(close, { el: v });
-  if (DESK()) ui = deskViewerUi(v, { player: () => player, covered: () => !!DK.menu || layers[layers.length - 1]?.close !== close });
+  if (DESK()) ui = deskViewerUi(v, { player: () => player, covered: () => !!DK.menu || layers[layers.length - 1]?.close !== close || pdfHold() });
   render();
 
   $("#v-back", v).onclick = () => closeTop();
@@ -1097,7 +1198,7 @@ function openViewer(index, opts = {}) {
       ${it.clip ? `<button class="nav st" id="v-orig2">${ico("clip")}<span class="lbl">${t("원본 열기")}</span></button>` : ""}
       ${it.board ? "" /* a board is no file */ : `<button class="nav st" id="v-share">${ico("share")}<span class="lbl">${it.clip ? esc(clipOutLabel(it, "share")) : t("공유")}</span></button>
       <button class="nav st" id="v-copy">${ico("copy")}<span class="lbl">${t("복사")}</span></button>`}
-      ${it.ext !== "url" && !it.board ? `<button class="nav st" id="v-save">${ico("download")}<span class="lbl">${it.clip ? esc(clipOutLabel(it, "save")) : t("저장")}</span></button>` : ""}
+      ${it.ext !== "url" && !it.board && !NATIVE() /* (the share sheet has "save") */ ? `<button class="nav st" id="v-save">${ico("download")}<span class="lbl">${it.clip ? esc(clipOutLabel(it, "save")) : t("저장")}</span></button>` : ""}
       <button class="nav st" id="v-trash">${ico(it.deleted ? "restore" : "trash")}<span class="lbl">${it.deleted ? t("복원") : t("휴지통")}</span></button>
     </div>`, null, { label: t("더 보기") });
     const then = (fn) => () => { closeTop(); setTimeout(fn, 280); };

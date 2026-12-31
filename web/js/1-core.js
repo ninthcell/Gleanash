@@ -91,6 +91,7 @@ const P = {
   fit: '<path d="M4 8.5v-3A1.5 1.5 0 0 1 5.5 4h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3"/><rect x="8.5" y="8.5" width="7" height="7" rx="1.5"/>',
   loop: '<path d="M5 11V9.5A2.5 2.5 0 0 1 7.5 7H18m0 0-2.5-2.5M18 7l-2.5 2.5M19 13v1.5a2.5 2.5 0 0 1-2.5 2.5H6m0 0 2.5 2.5M6 17l2.5-2.5"/>',
   clip: '<circle cx="7" cy="7" r="2.5"/><circle cx="7" cy="17" r="2.5"/><path d="M9 8.6 20 18M9 15.4 20 6"/>',
+  camera: '<path d="M6 7.5h2.2L9.8 5h4.4l1.6 2.5H18a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9.5a2 2 0 0 1 2-2z"/><circle cx="12" cy="13" r="3.2"/>',
   music: '<path d="M9 17.5V6l10-2v11.5"/><circle cx="6.5" cy="17.5" r="2.5"/><circle cx="16.5" cy="15.5" r="2.5"/>',
   board: '<rect x="4" y="4" width="9" height="11" rx="2"/><rect x="15" y="4" width="5" height="6" rx="1.5"/><rect x="15" y="12" width="5" height="8" rx="1.5"/><rect x="4" y="17" width="9" height="3" rx="1.2"/>',
   undo: '<path d="m8.5 5-4 4 4 4"/><path d="M4.5 9H14a5 5 0 0 1 0 10h-3"/>',
@@ -204,7 +205,7 @@ const SHELL_PLATFORM = (() => {
 })();
 // An installed iOS app keeps its top buttons below the blur the system draws
 // over the top of the screen (style.css, html.ios-app).
-// A Safari tab, Android and the desktop window keep their own chrome.
+// A Safari tab, Android and the desktop window keep their own chrome; in the iPhone app the blur ends with the safe area.
 if (SHELL_PLATFORM === "ios" && (navigator.standalone === true ||
   !!(window.matchMedia && matchMedia("(display-mode: standalone)").matches))) document.documentElement.classList.add("ios-app");
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -234,6 +235,9 @@ function fileType(file) {
   const m = /.([a-z0-9]{2,4})$/i.exec(file.name || "");
   return (m && (VIDEO_MIME[m[1].toLowerCase()] || AUDIO_MIME[m[1].toLowerCase()])) || t;
 }
+/** The name of a file or folder in the form a person types it: macOS takes the letters apart ("é" is an "e" and an accent,
+ *  "글" its three jamo), and typing such a name finds nothing. What macOS leaves alone stays (src/names.rs `composed`). */
+const composedName = (s) => String(s || "").replace(/[^\u2000-\u2FFF\uF900-\uFAFF\u{2F800}-\u{2FAFF}]+/gu, (run) => run.normalize("NFC"));
 
 // ------------------------------------------------------------------ link addresses
 // The twin of core/src/embedlink.rs: the same rules and results; web/tests/embed_links.json tests both.
@@ -319,6 +323,14 @@ function embedLink(u) {
     return { site: "x", id, start: 0, page: 1, embed: `https://platform.twitter.com/embed/Tweet.html?id=${id}&dnt=true`, canonical: `x:${id}` };
   }
   return null;
+}
+/**
+ * `embedLink` where this app can show the player (▶), else null. The Mac and iPhone apps cannot show YouTube's: a frame in a page
+ * of `tauri://localhost` sends no Referer, and without one YouTube refuses to play (error 153). Its items open in the browser.
+ */
+function playableLink(u) {
+  const e = embedLink(u);
+  return e && APPLE_APP && e.site === "youtube" ? null : e;
 }
 
 // ------------------------------------------------------------------ opening an original with the default app

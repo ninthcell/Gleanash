@@ -170,7 +170,7 @@ try {
   check(await b.until(`!!document.querySelector('.card[data-id=${J(id)}]')`, 15000), "B: the card is on screen");
   check(await b.js(`!document.querySelector('.card[data-id=${J(id)}] .c-mark.oh')`), "B: the card has no sign");
   await b.js(`setView("onlyhere")`);
-  check(await b.until(`!!document.querySelector("#oh-empty")`, 15000), "B: the view 'only on this device' says all went over (모두 PC로 넘어갔습니다)", await b.js(`S.list.length`));
+  check(await b.until(`!!document.querySelector("#oh-empty")`, 15000), "B: the view 'only on this device' says all went over (모두 보관 기기로 넘어갔습니다)", await b.js(`S.list.length`));
   await b.js(`setView("all")`);
   check(await b.js(`DS.localOnly().total === 0 && notYetElsewhere() === 0`), "B: logout and move-phone counts are 0", await b.js(`({ lo: DS.localOnly(), n: notYetElsewhere() })`));
   await b.js(`logout()`); await wait(800);

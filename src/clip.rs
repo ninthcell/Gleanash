@@ -5,9 +5,10 @@
 //! - Ctrl/⌘+V adds whatever is on the clipboard: files copied in
 //!   Explorer/Finder, a copied picture (screenshot, "copy image" in a
 //!   browser), or web addresses.
+//!
+//! iOS: nothing here. The page reads and writes the clipboard itself (`web/js/5b-clipboard.js`).
 
 use crate::i18n::tr;
-use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 pub enum Pasted {
@@ -21,7 +22,13 @@ pub enum Pasted {
 
 const MAX_FILES: usize = 5000;
 
+#[cfg(target_os = "ios")]
+pub fn read() -> Result<Pasted, String> {
+    Ok(Pasted::Nothing)
+}
+
 /// Read what is on the clipboard, most useful kind first.
+#[cfg(not(target_os = "ios"))]
 pub fn read() -> Result<Pasted, String> {
     let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
     if let Ok(list) = cb.get().file_list() {
@@ -156,7 +163,14 @@ pub fn write(files: &[PathBuf], image: Option<&Path>, text: Option<&str>) -> Res
     Ok(())
 }
 
+#[cfg(target_os = "ios")]
+fn write_inner(_: &[PathBuf], _: Option<&Path>, _: Option<&str>) -> Result<(), String> {
+    Err(tr("복사할 것이 없습니다").into())
+}
+
+#[cfg(not(target_os = "ios"))]
 fn write_inner(files: &[PathBuf], image: Option<&Path>, text: Option<&str>) -> Result<(), String> {
+    use std::borrow::Cow;
     #[cfg(target_os = "macos")]
     if !files.is_empty() {
         return write_files_mac(&crate::macclip::general(), files, image);
@@ -315,7 +329,7 @@ mod tests {
             _ => panic!("expected files"),
         }
         // A copied picture alone (a screenshot).
-        arboard::Clipboard::new().unwrap().set().image(arboard::ImageData { width: 2, height: 2, bytes: Cow::Owned(vec![9; 16]) }).unwrap();
+        arboard::Clipboard::new().unwrap().set().image(arboard::ImageData { width: 2, height: 2, bytes: vec![9; 16].into() }).unwrap();
         match read().unwrap() {
             Pasted::Image { w, h, rgba, source } => assert_eq!((w, h, rgba.len(), source), (2, 2, 16, None)),
             _ => panic!("expected a picture"),

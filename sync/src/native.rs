@@ -378,7 +378,7 @@ pub struct NodeConfig {
     /// Relay origin (`wss://…`, `ws://127.0.0.1:port` in tests).
     pub relay: String,
     pub secrets: RoomSecrets,
-    /// "desktop".
+    /// "desktop", or the platform of a mobile app ("ios").
     pub kind: String,
     /// Stable per library folder per machine (docs/PROTOCOL.md §1.4).
     pub instance: Option<String>,
@@ -613,12 +613,16 @@ impl Node {
     }
     /// Run `f` on the sync thread with the machine (and the store host).
     pub fn query<R: Send + 'static>(&self, f: impl FnOnce(&Machine, &StoreHost) -> R + Send + 'static) -> Option<R> {
+        self.ask(f).recv_timeout(Duration::from_secs(10)).ok()
+    }
+    /// [`Node::query`] without the wait, for a caller that holds a lock around the node: the answer comes on the channel (none
+    /// when the engine stops first).
+    pub fn ask<R: Send + 'static>(&self, f: impl FnOnce(&Machine, &StoreHost) -> R + Send + 'static) -> Receiver<R> {
         let (rtx, rrx) = channel();
-        self.tx.send(Cmd::Query(Box::new(move |m, h| {
+        let _ = self.tx.send(Cmd::Query(Box::new(move |m, h| {
             let _ = rtx.send(f(m, h));
-        })))
-        .ok()?;
-        rrx.recv_timeout(Duration::from_secs(10)).ok()
+        })));
+        rrx
     }
     /// Stop: say bye to peers, close the transport, join the thread.
     pub fn stop(mut self) {

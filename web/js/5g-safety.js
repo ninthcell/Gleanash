@@ -3,17 +3,17 @@
 // §5.1 one archive only and §4.3 an archive not seen for a week (devices tab + a notice every 30 days),
 // §5.3 moving to a new phone.
 
-const SAFE = { told: false, archiveShown: false };
+const SAFE = { told: false, archiveShown: false, kept: 0 };
 const DAY_MS = 24 * 3600 * 1000;
 
 // ---------------------------------------------------- §1.4 out of space
 /** The store ran out of space or has room again: tell the person once, keep a banner while full. */
 function safetyOnStore(e) {
   if (e.t !== "space") return;
-  if (e.full && !SAFE.told) { SAFE.told = true; toast(spaceText(), "err"); }
+  if (e.full && !SAFE.told) { SAFE.told = true; toast(DS.space().text, "err"); }
   if (!e.full && SAFE.told) { SAFE.told = false; toast(t("공간이 생겨 저장과 받기를 이어 갑니다"), "ok"); }
   const b = document.getElementById("space-banner");
-  if (b) b.hidden = !e.full;
+  if (b) b.outerHTML = spaceBannerHtml(); // (its text says how much is needed)
 }
 function spaceText() {
   return t("이 브라우저에 저장 공간이 모자라 저장과 받기를 멈췄습니다. 다른 사이트 데이터나 이 앱의 캐시 원본을 비우면 이어 갑니다");
@@ -26,9 +26,9 @@ function spaceBannerHtml() {
 }
 
 // ---------------------------------------------------- what this device stores, and clearing cached originals
-// The web app only: the desktop keeps the library on disk and has no cache to clear.
+// The web app, and the iPhone app while it is no archive: an archive keeps every original and has no cache to clear.
 const STORAGE_UI = { data: null, at: 0, busy: false };
-const storageShown = () => DS.kind === "wasm" && typeof DS.storageUsage === "function";
+const storageShown = () => typeof DS.storageUsage === "function" && (!NATIVE() || DS.me().role !== "archive");
 /**
  * Whether the browser keeps this app's data when space runs short (`L.persist`, 5c-install.js): a line only for "yes" and "no".
  * "unknown" (no API, or WebKit, whose false cannot be trusted) shows nothing. "no" in a Chromium tab points to installing the app.
@@ -59,7 +59,7 @@ async function storageRefresh() {
   if (STORAGE_UI.busy || !storageShown()) return;
   STORAGE_UI.busy = true;
   try { STORAGE_UI.data = await DS.storageUsage(); STORAGE_UI.at = Date.now(); } catch (_) { /* store closing */ } finally { STORAGE_UI.busy = false; }
-  await readPersist(); // it can have changed since the start (installed, granted in the browser's settings)
+  if (!NATIVE()) await readPersist(); // it can have changed since the start (installed, granted in the browser's settings)
   const box = document.getElementById("dev-storage");
   if (box) box.innerHTML = storageInnerHtml();
 }
@@ -72,14 +72,15 @@ function bindStorage(c) {
   };
   if (Date.now() - STORAGE_UI.at > 5000) storageRefresh();
 }
+const clearNotReadyText = () => (NATIVE() ? t("동기화가 아직 준비되지 않아 비우지 못했습니다. 잠시 뒤 다시 시도해 주세요") : t("다른 탭이나 동기화가 아직 준비되지 않아 비우지 못했습니다. 잠시 뒤 다시 시도해 주세요"));
 /** Ask what would go, confirm, drop, say how much. */
 async function clearCacheUi() {
   const b = document.getElementById("dev-clear-cache");
   if (b) b.disabled = true;
   try {
     let plan;
-    try { plan = await DS.cachedOriginals(); } catch (_) { return toast(t("다른 탭이나 동기화가 아직 준비되지 않아 비우지 못했습니다. 잠시 뒤 다시 시도해 주세요"), "err"); }
-    if (!plan.count) return toast(t("비울 수 있는 원본이 없습니다. 이 기기에만 있거나 보관 기기가 아직 확인하지 않은 원본은 지우지 않습니다"));
+    try { plan = await DS.cachedOriginals(); } catch (_) { return toast(clearNotReadyText(), "err"); }
+    if (!plan.count) return toast(DS.caps.roles ? t("비울 수 있는 원본이 없습니다. 이 기기에만 있거나, 보관 기기가 아직 확인하지 않았거나, 이 기기가 '원본 전체 보관'일 때 받은 원본은 지우지 않습니다") : t("비울 수 있는 원본이 없습니다. 이 기기에만 있거나 보관 기기가 아직 확인하지 않은 원본은 지우지 않습니다"));
     if (!(await askConfirm({
       title: t("캐시된 원본을 비울까요?"),
       body: t("보관 기기가 확인한 원본 {0}개({1})를 이 기기에서 지웁니다. 다시 열면 보관 기기에서 받아 옵니다. 이 기기에만 있는 원본과 아직 확인되지 않은 원본은 지우지 않습니다.", plan.count, fmtSize(plan.bytes)),
@@ -88,7 +89,7 @@ async function clearCacheUi() {
     const r = await DS.clearCachedOriginals();
     toast(t("원본 {0}개({1})를 비웠습니다", r.count, fmtSize(r.bytes)), "ok");
   } catch (e) {
-    toast(e && e.message === "NotReady" ? t("다른 탭이나 동기화가 아직 준비되지 않아 비우지 못했습니다. 잠시 뒤 다시 시도해 주세요") : (e && e.message) || String(e), "err");
+    toast(e && e.message === "NotReady" ? clearNotReadyText() : (e && e.message) || String(e), "err");
   } finally { await storageRefresh(); }
 }
 
@@ -197,11 +198,11 @@ function unseenArchives() {
  * say that a 연결 끊기 does not bring the originals back.
  */
 function unseenArchiveText(u) {
-  const sole = archiveDevices().length <= 1;
+  const sole = DS.archives().length <= 1;
   return [
-    t("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 PC가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", u.name, u.days),
+    t("보관 기기 '{0}'에 {1}일 동안 연결되지 않았습니다. 그 기기가 꺼져 있었을 뿐이라면 정상입니다. 켜면 저절로 따라잡습니다.", u.name, u.days),
     t("그동안 그 기기만 확인한 원본은 이 기기에서 지우지 않고 남겨 둡니다."),
-    sole ? t("그 PC가 유일한 보관 기기입니다. 그 컴퓨터를 정말 잃었을 때만 '연결 끊기'를 하세요. 연결을 끊어도 원본은 돌아오지 않습니다.") : t("그 컴퓨터를 정말 잃었을 때만 기기 목록에서 그 기기의 '연결 끊기'를 하세요."),
+    sole ? t("그 기기가 유일한 보관 기기입니다. 정말 잃어버렸을 때만 '연결 끊기'를 하세요. 연결을 끊어도 원본은 돌아오지 않습니다.") : t("정말 잃어버렸을 때만 기기 목록에서 그 기기의 '연결 끊기'를 하세요."),
   ].join(" ");
 }
 /**
@@ -209,23 +210,30 @@ function unseenArchiveText(u) {
  * was removed, or the library was made in a browser): each original is only on the device that added it.
  */
 function noArchiveBodyText() {
-  return t("사진 원본은 그 사진을 추가한 기기에만 있고, 그 기기의 브라우저 데이터가 지워지면 잃습니다.") + " " + t("컴퓨터에 Gleanash를 설치하고 이 스크랩북에 연결하면 모든 원본이 그 컴퓨터로 복사됩니다.");
+  const install = t("컴퓨터에 Gleanash를 설치하고 이 스크랩북에 연결하면 모든 원본이 그 컴퓨터로 복사됩니다.");
+  if (DS.caps.roles) return `${t("사진 원본은 그 사진을 추가한 기기에만 있고, 그 기기를 잃으면 함께 잃습니다.")} ${install} ${t("이 기기를 '원본 전체 보관'으로 바꿔도 됩니다.")}`;
+  return t("사진 원본은 그 사진을 추가한 기기에만 있고, 그 기기의 브라우저 데이터가 지워지면 잃습니다.") + " " + install;
 }
 function noArchiveHtml() {
-  return `<div class="notice warn" id="no-archive" role="status">${ico("alert")}<div><b>${esc(t("이 스크랩북에는 보관 기기가 없습니다."))}</b><br>${esc(noArchiveBodyText())}${windowsGetHtml() ? `<div class="actions">${windowsGetHtml()}</div>` : ""}</div></div>`;
+  const get = DS.caps.roles ? "" : windowsGetHtml();
+  return `<div class="notice warn" id="no-archive" role="status">${ico("alert")}<div><b>${esc(t("이 스크랩북에는 보관 기기가 없습니다."))}</b><br>${esc(noArchiveBodyText())}${get ? `<div class="actions">${get}</div>` : ""}</div></div>`;
 }
+/** What the loss of the only archive `a` ({name, kind}) costs. */
+const oneArchiveText = (a) => t("원본은 보관 기기 '{0}'에만 있습니다. 그 기기를 잃으면 원본도 잃습니다.", a.name);
+/** What to do about it: a phone or tablet has no backup of its own to set up, a computer has. */
+const oneArchiveHelp = (a) => (a.kind === "ios" ? t("컴퓨터에 Gleanash를 설치하고 이 스크랩북에 연결하면 모든 원본이 그 컴퓨터로 복사됩니다.") : t("다른 컴퓨터에도 Gleanash를 설치해 연결하거나, 그 컴퓨터에서 백업을 설정하세요."));
 /** The 기기 tab's notices: no archive at all; one archive holds every original; an archive not seen for a week. */
 function safetyDevicesHtml() {
   const a = DS.archives();
   let h = spaceBannerHtml();
-  if (DS.kind === "wasm" && !a.length) h += noArchiveHtml(); // the desktop is always an archive itself
+  if (!DESK() && !a.length) h += noArchiveHtml(); // the desktop is always an archive itself
   const unseen = DS.unseenArchives();
   for (const u of unseen) h += `<div class="notice warn archive-unseen" role="status">${ico("alert")}<div>${esc(unseenArchiveText(u))}</div></div>`;
   // One notice per archive: the one above already says it is the only one.
   if (a.length === 1 && !unseen.some((u) => u.name === a[0].name)) {
-    const name = a[0].name;
-    h += `<div class="notice warn" id="one-archive" role="status">${ico("alert")}<div>${esc(t("원본은 보관 기기 '{0}'에만 있습니다. 그 컴퓨터를 잃으면 원본도 잃습니다.", name))}
-      <div class="actions"><button class="btn sm st" id="oa-backup">${t("백업 설정")}</button></div></div></div>`;
+    const phone = a[0].kind === "ios"; // (what helps is said here: there is no backup to set up on it)
+    h += `<div class="notice warn" id="one-archive" role="status">${ico("alert")}<div>${esc(oneArchiveText(a[0]))}${phone ? " " + esc(oneArchiveHelp(a[0]))
+      : `<div class="actions"><button class="btn sm st" id="oa-backup">${t("백업 설정")}</button></div>`}</div></div>`;
   }
   return h ? h + `<div style="height:10px"></div>` : "";
 }
@@ -271,8 +279,8 @@ async function safetyArchiveNotice() {
   const s = await L.store.settings();
   if ((s.archiveNoticeUntil || 0) > Date.now()) return;
   SAFE.archiveShown = true;
-  const name = a[0][1].name || a[0][0];
-  const ok = await askConfirm({ title: t("보관 기기가 하나뿐입니다"), body: t("원본은 보관 기기 '{0}'에만 있습니다. 그 컴퓨터를 잃으면 원본도 잃습니다.", name) + "\n" + t("다른 컴퓨터에도 Gleanash를 설치해 연결하거나, 그 컴퓨터에서 백업을 설정하세요."), ok: t("기기 목록으로"), no: t("30일 동안 다시 묻지 않기") });
+  const one = { name: a[0][1].name || a[0][0], kind: a[0][1].kind };
+  const ok = await askConfirm({ title: t("보관 기기가 하나뿐입니다"), body: oneArchiveText(one) + "\n" + oneArchiveHelp(one), ok: t("기기 목록으로"), no: t("30일 동안 다시 묻지 않기") });
   if (!ok) { await L.store.setMeta("settings", { ...s, archiveNoticeUntil: Date.now() + 30 * DAY_MS }); return; }
   openDevices();
 }
@@ -300,7 +308,7 @@ function openMovePhone() {
     const n = notYetElsewhere();
     const el = $("#mv-count", sh);
     if (!el) return;
-    el.textContent = n < 0 ? t("아직 다른 기기와 연결되지 않아 알 수 없습니다. 보관 PC를 켜 두고 이 화면을 열어 두세요.") : n && syncRecheck() ? recheckText() : n ? t("아직 이 폰에만 있는 것 {0}개. 보관 PC를 켜 두고 이 화면을 열어 두세요.", n) : t("이 폰에만 있는 것이 없습니다. 이 폰을 잃어도 잃는 것이 없습니다.");
+    el.textContent = n < 0 ? t("아직 다른 기기와 연결되지 않아 알 수 없습니다. 보관 기기를 켜 두고 이 화면을 열어 두세요.") : n && syncRecheck() ? recheckText() : n ? t("아직 이 폰에만 있는 것 {0}개. 보관 기기를 켜 두고 이 화면을 열어 두세요.", n) : t("이 폰에만 있는 것이 없습니다. 이 폰을 잃어도 잃는 것이 없습니다.");
     el.dataset.n = String(n);
     $("#mv-add", sh).disabled = n !== 0 && !sh.dataset.skip;
     $("#mv-out", sh).disabled = n !== 0 && !sh.dataset.skip;
@@ -308,7 +316,7 @@ function openMovePhone() {
   upd();
   timer = setInterval(upd, 1000);
   $("#mv-skip", sh).onclick = async () => {
-    if (!(await askConfirm({ title: t("기다리지 않고 진행 (위험)"), body: notYetElsewhere() < 0 ? t("아직 다른 기기와 연결되지 않아 알 수 없습니다. 보관 PC를 켜 두고 이 화면을 열어 두세요.") : t("이 폰에만 있는 {0}개는 이 폰을 잃으면 함께 잃습니다.", notYetElsewhere()), ok: t("진행"), danger: true }))) return;
+    if (!(await askConfirm({ title: t("기다리지 않고 진행 (위험)"), body: notYetElsewhere() < 0 ? t("아직 다른 기기와 연결되지 않아 알 수 없습니다. 보관 기기를 켜 두고 이 화면을 열어 두세요.") : t("이 폰에만 있는 {0}개는 이 폰을 잃으면 함께 잃습니다.", notYetElsewhere()), ok: t("진행"), danger: true }))) return;
     sh.dataset.skip = "1";
     upd();
   };
@@ -317,16 +325,22 @@ function openMovePhone() {
 }
 
 // ---------------------------------------------------- the "more" sheet entries
-const recentlyDeletedCount = () => (L.store ? L.store.recentlyDeleted().length : 0) || "";
+/** How many deleted entries can be restored. The iPhone app's backend is asked when the sheet opens (`bindSafetyMore`). */
+const recentlyDeletedCount = () => (NATIVE() ? SAFE.kept : L.store ? L.store.recentlyDeleted().length : 0) || "";
+async function askRecentlyDeleted(sh) {
+  try { SAFE.kept = (await DS.recentlyDeleted()).length; } catch (_) { return; }
+  redrawSafetyMore(sh);
+}
 function safetyMoreHtml() {
   return `<button class="nav st" id="d-recent-deleted">${ico("history")}<span class="lbl">${t("최근 삭제")}</span><span class="cnt">${recentlyDeletedCount()}</span></button>
-    ${publicPc() || L.demo ? "" : `<button class="nav st" id="d-move-phone">${ico("devices")}<span class="lbl">${t("새 폰으로 옮기기")}</span></button>`}`;
+    ${publicPc() || NATIVE() || L.demo ? "" : `<button class="nav st" id="d-move-phone">${ico("devices")}<span class="lbl">${t("새 폰으로 옮기기")}</span></button>`}`;
 }
 /** Both open over the "more" sheet: closing them returns to it. */
 function bindSafetyMore(sh) {
   const a = $("#d-recent-deleted", sh), b = $("#d-move-phone", sh);
   if (a) a.onclick = () => openRecentlyDeleted();
   if (b) b.onclick = () => openMovePhone();
+  if (NATIVE()) askRecentlyDeleted(sh);
 }
 /** The "more" sheet's count of what can be restored, drawn again when it is the top again. */
 function redrawSafetyMore(sh) {

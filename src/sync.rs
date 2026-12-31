@@ -105,6 +105,10 @@ pub struct LibSync {
     /// Relays this device left because another device's change beat its own at the
     /// same time (§3.7), with the deadline: it stays reachable there for that long.
     pub prev: Vec<crate::relaymove::OldRelay>,
+    /// The role the person chose for this device, where the app asks (iOS). The device record says the same to the
+    /// others; this copy is there when the record is not (the start of a library, the start of a follow).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub role: Option<Role>,
 }
 
 fn lib_file(app: &Path, lib_dir: &Path, suffix: &str) -> PathBuf {
@@ -120,6 +124,17 @@ impl LibSync {
             let _ = l.save(app, lib_dir);
         }
         l
+    }
+    /// The role chosen for this device, without making the file.
+    pub fn role_of(app: &Path, lib_dir: &Path) -> Option<Role> {
+        let b = std::fs::read(lib_file(app, lib_dir, ".json")).ok()?;
+        serde_json::from_slice::<LibSync>(&b).ok()?.role
+    }
+    /// Keep the role the person chose (`None`: nothing was asked, nothing is written).
+    pub fn set_role(app: &Path, lib_dir: &Path, role: Option<Role>) {
+        if role.is_some() {
+            LibSync::update(app, lib_dir, |l| l.role = role);
+        }
     }
     pub fn save(&self, app: &Path, lib_dir: &Path) -> Result<(), String> {
         let p = lib_file(app, lib_dir, ".json");
@@ -183,7 +198,7 @@ pub struct Peer {
     pub device: String,
     /// From its device record (§5.3).
     pub name: String,
-    /// "desktop" / "web".
+    /// "desktop" / "ios" / "web".
     pub kind: String,
     pub role: Option<Role>,
     /// Direct connection (LAN / NAT traversal) rather than the relay tunnel.
@@ -242,12 +257,34 @@ pub struct PeerStatus {
     pub contested: Vec<ContestView>,
     /// Originals this device does not hold yet.
     pub originals_missing: OriginalsMissing,
+    /// What is on this device and on no archive. `None` on an archive, and until an engine has run.
+    pub only_here: Option<OnlyHere>,
     /// The main relay turned this device away because of a limit of the room, and nothing shows yet that it is over:
     /// (4008 room full | 4030 daily limit, when it said so in ms since the Unix epoch).
     pub relay_cap: Option<(u16, u64)>,
     /// The main relay said "another running copy holds this device id" more often than the engine rotates for, so this
     /// device leaves that relay alone for an hour. Display only.
     pub relay_resting: bool,
+}
+
+/// What a cache has that no archive has yet, as far as it knows.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OnlyHere {
+    /// The records whose original is only here.
+    pub ids: BTreeSet<String>,
+    /// The bytes of those originals (the sealed files), and when the first of them was added (ms; 0: none, or unknown).
+    pub bytes: u64,
+    pub oldest: i64,
+    /// Other items added or edited here; `addresses` are the ones whose file is still to be downloaded.
+    pub edits: usize,
+    pub addresses: usize,
+    /// This device's other writes no archive has (deletes, folders, devices, the name of the scrapbook).
+    pub writes: u64,
+    /// Of `ids`: too big for the relay, with no direct way to an archive open now (how many, their bytes).
+    pub blocked: (u64, u64),
+    /// Since a device was disconnected no archive has said what it holds: `edits` and `writes` count all that was ever
+    /// written here (`gleanash_sync::Status::recheck`).
+    pub recheck: bool,
 }
 
 /// How many originals are not on this device and how big they are together.
@@ -279,6 +316,8 @@ impl PeerStatus {
 #[derive(Default)]
 pub struct LiveState {
     node: Mutex<Option<(Node, SyncOpts)>>,
+    /// How the engine ran when [`Session::pause_sync`] stopped it.
+    paused: Mutex<Option<SyncOpts>>,
     status: Mutex<PeerStatus>,
     /// Blobs a user asked for that no connected device has.
     unavailable: Mutex<HashSet<(String, bool)>>,
@@ -317,6 +356,15 @@ pub struct LiveState {
     pub(crate) relay_down_after_ms: AtomicU64,
     /// The window is shown: progress may be published without a note.
     pub visible: AtomicBool,
+    /// On a cache: the last [`Session::originals_missing`] (nearly every original is missing there) …
+    missing_memo: Mutex<Option<(Instant, OriginalsMissing)>>,
+    /// … the originals only here and their bytes …
+    only_memo: Mutex<(Vec<String>, u64)>,
+    /// … when to look whether it holds more originals than it should ([`Session::trim_cache`]), one look at a time …
+    trim_at: Mutex<Option<Instant>>,
+    trimming: AtomicBool,
+    /// … and how many bytes of them it should (0: the default; tests make it small).
+    pub(crate) cache_limit: AtomicU64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -385,6 +433,13 @@ impl std::fmt::Display for EnsureError {
     }
 }
 
+/// On a cache, how old [`PeerStatus::originals_missing`] may be.
+const MISSING_EVERY: Duration = Duration::from_secs(3);
+/// A cache looks at how much it holds this long after the start and after an original came, and now and then.
+const TRIM_FIRST: Duration = Duration::from_secs(60);
+const TRIM_AFTER: Duration = Duration::from_secs(5);
+const TRIM_EVERY: Duration = Duration::from_secs(600);
+
 /// How often a blob is deleted and fetched again in one session at most.
 const MAX_HEALS: u32 = 3;
 
@@ -393,9 +448,14 @@ impl Session {
         self.info_devices()
     }
 
-    /// This device's role, from its device record (desktop default: archive).
+    /// This device's role, from its device record.
     pub fn my_role(&self) -> Role {
-        self.devices().into_iter().find(|d| d.this).map(|d| d.doc.role).unwrap_or(Role::Archive)
+        self.devices().into_iter().find(|d| d.this).map(|d| d.doc.role).unwrap_or_else(|| self.own_role())
+    }
+
+    /// This device is a cache, as the engine was last told.
+    pub(crate) fn is_cache(&self) -> bool {
+        lock(&self.live.role).unwrap_or_else(|| self.own_role()) == Role::Cache
     }
 
     /// Start (or restart) the engine. No relay: offline, nothing started.
@@ -417,6 +477,7 @@ impl Session {
         *lock(&self.live.role) = Some(role);
         let (tx, rx) = channel::<Note>();
         let mut c = NodeConfig::new(o.relay.trim(), RoomSecrets::from_dk(&self.dk()));
+        c.kind = crate::session::DEVICE_KIND.into();
         c.instance = Some(o.instance.clone());
         c.direct = o.direct;
         c.stun = o.stun.clone();
@@ -425,7 +486,8 @@ impl Session {
         if let Some(d) = o.state_path.as_ref().and_then(|p| p.parent()) {
             let _ = std::fs::create_dir_all(d);
         }
-        c.sync = gleanash_sync::Config { role, tunnel_original_limit: o.tunnel_limit, backfill_previews: true, room: self.epoch_id(), ..Default::default() };
+        // (An archive fetches every preview; a cache those it shows, as the web app does.)
+        c.sync = gleanash_sync::Config { role, tunnel_original_limit: o.tunnel_limit, note_fetched: true, room: self.epoch_id(), ..Default::default() };
         // Membership (§13): who I am, the documents, the older rooms to linger in.
         let (ident, docs) = self.sync_membership();
         c.identity = ident;
@@ -513,6 +575,7 @@ impl Session {
         c.refuse = Some(Arc::new(refuse_download));
         let node = Node::start(self.store.clone(), c)?;
         *lock(&self.live.node) = Some((node, o));
+        *lock(&self.live.trim_at) = Some(Instant::now() + TRIM_FIRST);
         spawn_events(self.me.clone(), rx);
         self.publish_status(true);
         Ok(())
@@ -527,6 +590,7 @@ impl Session {
 
     /// Stop the engine (say bye to peers, close the transport).
     pub fn stop_sync(&self) {
+        *lock(&self.live.paused) = None;
         let n = lock(&self.live.node).take();
         if let Some((node, _)) = n {
             node.stop();
@@ -535,6 +599,20 @@ impl Session {
             st.peers.clear();
             st.transfers.clear();
         }
+    }
+
+    /// Leave the relay for a while (an app in the background): the engine stops as in [`Session::stop_sync`], and
+    /// [`Session::resume_sync`] starts it as it was. Any other start or stop in between takes over.
+    pub fn pause_sync(&self) {
+        let o = self.sync_opts();
+        self.stop_sync();
+        *lock(&self.live.paused) = o;
+    }
+
+    /// After [`Session::pause_sync`]; nothing to do when it was not paused.
+    pub fn resume_sync(&self) -> Res<()> {
+        let o = lock(&self.live.paused).take();
+        o.map_or(Ok(()), |o| self.start_sync(o))
     }
 
     /// "Compare again" after a divergence: reconnect, every peer starts over
@@ -547,8 +625,10 @@ impl Session {
         }
     }
 
+    /// How the engine runs, or will again when the pause ends.
     pub fn sync_opts(&self) -> Option<SyncOpts> {
-        lock(&self.live.node).as_ref().map(|(_, o)| o.clone())
+        let o = lock(&self.live.node).as_ref().map(|(_, o)| o.clone());
+        o.or_else(|| lock(&self.live.paused).clone())
     }
 
     pub fn set_visible(&self, on: bool) {
@@ -584,6 +664,72 @@ impl Session {
             }
         }
         out
+    }
+
+    /// [`Session::originals_missing`] for the status, which is made twice a second while the window shows.
+    fn missing_now(&self, role: Role) -> OriginalsMissing {
+        if role != Role::Cache {
+            return self.originals_missing();
+        }
+        if let Some((at, m)) = *lock(&self.live.missing_memo) {
+            if at.elapsed() < MISSING_EVERY {
+                return m;
+            }
+        }
+        let m = self.originals_missing();
+        *lock(&self.live.missing_memo) = Some((Instant::now(), m));
+        m
+    }
+
+    /// What the status `s` of the engine says about this device's own things.
+    fn only_here(&self, s: &gleanash_sync::Status, archive: bool) -> OnlyHere {
+        let mut out = OnlyHere { blocked: (s.local_only_blocked.n, s.local_only_blocked.bytes), recheck: s.recheck && archive, ..Default::default() };
+        out.bytes = {
+            let mut memo = lock(&self.live.only_memo);
+            if memo.0 != s.local_originals {
+                *memo = (s.local_originals.clone(), s.local_originals.iter().filter_map(|id| self.store.blob_len(id, BlobKind::Original)).sum());
+            }
+            memo.1
+        };
+        out.oldest = s.local_originals.iter().filter_map(|id| self.peek(id, |i| i.added)).filter(|t| *t > 0).min().unwrap_or(0);
+        out.ids = s.local_originals.iter().cloned().collect();
+        for id in s.local_edits.iter().filter(|id| !out.ids.contains(*id)) {
+            if self.peek(id, |i| i.fk.is_empty() && !i.url.is_empty()) == Some(true) {
+                out.addresses += 1;
+            } else {
+                out.edits += 1;
+            }
+        }
+        // (Each of those items is a write as well, and so is the record of a picture added here.)
+        out.writes = s.local_writes.saturating_sub(s.local_edits.len() as u64);
+        out
+    }
+
+    /// Look at how much this cache holds before `wait` is over.
+    pub(crate) fn trim_soon(&self, wait: Duration) {
+        let t = Instant::now() + wait;
+        let mut at = lock(&self.live.trim_at);
+        *at = Some(at.map_or(t, |a| a.min(t)));
+    }
+    /// It is time ([`LiveState::trim_at`]): on a thread of its own.
+    fn trim_when_due(&self) {
+        {
+            let mut at = lock(&self.live.trim_at);
+            if at.is_none_or(|t| Instant::now() < t) {
+                return;
+            }
+            *at = Some(Instant::now() + TRIM_EVERY);
+        }
+        // (Where nobody chose the role, on a computer, everything that came stays.)
+        if !self.is_cache() || LibSync::role_of(&self.app, &self.dir()).is_none() || self.live.trimming.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let me = self.me.clone();
+        std::thread::spawn(move || {
+            let Some(s) = me.upgrade() else { return };
+            s.trim_cache();
+            s.live.trimming.store(false, Ordering::SeqCst);
+        });
     }
 
     /// Item records known here to have no original of their own (a link item,
@@ -630,7 +776,9 @@ impl Session {
         let contested = self.contest_views(&names);
         let Some((node, o)) = g.as_ref() else {
             drop(g);
-            return PeerStatus { role, removed_by, outvoted, waiting, lost_branch, unknown, contested, rekeying: mf.follow.map(|_| (0, 0)), originals_missing: self.originals_missing(), ..Default::default() };
+            // Without an engine: what it last said (an app in the background, or about to forget the scrapbook).
+            let only_here = lock(&self.live.status).only_here.clone().filter(|_| role == Role::Cache);
+            return PeerStatus { role, removed_by, outvoted, waiting, lost_branch, unknown, contested, rekeying: mf.follow.map(|_| (0, 0)), originals_missing: self.missing_now(role), only_here, ..Default::default() };
         };
         let s = node.status();
         let relay = o.relay.clone();
@@ -638,6 +786,7 @@ impl Session {
         drop(g);
         let other_archive = devices.iter().any(|d| !d.this && d.doc.role == Role::Archive);
         let badges = role == Role::Cache || other_archive;
+        let only_here = (role == Role::Cache).then(|| self.only_here(&s, other_archive));
         let mut transfers = vec![];
         for p in &s.peers {
             for t in &p.transfers {
@@ -664,7 +813,8 @@ impl Session {
             unknown,
             rekeying: mf.follow.as_ref().map(|_| s.base.unwrap_or((0, 0))),
             contested,
-            originals_missing: self.originals_missing(),
+            originals_missing: self.missing_now(role),
+            only_here,
             relay_cap,
             relay_resting: s.relay_resting,
         }
@@ -950,9 +1100,13 @@ fn spawn_events(me: Weak<Session>, rx: Receiver<Note>) {
         }
         // Checked by the engine before it was put in place (a copy that does
         // not open is never kept, and fetched again).
-        for (id, _) in arrived {
+        for (id, kind) in arrived {
+            if kind == BlobKind::Original {
+                s.trim_soon(TRIM_AFTER);
+            }
             s.emit(Reply::BlobArrived(id));
         }
+        s.trim_when_due();
         // While hidden, only notes publish (no timer wakes the window).
         if !notes.is_empty() || s.live.visible.load(Ordering::Relaxed) {
             s.publish_status(false);

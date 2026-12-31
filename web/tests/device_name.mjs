@@ -21,6 +21,7 @@ function nameOf({ ua, platform = "", touch = 0, standalone = false }) {
     matchMedia: () => ({ matches: false }),
     addEventListener: () => {},
     t: (s) => s,
+    GL_PLATFORM: "", // the web app (1-core.js)
   });
   ctx.window = ctx;
   ctx.document = { querySelector: () => null };

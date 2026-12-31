@@ -15,8 +15,9 @@ fn emit(value: &Value) {
 
 /// The commands only the app can answer (they need the tray icon or the window; a tray-only run has no page to ask the shell
 /// with): `test_balloon_click`, what Windows sends when the person clicks a tray notification; on the Mac the window's
-/// close and open and the login question. `hook(cmd)` answers them, `None` for every other command.
-pub(crate) fn start(shell: Arc<Shell>, events: Receiver<Event>, hook: impl Fn(&str) -> Option<Value> + Send + 'static) {
+/// close and open, the login question, and a script or a picture of the page. `hook(cmd, request)` answers them, `None` for
+/// every other command.
+pub(crate) fn start(shell: Arc<Shell>, events: Receiver<Event>, hook: impl Fn(&str, &Value) -> Option<Value> + Send + 'static) {
     emit(&json!({"v": control::VERSION, "ev": "control"}));
     std::thread::spawn(move || {
         for event in events {
@@ -38,7 +39,7 @@ pub(crate) fn start(shell: Arc<Shell>, events: Receiver<Event>, hook: impl Fn(&s
                     });
                     continue;
                 }
-                Ok(request) => match request.get("cmd").and_then(Value::as_str).and_then(&hook) {
+                Ok(request) => match request.get("cmd").and_then(Value::as_str).and_then(|cmd| hook(cmd, &request)) {
                     Some(answer) => (control::answer(request.get("id").unwrap_or(&Value::Null), Ok(answer)), After::Nothing),
                     None => shell.dispatch(request),
                 },

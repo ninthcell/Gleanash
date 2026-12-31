@@ -14,7 +14,12 @@ pub fn test_mode() -> bool {
 #[macro_use]
 pub mod i18n;
 pub mod listing;
-#[cfg(target_os = "macos")]
+mod names;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub mod apple;
+#[cfg(target_os = "ios")]
+pub mod ios;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod keychain;
 #[cfg(target_os = "macos")]
 pub mod macbookmark;

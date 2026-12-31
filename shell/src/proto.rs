@@ -1,4 +1,4 @@
-//! The `gl://` protocol (on Windows the page sees it as `http://gl.localhost/`, on macOS as `gl://localhost/`).
+//! The `gl://` protocol (on Windows the page sees it as `http://gl.localhost/`, on macOS and iOS as `gl://localhost/`).
 //!
 //! | request | answer |
 //! |---|---|
@@ -31,42 +31,19 @@
 //! `WORKERS` answers in flight, each ≤ `MAX_CHUNK` when ranged (a whole
 //! original when an `<img>` asks without a range).
 
-use crate::{lock, Shell};
+use crate::page::APP_ORIGIN;
+use crate::{lock, Host};
 use gleanash::control::{self, Which};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 use gleanash_store::PartPub;
-use tauri::http::{header, Method, Request, Response, StatusCode};
+use http::{header, Method, Request, Response, StatusCode};
 
 /// Threads answering protocol requests (decrypting previews is ~0.3 ms;
 /// one original is decrypted at a time inside the dispatcher).
 pub const WORKERS: usize = 4;
-
-/// Where the page is served from: the protocol's CORS answer names it, `/ipc`
-/// asks for it as the `Origin`, and the window navigates nowhere else.
-/// WebView2 serves custom protocols as `http://<scheme>.localhost`, WKWebView as `<scheme>://localhost`.
-#[cfg(windows)]
-pub const APP_ORIGIN: &str = "http://tauri.localhost";
-#[cfg(not(windows))]
-pub const APP_ORIGIN: &str = "tauri://localhost";
-/// The scheme and host of [`APP_ORIGIN`] (the origin of a non-`http` scheme is opaque to `url`, so the window's
-/// navigation check compares the two parts).
-#[cfg(windows)]
-pub const APP_SCHEME: &str = "http";
-#[cfg(not(windows))]
-pub const APP_SCHEME: &str = "tauri";
-#[cfg(windows)]
-pub const APP_HOST: &str = "tauri.localhost";
-#[cfg(not(windows))]
-pub const APP_HOST: &str = "localhost";
-/// How the page names the protocol (previews `/p/<id>`, originals `/o/<id>`, `/ipc`); the shell hands this to the page
-/// (`window.__GL_BASE__`, [`crate::app::init_script`]).
-#[cfg(windows)]
-pub const BASE: &str = "http://gl.localhost";
-#[cfg(not(windows))]
-pub const BASE: &str = "gl://localhost";
 
 /// Requests held for an original that is still arriving, at most; one more
 /// is answered 503 (`not_yet`) at once.
@@ -131,13 +108,13 @@ pub struct Pool {
 }
 
 impl Pool {
-    pub fn start(shell: Arc<Shell>) -> Arc<Pool> {
+    pub fn start<H: Host>(shell: Arc<H>) -> Arc<Pool> {
         Pool::with_workers(shell, WORKERS)
     }
 
     /// A pool of `n` workers (tests: 0, so requests stay queued until cancelled).
-    pub fn with_workers(shell: Arc<Shell>, n: usize) -> Arc<Pool> {
-        Pool::with_server(Arc::new(move |req| serve_or_wait(&shell, req)), n)
+    pub fn with_workers<H: Host>(shell: Arc<H>, n: usize) -> Arc<Pool> {
+        Pool::with_server(Arc::new(move |req| serve_or_wait(&*shell, req)), n)
     }
 
     /// A pool of `n` workers answering with `server`.
@@ -317,7 +294,7 @@ fn tag_of(req: &Request<Vec<u8>>) -> Option<String> {
     req.uri().query()?.split('&').find_map(|kv| kv.strip_prefix("c=")).map(|t| t.to_string())
 }
 
-fn base_headers(b: tauri::http::response::Builder) -> tauri::http::response::Builder {
+fn base_headers(b: http::response::Builder) -> http::response::Builder {
     b.header(header::CACHE_CONTROL, "no-store")
         .header("X-Content-Type-Options", "nosniff")
         .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, APP_ORIGIN)
@@ -394,7 +371,7 @@ fn percent_decode(s: &str) -> String {
 /// Answer one protocol request (blocking). A request that would have to be
 /// held (an original still arriving, the asked bytes not verified yet) is
 /// answered 503 `not_yet` here; the pool holds it instead ([`serve_or_wait`]).
-pub fn serve(shell: &Shell, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
+pub fn serve<H: Host>(shell: &H, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
     match serve_or_wait(shell, req) {
         Served::Done(r) => r,
         Served::Wait { part, .. } => error(&control::Error::not_yet(part.state().generation)),
@@ -418,7 +395,7 @@ enum Try {
 }
 
 /// Answer one protocol request, or say what it waits for (the pool calls it).
-pub fn serve_or_wait(shell: &Shell, req: &Request<Vec<u8>>) -> Served {
+pub fn serve_or_wait<H: Host>(shell: &H, req: &Request<Vec<u8>>) -> Served {
     let (which, id) = match route(shell, req) {
         Ok(r) => r,
         Err(r) => return Served::Done(r),
@@ -442,15 +419,15 @@ pub fn serve_or_wait(shell: &Shell, req: &Request<Vec<u8>>) -> Served {
 }
 
 /// The publication of the download of the original of entry `id`, if one runs.
-fn part_of(shell: &Shell, id: &str) -> Option<Arc<PartPub>> {
-    let s = shell.control.session()?;
+fn part_of<H: Host>(shell: &H, id: &str) -> Option<Arc<PartPub>> {
+    let s = shell.control().session()?;
     let record = s.part_source(id)?;
     s.store().part_pub(&record)
 }
 
 /// Routing and the requests that never wait (`/ipc`, OPTIONS, bad ones):
 /// `Ok` is a preview or original to serve, `Err` the answer.
-fn route(shell: &Shell, req: &Request<Vec<u8>>) -> Result<(Which, String), Response<Vec<u8>>> {
+fn route<H: Host>(shell: &H, req: &Request<Vec<u8>>) -> Result<(Which, String), Response<Vec<u8>>> {
     let path = req.uri().path().to_string();
     let method = req.method().clone();
     if method == Method::OPTIONS {
@@ -467,18 +444,13 @@ fn route(shell: &Shell, req: &Request<Vec<u8>>) -> Result<(Which, String), Respo
         // send one). A request without `Origin` is refused too.
         let origin = req.headers().get(header::ORIGIN).and_then(|v| v.to_str().ok());
         if origin != Some(APP_ORIGIN) {
-            if shell.test {
-                shell.mark("ipc_refused", serde_json::json!({"origin": origin}));
-            }
+            shell.ipc_refused(origin);
             return Err(error(&control::Error::new("forbidden", "not the app's origin")));
         }
         if method != Method::POST {
             return Err(error(&control::Error::new("bad_request", "POST an envelope")));
         }
-        let (body, after) = shell.call(req.body());
-        if after != crate::After::Nothing {
-            crate::app::after_call(after);
-        }
+        let body = shell.ipc(req.body());
         return Err(base_headers(Response::builder().status(StatusCode::OK)).header(header::CONTENT_TYPE, "application/json").body(body).unwrap_or_default());
     }
     let (which, id) = match path.trim_start_matches('/').split_once('/') {
@@ -495,10 +467,10 @@ fn route(shell: &Shell, req: &Request<Vec<u8>>) -> Result<(Which, String), Respo
     Ok((which, id))
 }
 
-fn try_original_or_preview(shell: &Shell, req: &Request<Vec<u8>>, which: Which, id: &str) -> Try {
+fn try_original_or_preview<H: Host>(shell: &H, req: &Request<Vec<u8>>, which: Which, id: &str) -> Try {
     let method = req.method();
     let tag = tag_of(req);
-    let blob = match shell.control.blob_tagged(id, which, tag.as_deref()) {
+    let blob = match shell.control().blob_tagged(id, which, tag.as_deref()) {
         Ok(b) => b,
         Err(e) if e.code == "not_yet" => return Try::NotYet(e),
         Err(e) => return Try::Answer(error(&e)),
@@ -535,7 +507,7 @@ fn try_original_or_preview(shell: &Shell, req: &Request<Vec<u8>>, which: Which, 
     let mut body = if *method == Method::HEAD { vec![] } else { chunk.bytes().to_vec() };
     // The player is not shown the MV-HEVC box (the file itself is not touched).
     if which == Which::Original && !body.is_empty() {
-        match shell.control.lhvc_patches(&blob, &chunk) {
+        match shell.control().lhvc_patches(&blob, &chunk) {
             Ok(patches) => gleanash::moov::mask(&mut body, chunk.start, &patches),
             Err(e) if e.code == "not_yet" => return Try::NotYet(e),
             Err(e) => return Try::Answer(error(&e)),

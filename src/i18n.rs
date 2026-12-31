@@ -197,8 +197,10 @@ mod tests {
     fn every_text_is_translated_with_the_same_values() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut keys = used_keys(&root.join("src"), "rs", &["tr(\"", "trf!(\""]);
-        // The desktop shell's own texts (tray, the WebView2 message box).
-        keys.extend(used_keys(&root.join("desktop-tauri/src"), "rs", &["tr(\"", "trf!(\""]));
+        // The shells' own texts (the desktop's tray and WebView2 message box, the iPhone app's).
+        for shell in ["desktop-tauri/src", "mobile-tauri/src"] {
+            keys.extend(used_keys(&root.join(shell), "rs", &["tr(\"", "trf!(\""]));
+        }
         keys.extend(used_keys(&root.join("web/js"), "js", &["t(\""]));
         assert!(keys.len() > 300, "found only {} texts", keys.len());
         let mut missing = Vec::new();
@@ -252,7 +254,6 @@ mod tests {
         "라이브러리의 모든 원본을 이 기기에 받기 시작합니다. 지금 남은 공간: {0}. 공간이 모자라면 받기를 멈춥니다.",
         "저장소로 설정했습니다. 원본을 받기 시작합니다.",
         "이제 필요한 것만 동기화합니다. 다른 저장소가 확인한 원본은 공간을 위해 정리될 수 있습니다.",
-        "다른 앱에서 <b>공유 → Gleanash</b>로도 저장할 수 있습니다",
         "Gleanash 라이브러리",
         "'추가'를 누르고, 홈 화면의 Gleanash 아이콘으로 엽니다",
         "'추가'를 누르고, Dock의 Gleanash로 엽니다",

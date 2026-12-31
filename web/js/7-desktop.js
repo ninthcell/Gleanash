@@ -1580,21 +1580,22 @@ function keepFocus(p) {
 /** Tags and folders: the chosen ones first, then the most used (or those matching the search). */
 function renderFilterLists(p = DK.pop) {
   if (!p) return;
-  const f = S.filters, q = $("#fp-q", p).value.trim().toLowerCase().replace(/^#/, "");
+  const low = (s) => s.toLowerCase().normalize("NFC"); // as the search of items: a name may be stored with its letters apart
+  const f = S.filters, q = low($("#fp-q", p).value.trim()).replace(/^#/, "");
   const cn = DS.counts();
   const LIMIT = 40;
-  const tagAll = (cn.tags || []).filter(([tg]) => !f.tags.includes(tg) && (!q || tg.toLowerCase().includes(q))).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"));
+  const tagAll = (cn.tags || []).filter(([tg]) => !f.tags.includes(tg) && (!q || low(tg).includes(q))).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], "ko"));
   const tagRows = [...f.tags.map((tg) => [tg, (cn.tags.find((x) => x[0] === tg) || [tg, 0])[1], true]), ...tagAll.slice(0, LIMIT).map(([tg, c]) => [tg, c, false])];
   const path = (fo) => { const names = [fo.name]; let x = fo; for (let i = 0; i < 8 && x.parent; i++) { x = folderOf(x.parent); if (!x) break; names.unshift(x.name); } return names.join(" / "); };
   const folders = DS.folders().filter((fo) => !isClosed(fo.id));
-  const folAll = folders.filter((fo) => !f.folders.includes(fo.id) && (!q || path(fo).toLowerCase().includes(q))).sort((a, b) => (cn.folders[b.id] || 0) - (cn.folders[a.id] || 0) || a.name.localeCompare(b.name, "ko"));
+  const folAll = folders.filter((fo) => !f.folders.includes(fo.id) && (!q || low(path(fo)).includes(q))).sort((a, b) => (cn.folders[b.id] || 0) - (cn.folders[a.id] || 0) || a.name.localeCompare(b.name, "ko"));
   const folRows = [...f.folders.map((id) => [id, folderOf(id) ? path(folderOf(id)) : t("삭제된 폴더"), true]), ...folAll.slice(0, LIMIT).map((fo) => [fo.id, path(fo), false])];
   const more = (n) => (n > LIMIT ? `<span class="fp-more">${esc(t("{0}개 더 · 찾아서 고르세요", (n - LIMIT).toLocaleString()))}</span>` : "");
   $("#fp-lists", p).innerHTML = `
     <div class="fp-sec"><div class="fp-cap">${t("태그")}<small>${t("모두 있는 것")}</small></div>
-      <div class="chips wrap">${tagRows.length ? tagRows.map(([tg, c, on]) => `<button class="chip sm st ${on ? "on" : ""}" data-ftag="${esc(tg)}" aria-pressed="${on}">#${esc(tg)}<span class="n">${c.toLocaleString()}</span></button>`).join("") : `<span class="fp-none">${q ? t("맞는 태그가 없습니다") : t("아직 태그가 없습니다")}</span>`}${more(tagAll.length)}</div></div>
+      <div class="chips wrap">${tagRows.length ? tagRows.map(([tg, c, on]) => `<button class="chip sm st ${on ? "on" : ""}" data-ftag="${esc(tg)}" aria-pressed="${on}"><span class="ct">#${esc(tg)}</span><span class="n">${c.toLocaleString()}</span></button>`).join("") : `<span class="fp-none">${q ? t("맞는 태그가 없습니다") : t("아직 태그가 없습니다")}</span>`}${more(tagAll.length)}</div></div>
     <div class="fp-sec"><div class="fp-cap">${t("폴더")}<small>${t("어느 하나에 있는 것")}</small></div>
-      <div class="chips wrap">${folRows.length ? folRows.map(([id, label, on]) => `<button class="chip sm st ${on ? "on" : ""}" data-ffolder="${esc(id)}" aria-pressed="${on}">${ico("folder")}${esc(label)}</button>`).join("") : `<span class="fp-none">${q ? t("맞는 폴더가 없습니다") : t("폴더가 없습니다")}</span>`}${more(folAll.length)}</div></div>`;
+      <div class="chips wrap">${folRows.length ? folRows.map(([id, label, on]) => `<button class="chip sm st ${on ? "on" : ""}" data-ffolder="${esc(id)}" aria-pressed="${on}">${ico("folder")}<span class="ct">${esc(label)}</span></button>`).join("") : `<span class="fp-none">${q ? t("맞는 폴더가 없습니다") : t("폴더가 없습니다")}</span>`}${more(folAll.length)}</div></div>`;
   p.querySelectorAll("[data-ftag]").forEach((b) => (b.onclick = () => setFilters({ ...S.filters, tags: toggled(S.filters.tags, b.dataset.ftag) })));
   p.querySelectorAll("[data-ffolder]").forEach((b) => (b.onclick = () => setFilters({ ...S.filters, folders: toggled(S.filters.folders, b.dataset.ffolder) })));
 }
@@ -1796,7 +1797,7 @@ function deskViewerClosed(it) {
 
 /**
  * The viewer's controls hide like the board's bar: back / counter / more, previous / next, the clip's pill, the
- * source link, the player bar and the window buttons show at the opening and while the pointer is at an edge of the window
+ * source link, the player bar, a PDF's bar and the window buttons show at the opening and while the pointer is at an edge of the window
  * (or on one of them), and go BOARD_BAR_MS after it left. The keyboard's focus on one of them, or a menu or dialog over
  * the viewer (`covered()`), keeps them. `player()`: the bar of the video on screen or null; it also shows by itself for
  * a moment after what it does (4c-player.js). `chrome-off` on the viewer hides them (style.css).
@@ -1818,9 +1819,9 @@ function deskViewerUi(v, { player, covered }) {
   };
   const poke = () => { set(true); later(); };
   const away = () => { if (near) { near = false; later(); } };
+  const edge = (x, y) => x < BOARD_BAR_ZONE || y < BOARD_BAR_ZONE || x >= innerWidth - BOARD_BAR_ZONE || y >= innerHeight - BOARD_BAR_ZONE;
   const point = (e) => {
-    const edge = e.clientX < BOARD_BAR_ZONE || e.clientY < BOARD_BAR_ZONE || e.clientX >= innerWidth - BOARD_BAR_ZONE || e.clientY >= innerHeight - BOARD_BAR_ZONE;
-    if (!edge && !e.target.closest?.(".vtop, .v-orig, .v-src, .v-side, .vbar, .d-caption")) return away();
+    if (!edge(e.clientX, e.clientY) && !e.target.closest?.(".vtop, .v-orig, .v-src, .v-side, .vbar, .v-pdf, .v-pdf-find, .v-pdf-toc, .d-caption")) return away();
     near = true;
     poke();
   };
@@ -1837,6 +1838,14 @@ function deskViewerUi(v, { player, covered }) {
   later();
   return {
     shown: () => shown,
+    /** Show them now; they go BOARD_BAR_MS later as usual (a PDF's find bar or contents opened). */
+    poke,
+    /** The pointer is at (x, y) over a PDF's frame (whose events stay in the frame; 4e-pdf.js `onPointer`). */
+    pointAt(x, y) {
+      if (!edge(x, y)) return away();
+      near = true;
+      poke();
+    },
     destroy() {
       clearTimeout(timer);
       document.removeEventListener("pointermove", point, true);

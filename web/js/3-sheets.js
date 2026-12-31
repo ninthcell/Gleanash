@@ -187,8 +187,8 @@ function tagInput(container, initial, onChange, onEdit, opts = {}) {
   const draw = () => {
     const removable = editing();
     chips.innerHTML = tags.map((t, i) => removable
-      ? `<button class="chip tag st" data-i="${i}" aria-label="${esc(t)} ✕">${esc(t)}<span class="x">${ico("close")}</span></button>`
-      : `<span class="chip tag">${esc(t)}</span>`).join("") +
+      ? `<button class="chip tag st" data-i="${i}" aria-label="${esc(t)} ✕"><span class="ct">${esc(t)}</span><span class="x">${ico("close")}</span></button>`
+      : `<span class="chip tag"><span class="ct">${esc(t)}</span></span>`).join("") +
       (compact && !removable ? `<button class="chip add st" data-r="add">${ico("plus")}${t("태그")}</button>` : "");
     chips.querySelectorAll("[data-i]").forEach((b) => {
       b.addEventListener("pointerdown", (e) => e.preventDefault()); // keep the field focused
@@ -198,7 +198,7 @@ function tagInput(container, initial, onChange, onEdit, opts = {}) {
     if (ab) ab.onclick = () => { edit.hidden = false; container.classList.add("editing"); draw(); input.focus(); };
     const q = cleanTag(input.value).toLowerCase();
     const list = all.filter((t) => !tags.includes(t) && (!q || t.toLowerCase().includes(q))).slice(0, 12);
-    sug.innerHTML = list.map((t) => `<button class="chip st" data-s="${esc(t)}">${ico("tag")}${esc(t)}</button>`).join("");
+    sug.innerHTML = list.map((t) => `<button class="chip st" data-s="${esc(t)}">${ico("tag")}<span class="ct">${esc(t)}</span></button>`).join("");
     sug.querySelectorAll("[data-s]").forEach((b) => b.addEventListener("pointerdown", (e) => { e.preventDefault(); add(b.dataset.s); }));
   };
   const add = (raw) => {
@@ -243,45 +243,74 @@ async function newFolder(parent = null) {
 }
 
 /**
- * Multi-select folder picker: a checkbox per folder, on for the folders in
- * `selected`. Turning one off takes the pictures out of it, so it adds and
- * removes. `partial`: folders only some of the pictures are in (a half-filled
- * box); a tap makes it on (all of them go in), the next tap off.
- * `onDone(on, partial)`: the folders that are on, and the ones still partial.
+ * Multi-select folder picker: a checkbox per folder, on ("true") for the folders in `selected`, half-filled ("mixed")
+ * for the ones in `partial`: only some of the pictures are in them. A tap applies at once, there is nothing to confirm:
+ * on ↔ off, and a half-filled box goes on, off and back to half. `onPick(folder, state)` writes one tap and resolves to
+ * false when it did not (the box then goes back); taps are written one after another, in their order.
+ * `onClose(changes)`: the sheet has closed and every tap is written; [{ folder, from, to }] of the folders that ended different.
  */
-function openFolderPicker(selected, onDone, title = t("폴더"), partial = []) {
-  const sel = new Set(selected), mix = new Set(partial);
+let folderPicker = null; // the open picker: { sh, draw, tree }
+function openFolderPicker(selected, onPick, { title = t("폴더"), partial = [], onClose = null } = {}) {
+  const first = new Map([...[...partial].map((f) => [f, "mixed"]), ...[...selected].map((f) => [f, "true"])]);
+  const of = (m, id) => m.get(id) || "false";
+  const shown = new Map(first), stored = new Map(first), last = new Map();
+  let queue = Promise.resolve();
   const sh = openSheet(`<h3>${esc(title)}</h3><div class="list" id="fl"></div>
-    <div class="actions"><button class="btn st" id="f-new">${ico("folderPlus")}${t("새 폴더")}</button><button class="btn primary st" id="f-ok">${ico("check")}${t("확인")}</button></div>`, null, { label: title });
+    <div class="actions"><button class="btn st" id="f-new">${ico("folderPlus")}${t("새 폴더")}</button></div>`, () => {
+    if (folderPicker && folderPicker.sh === sh) folderPicker = null;
+    queue.then(() => {
+      if (onClose) onClose([...stored].map(([folder, to]) => ({ folder, from: of(first, folder), to })).filter((c) => c.from !== c.to));
+    });
+  }, { label: title });
+  // Only the tapped row is painted: a list built anew under quick taps would lose one of them, and the keyboard's focus.
+  const paint = (b) => {
+    const st = of(shown, b.dataset.f);
+    b.classList.toggle("on", st === "true");
+    b.classList.toggle("mix", st === "mixed");
+    b.setAttribute("aria-pressed", st);
+  };
+  const paintId = (id) => { const b = [...sh.querySelectorAll("[data-f]")].find((x) => x.dataset.f === id); if (b) paint(b); };
+  const toggle = (id) => {
+    const was = of(shown, id), to = was === "mixed" ? "true" : was === "true" ? "false" : of(first, id) === "mixed" ? "mixed" : "true";
+    const turn = {};
+    shown.set(id, to);
+    last.set(id, turn);
+    paintId(id);
+    queue = queue.then(() => onPick(id, to)).catch((e) => { toast(e.message, "err"); return false; }).then((ok) => {
+      if (ok !== false) stored.set(id, to);
+      else if (last.get(id) === turn) { shown.set(id, of(stored, id)); paintId(id); }
+    });
+  };
   const draw = () => {
     const rows = [];
     const walk = (pid, d) => childrenOf(pid).forEach((f) => { rows.push([f, d]); walk(f.id, d + 1); });
     walk(null, 0);
-    $("#fl", sh).innerHTML = rows.length ? rows.map(([f, d]) => `<button class="nav st ${sel.has(f.id) ? "on" : mix.has(f.id) ? "mix" : ""}" data-f="${esc(f.id)}" aria-pressed="${sel.has(f.id) ? "true" : mix.has(f.id) ? "mixed" : "false"}" style="padding-left:${14 + d * 20}px"><span class="box"></span>${ico("folder")}<span class="lbl">${esc(f.name)}</span></button>`).join("")
+    const tree = JSON.stringify(rows.map(([f, d]) => [f.id, d, f.name]));
+    if (folderPicker.tree === tree) return;
+    folderPicker.tree = tree;
+    $("#fl", sh).innerHTML = rows.length ? rows.map(([f, d]) => `<button class="nav st" data-f="${esc(f.id)}" style="padding-left:${14 + d * 20}px"><span class="box"></span>${ico("folder")}<span class="lbl">${esc(f.name)}</span></button>`).join("")
       : `<div class="row" style="color:var(--muted)">${t("폴더가 없습니다. 새로 만들어 보세요.")}</div>`;
-    sh.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => {
-      const id = b.dataset.f;
-      if (mix.delete(id)) sel.add(id); else if (sel.has(id)) sel.delete(id); else sel.add(id);
-      draw();
-    }));
+    sh.querySelectorAll("[data-f]").forEach((b) => { paint(b); b.onclick = () => toggle(b.dataset.f); });
   };
+  folderPicker = { sh, draw, tree: null };
   draw();
-  $("#f-new", sh).onclick = async () => { const f = await newFolder(null); if (f) { sel.add(f.id); draw(); } };
-  $("#f-ok", sh).onclick = () => { closeTop(); onDone(sel, mix); };
+  $("#f-new", sh).onclick = async () => { const f = await newFolder(null); if (f) { if (folderPicker && folderPicker.sh === sh) draw(); toggle(f.id); } };
 }
+/** The library changed: an open picker shows the folders as they are now (a new one, a rename). */
+function renderFolderPicker() { if (folderPicker) folderPicker.draw(); }
 
 // ------------------------------------------------------------------ the web address of an item
 /**
- * "원본 링크에서 보기" for address `u`, "" when it is no web address: in Gleanash Go a link into a new tab; in the desktop
+ * "원본 링크에서 보기" for address `u`, "" when it is no web address: in Gleanash Go a link into a new tab; in a native
  * app (its window never follows links) a button that has the shell open the default browser (the click handler below).
  */
 function sourceLink(u, cls) {
   if (!webUrl(u)) return "";
   const body = `${ico("link")}<span>${t("원본 링크에서 보기")}</span>`;
-  return DESK() ? `<button type="button" class="${cls} src-link" data-src-url="${esc(u)}">${body}</button>`
+  return NATIVE() ? `<button type="button" class="${cls} src-link" data-src-url="${esc(u)}">${body}</button>`
     : `<a class="${cls} src-link" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
 }
-/** The default browser opens `u` (desktop). A refusal is said: an address naming a variable of this computer (`%NAME%`). */
+/** The default browser opens `u` (a native app). A refusal is said: an address naming a variable of this computer (`%NAME%`). */
 const openSource = (u) => DS.openUrl(u).catch((e) => toast(e.message, "err"));
 document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest("[data-src-url]");
@@ -339,6 +368,7 @@ async function shareItem(it) {
       toast(t("클립 구간이 아니라 원본 전체를 공유합니다"));
       it = o;
     }
+    if (NATIVE() && it.ext !== "url") return void (await appShareOut(it)); // 5k-app.js
     if (it.ext !== "url" && navigator.canShare) {
       const blob = await originalBlobFetched(it);
       const file = new File([blob], itemFileName(it), { type: blob.type });
@@ -512,7 +542,7 @@ function infoHtml(it, desk = false) {
     ${rest}
     <div class="actions" style="margin-top:0">
       <div class="i-src wide${paper ? " pair" : ""}" id="i-src">${sourceLink(it.url, srcClass(it, false))}${paper ? refindBtnHtml(it, "btn st", "i-refind") : ""}</div>
-      ${!isLink(it) && !it.board ? `<button class="btn st" id="i-save">${ico("download")}${esc(it.clip ? clipOutLabel(it, "save") : t("저장"))}</button>` : ""}
+      ${!isLink(it) && !it.board && !NATIVE() /* (the share sheet has "save") */ ? `<button class="btn st" id="i-save">${ico("download")}${esc(it.clip ? clipOutLabel(it, "save") : t("저장"))}</button>` : ""}
       ${it.deleted ? `<button class="btn st" id="i-restore">${ico("restore")}${t("복원")}</button><button class="btn danger st" id="i-del">${ico("trash")}${t("영구 삭제")}</button>`
                    : `<button class="btn st" id="i-trash">${ico("trash")}${t("휴지통")}</button>`}
     </div>`;
@@ -529,7 +559,7 @@ const srcClass = (it, desk) => `btn${isLink(it) ? " primary" : ""}${desk ? " sm"
  */
 function bindInfo(root, it, after = () => closeAll()) {
   const cur = () => entryOf(DS.follow(it.id)) || it;
-  const folders = () => cur().folders.map((f) => folderPath(f)).filter(Boolean).join(", ") || t("없음");
+  const folders = (ids) => ids.map((f) => folderPath(f)).filter(Boolean).join(", ") || t("없음");
   const n = (it.members || []).length;
   let tags = null;
   const q = (sel) => $(sel, root);
@@ -567,15 +597,16 @@ function bindInfo(root, it, after = () => closeAll()) {
   }));
   tags = tagInput(q("#i-tags"), cur().tags, null, (add, rem) => save({ add_tags: add, remove_tags: rem }), { compact: true });
   q("#i-fadd").onclick = () => {
-    const before = new Set(cur().folders);
-    openFolderPicker(new Set(before), async (set) => {
-      // Only what the person toggled: folders another device added stay.
-      const add = [...set].filter((f) => !before.has(f)), rem = [...before].filter((f) => !set.has(f));
-      if ((add.length || rem.length) && !(await confirmClipLeavesLock([DS.follow(it.id)], { add_folders: add, remove_folders: rem }))) return;
-      if (add.length || rem.length) await save({ add_folders: add, remove_folders: rem });
+    // One element operation per tap: folders another device added stay.
+    openFolderPicker(cur().folders, async (f, state) => {
+      const on = state === "true", patch = on ? { add_folders: [f] } : { remove_folders: [f] };
+      if (!(await confirmClipLeavesLock([DS.follow(it.id)], patch)) || !(await save(patch))) return false;
+      const now = new Set(cur().folders); // a native app's list may not have heard of the write yet
+      if (on) now.add(f); else now.delete(f);
       const fe = q("#i-folders");
-      if (fe) fe.textContent = folders();
-    }, t("폴더 선택"));
+      if (fe) fe.textContent = folders([...now]);
+      return true;
+    }, { title: t("폴더 선택") });
   };
   if (it.clip) {
     // A clip: "name.ext (0:12–0:18)" and [원본 열기]; "원본이 삭제됨" when it is gone, "(휴지통)" while it is in the trash.
@@ -947,7 +978,7 @@ function bindSheetDrag(sh, opts = {}) {
   // a wheel / trackpad scroll in the half sheet opens it fully
   if (twoStops) sh.addEventListener("wheel", (e) => { if (e.deltaY > 0 && !sh.classList.contains("full")) set(true); }, { passive: true });
   // A phone's keyboard coming up (the page shrinks, or the visual viewport over it) over a field being typed in.
-  const onResize = () => { relayout(); if (twoStops) reveal(); };
+  const onResize = () => { relayout(); reveal(); };
   window.addEventListener("resize", onResize);
   if (window.visualViewport) window.visualViewport.addEventListener("resize", onResize);
   return {

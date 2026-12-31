@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- As the Mac app's (desktop-tauri/macos/PrivacyInfo.xcprivacy): no data collected, no tracking, and the required reason
+       APIs with only the reason that is true for Gleanash (`nm -u` of the app; the share extension uses none of them). -->
+  <key>NSPrivacyTracking</key><false/>
+  <key>NSPrivacyTrackingDomains</key><array/>
+  <key>NSPrivacyCollectedDataTypes</key><array/>
+  <key>NSPrivacyAccessedAPITypes</key>
+  <array>
+    <!-- stat/fstat/lstat: Rust std `fs::metadata` on files in the app's container and the App Group's. -->
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key><array><string>C617.1</string></array>
+    </dict>
+    <!-- statvfs and the volume's available capacity (store/src/space.rs): the free space is shown to the person ("keep every
+         original", "disk full"). -->
+    <dict>
+      <key>NSPrivacyAccessedAPIType</key><string>NSPrivacyAccessedAPICategoryDiskSpace</string>
+      <key>NSPrivacyAccessedAPITypeReasons</key><array><string>85F4.1</string></array>
+    </dict>
+  </array>
+</dict>
+</plist>

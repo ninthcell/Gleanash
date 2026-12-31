@@ -22,6 +22,9 @@ pub enum View {
     Trash,
     Folder(String),
     Tag(String),
+    /// On a cache: what is only on this device. [`select`] shows all here; the dispatcher knows which (`Model::list`).
+    #[serde(rename = "onlyhere")]
+    OnlyHere,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug, Default)]
@@ -414,7 +417,7 @@ pub fn select(lib: &Library, q: &Query) -> Vec<usize> {
         _ => None,
     };
     let filter_folders: Vec<HashSet<String>> = q.filters.folders.iter().map(|f| lib.subtree(f).into_iter().collect()).collect();
-    let words: Vec<String> = q.search.to_lowercase().split_whitespace().map(|w| w.trim_start_matches('#').to_string()).collect();
+    let words: Vec<String> = crate::names::nfc(&q.search.to_lowercase()).split_whitespace().map(|w| w.trim_start_matches('#').to_string()).collect();
     let f = &q.filters;
     let mut v: Vec<usize> = lib
         .items
@@ -448,6 +451,7 @@ pub fn select(lib: &Library, q: &Query) -> Vec<usize> {
                     }
                 }
                 let hay = hay.to_lowercase();
+                let hay = crate::names::nfc(&hay);
                 if !words.iter().all(|w| hay.contains(w.as_str())) {
                     return false;
                 }

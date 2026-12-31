@@ -321,7 +321,8 @@ pub fn write_atomic(dir: &Path, name: &str, bytes: &[u8], backup: bool, sync: bo
 /// A marker without the field (older versions) reads as not clean.
 ///
 /// `host`: a value of the computer the store runs on, for a platform
-/// that offers one (the Mac: a hash of its hardware UUID and the library id). A marker written on
+/// that offers one (the Mac: a hash of its hardware UUID and the library id; iOS: of values made on the
+/// device that no copy of the app's data carries along). A marker written on
 /// another computer (a migrated user folder, a restored volume) shows a different value, and the id is
 /// replaced. Empty = this platform keeps none (Windows): the field is then not written and not read.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -359,10 +360,28 @@ pub fn write_marker(app_data: &Path, m: &Marker, sync: bool) -> std::io::Result<
     write_atomic(&dir, &marker_name(&m.path, &m.lib), &serde_json::to_vec(m).unwrap_or_default(), false, sync)
 }
 
+/// The folder's path as it stays from one start of the app to the next: its real path, and on iOS its
+/// place in the app's container (`~/…`). iOS moves the container with every update of the app; named by
+/// its whole path, the library would look like a copy of itself after each.
+pub fn lasting_path(dir: &Path) -> PathBuf {
+    let p = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    if !cfg!(target_os = "ios") {
+        return p;
+    }
+    std::env::home_dir().and_then(|home| in_container(&p, &home)).unwrap_or(p)
+}
+
+/// `p` named from the container `home` it is in; `None` when it is not in it.
+pub(crate) fn in_container(p: &Path, home: &Path) -> Option<PathBuf> {
+    // The home the system gives goes through a link (`/var` is `/private/var`).
+    let real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+    let rest = p.strip_prefix(&real).or_else(|_| p.strip_prefix(home)).ok()?;
+    Some(Path::new("~").join(rest))
+}
+
 /// The identity of a library folder for its marker.
 pub fn path_key(dir: &Path) -> String {
-    let p = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    let s = p.to_string_lossy().to_string();
+    let s = lasting_path(dir).to_string_lossy().to_string();
     if cfg!(windows) {
         s.to_lowercase()
     } else {

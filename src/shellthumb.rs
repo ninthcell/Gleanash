@@ -19,7 +19,7 @@
 //! Measured: 0.3 s a video when Windows has to make it, 20 ms when it has it,
 //! +29 MB in `dllhost`.
 //!
-//! macOS does the same job with `AVAssetImageGenerator`: an `AVURLAsset`
+//! macOS and iOS do the same job with `AVAssetImageGenerator`: an `AVURLAsset`
 //! of the file, `generateCGImageAsynchronouslyForTime` (the synchronous `copyCGImageAtTime` is deprecated
 //! since macOS 15) asking for the frame at one second (the start when that fails; with the default tolerance the
 //! generator may give a nearby frame it can decode cheaply), 640 px on the longest side,
@@ -36,7 +36,7 @@ use std::path::Path;
 /// The longest side asked of the shell (the preview size).
 #[cfg(windows)]
 const ASK: i32 = 640;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 const ASK: f64 = 640.0;
 
 /// Is `path` a file whose frame the shell may be asked for (by extension)?
@@ -44,13 +44,13 @@ pub fn is_video(path: &Path) -> bool {
     path.extension().and_then(|e| e.to_str()).is_some_and(|e| gleanash_shared::mime_for_ext(&e.to_ascii_lowercase()).starts_with("video/"))
 }
 
-/// The shell's thumbnail of the video at `path`, or `None` (not Windows or macOS, no provider for
+/// The shell's thumbnail of the video at `path`, or `None` (not Windows, macOS or iOS, no provider for
 /// this file, a damaged file, too slow).
 pub fn video_frame(path: &Path) -> Option<DynamicImage> {
     imp::video_frame(path)
 }
 
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "ios")))]
 mod imp {
     use super::*;
     pub fn video_frame(_: &Path) -> Option<DynamicImage> {
@@ -58,7 +58,7 @@ mod imp {
     }
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 mod imp {
     use super::*;
     use block2::RcBlock;

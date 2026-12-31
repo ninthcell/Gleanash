@@ -3,15 +3,17 @@
 // script bug cannot reach the library's keys, IndexedDB, this page's DOM or storage; it sees the one PDF
 // passed to `open` and replies only through validated postMessage objects (contract: web/README.md "PDF").
 //
-//   const h = pdfOpen(bytes, { onLink, onPassword, onError, onView, onNav, onClose, onFindKey, onCopy, parent, title, viewer });
+//   const h = pdfOpen(bytes, { onLink, onPassword, onError, onView, onNav, onClose, onFindKey, onCopy, onTap, onScrolled, onPointer, parent, title, viewer, touch, pads });
 //   const ready = await h.ready;        // { pages }
 //   const thumb = await h.thumb(320);   // Blob (image/png, first page)
 //   const info = await h.render(1, 600); // { page, width, height, pixelWidth, pixelHeight }
-//   // viewer mode (opts.viewer): continuous scroll in the frame; onView(state), onNav(dir), onClose, onFindKey
+//   // viewer mode (opts.viewer): continuous scroll in the frame; onView(state), onNav(dir), onClose, onFindKey,
+//   // onTap (one touch tap), onScrolled (the person scrolls), onPointer(x, y) (the mouse, in page coordinates)
 //   const pos = await h.position();     // { page, offset, zoom } (offset is 0..1 within the page)
 //   await h.goto({ page: 5, offset: 0.5, zoom: 2 }); await h.setZoom(1); h.key("PageDown");
 //   const outline = await h.outline();  // [{ title, page?, url?, children? }]
 //   const hit = await h.find("사과", 1, ({ page, pages }) => {}); // { index, total, page, offset }
+//   h.setPads({ top: 125, bottom: 106 }); // what the page's bars cover at the top and the bottom of the frame
 //   h.unlock("password"); h.close();
 //   const blob = await pdfThumb(bytes, 320); // one-shot first-page preview
 (() => {
@@ -33,6 +35,7 @@
   const MAX_ZOOM = 8;
   const isZoom = (v) => typeof v === "number" && Number.isFinite(v) && v >= MIN_ZOOM && v <= MAX_ZOOM;
   const isPages = (v) => isInt(v, 0, 1000000);
+  const isPads = (p) => isObj(p) && isInt(p.top, 0, 1000) && isInt(p.bottom, 0, 1000);
   const isAssetPath = (p) => typeof p === "string" && p.length <= 160 && !p.includes("..") && ASSET_PATH.test(p);
   const httpUrl = (s) => {
     if (typeof s !== "string" || s.length > 4096) return null;
@@ -133,6 +136,7 @@
     }
 
     let closed = false;
+    let pads = opts.pads; // (the newest: a phone may turn while the frame starts)
     let nextId = 1;
     let readySettled = false;
     let resolveReady, rejectReady;
@@ -201,6 +205,20 @@
         case "findKey":
           if (typeof opts.onFindKey === "function") { try { opts.onFindKey(); } catch (_) { /* caller */ } }
           break;
+        case "tap":
+          if (typeof opts.onTap === "function") { try { opts.onTap(); } catch (_) { /* caller */ } }
+          break;
+        case "scrolled":
+          if (typeof opts.onScrolled === "function") { try { opts.onScrolled(); } catch (_) { /* caller */ } }
+          break;
+        case "pointer": {
+          // (frame coordinates, made the page's: the frame is where the iframe is)
+          const ok = (n) => typeof n === "number" && Number.isFinite(n) && n >= -100000 && n <= 100000;
+          if (!ok(m.x) || !ok(m.y) || typeof opts.onPointer !== "function") return;
+          const r = iframe.getBoundingClientRect();
+          try { opts.onPointer(r.left + m.x, r.top + m.y); } catch (_) { /* caller */ }
+          break;
+        }
         case "rendered": {
           if (!isInt(m.id, 0, 0xffffffff)) return;
           const p = pending.get(m.id);
@@ -315,6 +333,8 @@
           const bytes = data.buf;
           const openMsg = { gl: GL, t: "open", bytes };
           if (opts.viewer) openMsg.viewer = true;
+          if (opts.touch === true) openMsg.touch = true;
+          if (isPads(pads)) openMsg.pads = { top: pads.top, bottom: pads.bottom };
           post(openMsg, [bytes]);
         }).catch((err) => settleReady(false, err));
       }, { once: true });
@@ -421,6 +441,12 @@
           if (pending.has(id)) { pending.delete(id); clearTimeout(rec.timer); if (activeFind === rec) activeFind = null; rec.reject(err); }
         });
         return promise;
+      },
+      /** The room to leave before the first page and after the last, in px: what the page's bars cover there. */
+      setPads(p) {
+        if (!isPads(p)) return;
+        pads = p;
+        post({ gl: GL, t: "pads", top: p.top, bottom: p.bottom });
       },
       unlock(password) {
         if (typeof password === "string" && password.length <= 1024) post({ gl: GL, t: "password", password });

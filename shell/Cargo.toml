@@ -1,0 +1,22 @@
+# What the Tauri shells (`desktop-tauri`, `mobile-tauri`) have in common: the `gl://` protocol that hands the page
+# decrypted previews and originals, the page's origin and the rules that hold it there. No Tauri here, only its
+# `http` and `url` types, so the shells' own differences (window, tray, share sheet) stay in the shells.
+[package]
+name = "gleanash-shell"
+version = "0.1.0"
+edition = "2021"
+description = "Gleanash - the parts the desktop and mobile shells share"
+publish = false
+
+[dependencies]
+gleanash = { path = ".." }
+gleanash-store = { path = "../store" }
+# The same crates Tauri hands out as `tauri::http` and `tauri::Url`.
+http = "1"
+url = "2"
+serde_json = "1"
+
+# The WKWebView's delegate (src/webkit.rs). Already in the build through Tauri.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"

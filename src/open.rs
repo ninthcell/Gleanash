@@ -6,6 +6,7 @@
 use crate::i18n::tr;
 use crate::pairing::JoinOffer;
 use crate::session::{Locked, Session};
+use gleanash_core::wire::Role;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -108,9 +109,10 @@ pub fn open(app: &Path, dir: &Path, password: &str, remember: Remember, locked: 
     }
 }
 
-/// Make a new library in `dir` (checked with `check_new_dir` / `check_new_password`).
-pub fn create(app: &Path, dir: &Path, name: &str, password: &str, remember: Remember) -> Opened {
-    match Session::create(dir, app, name, password) {
+/// Make a new library in `dir` (checked with `check_new_dir` / `check_new_password`). `role`: chosen for this device, where
+/// the app asks (`None`: an archive); the same in [`join`].
+pub fn create(app: &Path, dir: &Path, name: &str, password: &str, role: Option<Role>, remember: Remember) -> Opened {
+    match Session::create_as(dir, app, name, password, role) {
         Ok(s) => {
             if remember == Some(true) {
                 remember_key(dir, &s, remember);
@@ -126,7 +128,8 @@ pub fn create(app: &Path, dir: &Path, name: &str, password: &str, remember: Reme
 /// "Join from another device": the pairing code brings the library's id,
 /// relay and password bundle (pairing.rs); the password opens it. `kept`:
 /// what this code brought at an earlier try (codes are used once).
-pub fn join(app: &Path, dir: &Path, relay: &str, from_link: bool, code: &str, password: &str, kept: Option<JoinOffer>, remember: Remember) -> Opened {
+#[allow(clippy::too_many_arguments)]
+pub fn join(app: &Path, dir: &Path, relay: &str, from_link: bool, code: &str, password: &str, role: Option<Role>, kept: Option<JoinOffer>, remember: Remember) -> Opened {
     let offer = match kept {
         Some(o) => o,
         None => match crate::pairing::join_via(relay, code, from_link) {
@@ -138,7 +141,7 @@ pub fn join(app: &Path, dir: &Path, relay: &str, from_link: bool, code: &str, pa
     if let Err(e) = Session::open_offer(&offer, password) {
         return Opened::JoinPassword(code.to_string(), offer, e);
     }
-    match Session::create_joined(dir, app, &offer, password) {
+    match Session::create_joined_as(dir, app, &offer, password, role) {
         Ok(s) => {
             // The library's relay comes with it (§5.2 step 3).
             let mut l = crate::sync::LibSync::load(app, &s.dir());

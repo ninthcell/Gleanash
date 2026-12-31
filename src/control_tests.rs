@@ -37,7 +37,7 @@ fn png(r: u8, w: u32, h: u32) -> Vec<u8> {
 }
 
 fn ctl(t: &Tmp) -> Arc<Control> {
-    Control::owned(Options { app: t.0.join("app"), sync: false, dpapi: false, relay: None })
+    Control::owned(Options { app: t.0.join("app"), sync: false, dpapi: false, relay: None, roles: false })
 }
 
 /// A request as a client sends it (through JSON, as every transport does).
@@ -455,8 +455,40 @@ fn originals_missing_counts_locked_ones_and_what_is_arriving() {
     ok(&c, json!({"cmd": "close"}));
 }
 
+/// What a cache says is only on it: in the sync status, and as a view of the list (by record: a merged entry shows when one
+/// of its records is among them). An archive has none.
+#[test]
+fn only_here_is_a_view_on_a_cache() {
+    let t = Tmp::new("onlyhere");
+    let c = ctl(&t);
+    ok(&c, json!({"cmd": "create", "dir": t.0.join("a"), "name": "Shared", "password": "password1"}));
+    let s = c.session().unwrap();
+    let ids: Vec<String> = (0..3u8).map(|i| s.add_file(&png(i, 30 + i as u32, 30), &format!("{i}.png"), None, "").unwrap().id).collect();
+    let list = |view: &str| -> Vec<String> { ok(&c, json!({"cmd": "list", "query": {"view": view, "sort": "Name"}, "offset": 0, "limit": 10}))["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_string()).collect() };
+    assert_eq!((list("all").len(), list("onlyhere")), (3, vec![]));
+    assert_eq!(ok(&c, json!({"cmd": "sync_status"}))["only_here"], Value::Null, "an archive");
+    let mut st = s.sync_status();
+    st.only_here = Some(crate::sync::OnlyHere { ids: [ids[2].clone(), ids[0].clone()].into(), bytes: 7, oldest: 5, edits: 1, addresses: 2, writes: 3, blocked: (1, 6), recheck: true });
+    let v = peers_json(&st)["only_here"].clone();
+    assert_eq!((v["originals"].clone(), v["bytes"].clone(), v["oldest"].clone(), v["edits"].clone(), v["addresses"].clone(), v["writes"].clone()), (json!(2), json!(7), json!(5), json!(1), json!(2), json!(3)));
+    assert_eq!((v["ids"].as_array().unwrap().len(), v["blocked"].clone(), v["recheck"].clone()), (2, json!({"n": 1, "bytes": 6}), json!(true)));
+    c.feed(&Reply::Peers(st.clone()));
+    assert_eq!(list("onlyhere"), [ids[0].clone(), ids[2].clone()]);
+    // It follows the status, not the library.
+    st.only_here = Some(Default::default());
+    c.feed(&Reply::Peers(st));
+    assert_eq!(list("onlyhere"), Vec::<String>::new());
+    // What it stores, and nobody to ask what may go: no engine runs here.
+    let u = ok(&c, json!({"cmd": "cache_usage"}));
+    let here: u64 = ids.iter().map(|id| s.store().blob_len(id, BlobKind::Original).unwrap()).sum();
+    assert!(u["original"] == here && u["onlyHere"] == 0 && u["thumb"].as_u64().unwrap() > 0, "{u}");
+    let e = c.handle_json(&json!({"v": 1, "id": 1, "cmd": "cache_clear"}).to_string());
+    assert_eq!((e["ok"].clone(), e["code"].clone()), (json!(false), json!("not_ready")));
+    ok(&c, json!({"cmd": "close"}));
+}
+
 /// D1: `disk_free` answers for a folder that is not there yet (its nearest
-/// existing parent), needs no library, and `set_role` is gone.
+/// existing parent), needs no library, and the desktop has no `set_role`.
 #[test]
 fn disk_free_and_no_set_role() {
     let t = Tmp::new("diskfree");
@@ -477,6 +509,60 @@ fn disk_free_and_no_set_role() {
     gleanash_store::space::limit(&small, u64::MAX);
     assert_eq!(call(&c, json!({"cmd": "disk_free"})).unwrap_err().code, "bad_request", "dir is required");
     assert_eq!(call(&c, json!({"cmd": "set_role", "role": "cache"})).unwrap_err().code, "unknown_command");
+}
+
+/// Where the person chooses the role (`Options::roles`, the iPhone app): `create` and `join` make the device what was
+/// asked from its first record on, `set_role` changes it, and it is kept over a new device id and an empty replica.
+/// Elsewhere a `role` in the request changes nothing.
+#[test]
+fn the_role_is_chosen_where_the_app_asks() {
+    let t = Tmp::new("roles");
+    let app = |name: &str, roles: bool| Control::owned(Options { app: t.0.join(name), sync: false, dpapi: false, relay: None, roles });
+    let role = |c: &Control| {
+        let d = ok(c, json!({"cmd": "devices"}));
+        let me: Vec<&Value> = d.as_array().unwrap().iter().filter(|d| d["this"] == true).collect();
+        assert_eq!(me.len(), 1, "{d}");
+        assert_eq!(c.session().unwrap().my_role(), serde_json::from_value::<Role>(me[0]["role"].clone()).unwrap());
+        me[0]["role"].as_str().unwrap().to_string()
+    };
+
+    let desk = app("desk", false);
+    ok(&desk, json!({"cmd": "create", "dir": t.0.join("a"), "name": "A", "password": "password1", "role": "cache"}));
+    assert_eq!(role(&desk), "archive", "a desktop is always an archive");
+    assert_eq!(call(&desk, json!({"cmd": "set_role", "role": "cache"})).unwrap_err().code, "unknown_command");
+
+    let phone = app("phone", true);
+    let dir = t.0.join("b");
+    ok(&phone, json!({"cmd": "create", "dir": dir, "name": "B", "password": "password1", "role": "cache"}));
+    assert_eq!(role(&phone), "cache");
+    let first = phone.session().unwrap().store().device();
+    // Opened as another device (a copied folder; the same happens after a crash): its record tells the role.
+    let copy = t.0.join("b2");
+    std::fs::create_dir_all(&copy).unwrap();
+    phone.session().unwrap().store().flush_now().unwrap();
+    for f in ["library.json", "keys.json", "journal.jsonl"] {
+        std::fs::copy(dir.join(f), copy.join(f)).unwrap();
+    }
+    ok(&phone, json!({"cmd": "close"}));
+    ok(&phone, json!({"cmd": "open", "dir": copy, "password": "password1"}));
+    assert_ne!(phone.session().unwrap().store().device(), first);
+    assert_eq!(role(&phone), "cache");
+    // The person changes it.
+    ok(&phone, json!({"cmd": "set_role", "role": "archive"}));
+    assert_eq!(role(&phone), "archive");
+    ok(&phone, json!({"cmd": "set_role", "role": "cache"}));
+    assert_eq!(role(&phone), "cache");
+    assert_eq!(crate::sync::LibSync::role_of(&t.0.join("phone"), &copy), Some(Role::Cache));
+    assert!(call(&phone, json!({"cmd": "set_role", "role": "boss"})).is_err());
+
+    // A joined device starts with an empty replica (as a device that follows a rekey does): its own entry says what was chosen.
+    let a = desk.session().unwrap();
+    let offer = JoinOffer { lib: a.lib_id(), relay: String::new(), keys: a.store().keys().unwrap(), ..Default::default() };
+    let b = Session::create_joined_as(&t.0.join("c"), &t.0.join("app-c"), &offer, "password1", Some(Role::Cache)).unwrap();
+    assert_eq!((b.my_role(), b.own_role()), (Role::Cache, Role::Cache));
+    let plain = Session::create_joined(&t.0.join("d"), &t.0.join("app-d"), &offer, "password1").unwrap();
+    assert_eq!(plain.my_role(), Role::Archive);
+    assert_eq!(crate::sync::LibSync::role_of(&t.0.join("app-d"), &t.0.join("d")), None, "nothing was asked, nothing is kept");
 }
 
 /// Records request/answer pairs and the events of a real session for the web
@@ -801,6 +887,59 @@ item: {}", serde_json::to_string_pretty(&it).unwrap());
     assert!(s.live.has_kind(&vid, BlobKind::Original));
     assert!(!s.missing_originals().contains(&id) && !s.missing_originals().contains(&nid));
     assert_eq!(s.backfill_hashes(100), 0, "the video's hash is known; a clip has no original to hash");
+    ok(&c, json!({"cmd": "close"}));
+}
+
+/// `add_frame`: an ordinary picture with an original of its own, in the video's folders (under their lock from the first
+/// commit) and with its tags; the same picture again is that entry; the video's end does not touch it.
+#[test]
+fn add_frame_command() {
+    let t = Tmp::new("addframe");
+    let c = ctl(&t);
+    ok(&c, json!({"v": 1, "cmd": "create", "dir": t.0.join("lib"), "name": "T", "password": "password1"}));
+    let p = t.0.join("dance_ref.mp4");
+    std::fs::write(&p, b"\0\0\0\x18ftypmp42 not really a video").unwrap();
+    let vid = ok(&c, json!({"cmd": "add", "path": p})).as_str().unwrap().to_string();
+    let open = ok(&c, json!({"cmd": "folder", "name": "Dance"})).as_str().unwrap().to_string();
+    let shut = ok(&c, json!({"cmd": "folder", "name": "Private"})).as_str().unwrap().to_string();
+    ok(&c, json!({"cmd": "edit", "ids": [vid], "edit": {"add_tags": ["pose"], "add_folders": [open]}}));
+    let frame = png(90, 160, 90);
+    let add = |src: &str, bytes: &[u8]| call(&c, json!({"cmd": "add_frame", "src": src, "name": "dance_ref 0:12.4", "data": crate::crypto::b64e(bytes)}));
+    assert_eq!(add("gone", &frame).unwrap_err().code, "bad_request");
+    assert_eq!(add(&vid, b"no picture").unwrap_err().code, "bad_request");
+    assert_eq!(call(&c, json!({"cmd": "add_frame", "src": vid, "name": "x", "data": "***"})).unwrap_err().code, "bad_request");
+    assert_eq!(ok(&c, json!({"cmd": "counts"}))["all"], json!(1));
+
+    let r = add(&vid, &frame).unwrap();
+    assert_eq!(r["existed"], json!(false));
+    let id = r["id"].as_str().unwrap().to_string();
+    let it = ok(&c, json!({"cmd": "item", "id": id}));
+    assert_eq!((&it["name"], &it["ext"], &it["mime"]), (&json!("dance_ref 0:12.4"), &json!("png"), &json!("image/png")));
+    assert_eq!((&it["width"], &it["height"], &it["has_thumb"]), (&json!(160), &json!(90), &json!(true)));
+    assert_eq!((&it["tags"], &it["folders"]), (&json!(["pose"]), &json!([open])));
+    assert!(it["file"] == json!(true) && it["clip"].is_null(), "a file of its own: {it}");
+    assert_eq!(c.stream(&id, Which::Original, None).unwrap().bytes(), &frame[..]);
+    assert_eq!(add(&id, &frame).unwrap_err().code, "bad_request", "a picture has no frames");
+
+    // The same frame again: that entry, back out of the trash.
+    ok(&c, json!({"cmd": "edit", "ids": [id], "edit": {"trash": true}}));
+    let again = add(&vid, &frame).unwrap();
+    assert_eq!((&again["id"], &again["existed"]), (&json!(id), &json!(true)));
+    assert_eq!(ok(&c, json!({"cmd": "item", "id": id}))["deleted"], json!(null));
+
+    // A video in an open folder and a locked one: the picture is in both, under the lock.
+    ok(&c, json!({"cmd": "lock", "folder": shut, "pw": "folderpw1"}));
+    ok(&c, json!({"cmd": "edit", "ids": [vid], "edit": {"add_folders": [shut]}}));
+    let hid = add(&vid, &png(91, 160, 90)).unwrap()["id"].as_str().unwrap().to_string();
+    let it = ok(&c, json!({"cmd": "item", "id": hid}));
+    assert!(it["vault"].is_string() && it["folders"].as_array().unwrap().len() == 2, "{it}");
+    ok(&c, json!({"cmd": "relock", "folder": shut}));
+    assert!(call(&c, json!({"cmd": "item", "id": hid})).is_err(), "hidden with the video");
+    ok(&c, json!({"cmd": "unlock", "folder": shut, "pw": "folderpw1"}));
+
+    // The video deleted for good: the picture stays.
+    ok(&c, json!({"cmd": "batch", "req": {"ids": [vid], "action": "delete"}}));
+    assert_eq!(c.stream(&id, Which::Original, None).unwrap().bytes(), &frame[..]);
     ok(&c, json!({"cmd": "close"}));
 }
 
@@ -2459,7 +2598,7 @@ fn open_copy_defaults_on_and_is_saved() {
     let old = t.0.join("app-old");
     std::fs::create_dir_all(&old).unwrap();
     std::fs::write(old.join("config.json"), br#"{"lang":"ko"}"#).unwrap();
-    let c3 = Control::owned(Options { app: old, sync: false, dpapi: false, relay: None });
+    let c3 = Control::owned(Options { app: old, sync: false, dpapi: false, relay: None, roles: false });
     assert_eq!(ok(&c3, json!({"cmd": "settings"}))["open_copy"], true);
 }
 
@@ -2501,6 +2640,7 @@ fn drag_keep_settings_are_saved_read_back_and_bad_folders_refused() {
     }
 }
 
+#[cfg(windows)]
 #[test]
 fn a_drag_kept_in_the_keep_folder_survives_tick_window_close_startup_and_quit() {
     let t = Tmp::new("keep-app");
@@ -2531,6 +2671,7 @@ fn a_drag_kept_in_the_keep_folder_survives_tick_window_close_startup_and_quit() 
     assert!(p.exists());
 }
 
+#[cfg(windows)]
 #[test]
 fn a_second_kept_drag_of_the_same_file_gets_a_number() {
     let t = Tmp::new("keep-name");
@@ -2549,6 +2690,7 @@ fn a_second_kept_drag_of_the_same_file_gets_a_number() {
     assert!(fx.pc.list().is_empty(), "both kept");
 }
 
+#[cfg(windows)]
 #[test]
 fn a_kept_drag_copy_of_a_locked_folder_stays_when_the_folder_locks_again() {
     let t = Tmp::new("keep-relock");
@@ -2566,6 +2708,7 @@ fn a_kept_drag_copy_of_a_locked_folder_stays_when_the_folder_locks_again() {
     assert!(p.exists());
 }
 
+#[cfg(windows)]
 #[test]
 fn a_drag_to_the_shell_folder_in_the_keep_folder_expires_after_fifteen_minutes() {
     let t = Tmp::new("keep-shell");
@@ -2585,6 +2728,7 @@ fn a_drag_to_the_shell_folder_in_the_keep_folder_expires_after_fifteen_minutes()
     assert!(!p.exists(), "a shell drop follows the usual 15-minute rule");
 }
 
+#[cfg(windows)]
 #[test]
 fn a_cancelled_drag_in_the_keep_folder_goes_at_once() {
     let t = Tmp::new("keep-cancel");
@@ -2614,6 +2758,25 @@ fn without_the_setting_a_drag_to_an_app_stays_in_temp_and_expires() {
     assert!(!p.exists());
 }
 
+/// Where dragging out hands over file promises (macOS), the setting is stored but does nothing: the files are temp copies.
+#[cfg(not(windows))]
+#[test]
+fn the_keep_folder_does_nothing_where_the_system_takes_promises() {
+    let t = Tmp::new("keep-unsupported");
+    let (c, fx) = plain_ctl(&t);
+    let keep = t.0.join("Kept");
+    ok(&c, json!({"cmd": "set_settings", "drag_keep_dir": keep.display().to_string()}));
+    let ids = plain_library(&c, &t, 1);
+    let p = c.drag_files(&[ids[0].clone()]).unwrap()[0].clone();
+    assert!(p.starts_with(fx.pc.root()), "the temp folder: {}", p.display());
+    assert_eq!(c.drag_done(&[ids[0].clone()], DragTarget::App).kept, 0);
+    fx.now.store(T0 + 15 * MIN, Ordering::SeqCst);
+    c.plain_tick();
+    assert!(!p.exists());
+    assert_eq!(std::fs::read_dir(&keep).unwrap().count(), 0, "nothing was written in the keep folder");
+}
+
+#[cfg(windows)]
 #[test]
 fn an_undecided_drag_file_in_the_keep_folder_goes_at_the_next_start() {
     let t = Tmp::new("keep-start");

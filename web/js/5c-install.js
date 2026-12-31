@@ -15,7 +15,8 @@ const ENV = (() => {
   // WebKit: every iOS/iPadOS browser (Chrome and Edge there are WebKit too) and Safari on a Mac (A2).
   const webkit = ios || safari;
   const ipad = ios && !/iPhone|iPod/.test(ua);
-  return { standalone, ios, ipad, safari, chromium, webkit, temporary: !standalone && (ios || safari) };
+  // A native app is no browser tab: nothing is deleted after 7 days there.
+  return { standalone, ios, ipad, safari, chromium, webkit, temporary: !standalone && (ios || safari) && !GL_PLATFORM };
 })();
 // The build fingerprint (shown in the menu and on the first screen to compare builds).
 window.GLEANASH_VERSION = window.GLEANASH_VERSION || (document.querySelector('meta[name="gleanash-version"]') || {}).content || "";
@@ -240,9 +241,9 @@ function wipeHintHtml() {
 }
 /**
  * The app's name on screen: "Gleanash Go" in a browser (the web app keeps previews and
- * the originals you open), "Gleanash" in the Windows app, which runs the same bundle in a Tauri window.
+ * the originals you open), "Gleanash" in the native apps, which run the same bundle in a Tauri window.
  */
-const appName = () => (DESK() ? "Gleanash" : "Gleanash Go");
+const appName = () => (NATIVE() ? "Gleanash" : "Gleanash Go");
 const versionHtml = () => `<p class="build-id">${esc(appName())} ${esc(window.GLEANASH_VERSION)}</p>`;
 
 // ---------------------------------------------------- the gate (before login / pairing)
@@ -295,26 +296,26 @@ const ONLY_HERE_DAY = 24 * 3600 * 1000, ONLY_HERE_WEEK = 7 * ONLY_HERE_DAY;
  * How loudly to say that originals exist only on this device (§3 C). `lo`: `syncLocalOnly()` (read when omitted).
  * `stage`: 0 none; 1 info (a chip); 2 attention (the oldest has been here a day or more, the browser does not protect the data
  * (`L.persist` "no"; "unknown" never counts), or an archive is connected but cannot be sent large originals over the tunnel);
- * 3 risk (the oldest a week or more, or the scrapbook has other devices but no archive device). Nothing on the desktop, in the demo, on a public PC.
+ * 3 risk (the oldest a week or more, or the scrapbook has other devices but no archive device). Nothing on an archive, in the demo, on a public PC.
  */
 function onlyHereState(lo) {
   const none = { stage: 0, n: 0, bytes: 0, age: 0, blocked: 0, noArchive: false };
-  if (DESK() || L.demo || publicPc() || !L.store || !S.lib) return none;
-  lo = lo && lo.pictures !== undefined ? lo : syncLocalOnly();
+  if (DESK() || DS.isDemo() || publicPc() || !DS.ready() || (!NATIVE() && !L.store)) return none;
+  lo = lo && lo.pictures !== undefined ? lo : NATIVE() ? DS.localOnly() : syncLocalOnly();
   const n = lo.pictures || 0;
   if (!n) return none;
   const age = lo.oldest ? Math.max(0, Date.now() - lo.oldest) : 0;
   const blocked = (lo.blocked && lo.blocked.n) || 0;
   // No archive device at all, once this device knows of another device (as 5g-safety.js: right after joining, the archive's
   // record may not have arrived yet; a scrapbook of this device alone is not asked about either).
-  const noArchive = !!(L.view && DS && DS.archives && DS.archives().length === 0 && DS.devices().length > 1);
+  const noArchive = (NATIVE() || !!L.view) && DS.archives().length === 0 && DS.devices().length > 1;
   let stage = 1;
   if (age >= ONLY_HERE_DAY || L.persist === "no" || blocked > 0) stage = 2;
   if (age >= ONLY_HERE_WEEK || noArchive) stage = 3;
   return { stage, n, bytes: lo.bytes || 0, age, blocked, noArchive };
 }
 /** The words of step 2 (the device list's notice) and step 3 (the sheet); the sign of the cards is in them (`withIcon`). */
-const onlyHereText = (os) => t("카드에 {2} 표시가 있는 사진 {0}개({1})가 아직 이 기기에만 있습니다. 보관 PC를 켜고 이 앱을 열어 두세요. 넘어가기 전에는 사진 앱에서 지우지 마세요.", os.n, fmtSize(os.bytes), ONLY_HERE_MARK);
+const onlyHereText = (os) => t("카드에 {2} 표시가 있는 사진 {0}개({1})가 아직 이 기기에만 있습니다. 보관 기기를 켜고 이 앱을 열어 두세요. 넘어가기 전에는 사진 앱에서 지우지 마세요.", os.n, fmtSize(os.bytes), ONLY_HERE_MARK);
 /** The view of the originals only on this device: from the chip, the device list's line and notice, and the step 3 sheet. */
 function openOnlyHereView() { setView("onlyhere"); }
 /** The notice at the top of the device list from step 2 on. */
@@ -390,16 +391,16 @@ function onlyHereSheetMaybe() {
 // Right after an add: with no archive connected, say once (the first 3 times on this device) that it is only here for now.
 const ONLY_HERE_ADD_KEY = "onlyHereAddNotice", ONLY_HERE_ADD_MAX = 3;
 let onlyHereAddTimer = 0;
-/** An original was just kept only on this device (`addLocalFile`, `fillOriginal`). A batch of adds says it once. */
+/** An original was just kept only on this device (`addLocalFile`, `fillOriginal`; the iPhone app: 5k-app.js). A batch of adds says it once. */
 function noteOnlyHereAdded() {
-  if (DESK() || L.demo || publicPc() || (+localStore.get(ONLY_HERE_ADD_KEY) || 0) >= ONLY_HERE_ADD_MAX) return;
+  if (DESK() || DS.isDemo() || publicPc() || (+localStore.get(ONLY_HERE_ADD_KEY) || 0) >= ONLY_HERE_ADD_MAX) return;
   clearTimeout(onlyHereAddTimer);
   onlyHereAddTimer = setTimeout(() => {
     onlyHereAddTimer = 0;
     const told = +localStore.get(ONLY_HERE_ADD_KEY) || 0;
-    if (told >= ONLY_HERE_ADD_MAX || !L.store || !DS || DS.devices().some((d) => d.role === "archive" && d.connected)) return;
+    if (told >= ONLY_HERE_ADD_MAX || !DS.ready() || DS.devices().some((d) => d.role === "archive" && d.connected)) return;
     localStore.set(ONLY_HERE_ADD_KEY, String(told + 1));
-    toast(t("카드에 {0} 표시가 있는 사진은 PC가 받을 때까지 이 기기에만 있습니다. 사진 앱에서 지우지 마세요.", ONLY_HERE_MARK), "", 6000);
+    toast(t("카드에 {0} 표시가 있는 사진은 보관 기기가 받을 때까지 이 기기에만 있습니다. 사진 앱에서 지우지 마세요.", ONLY_HERE_MARK), "", 6000);
   }, 800);
 }
 
@@ -428,14 +429,14 @@ const WEBKIT_NOTICE_KEY = "webkitStorageNotice";
 /** What to call this device in the notice: [name, its system]. */
 const webkitDevice = () => (ENV.ios ? (ENV.ipad ? ["iPad", "iPadOS"] : ["iPhone", "iOS"]) : ["Mac", "macOS"]);
 /** The notice applies to this page: the web app on a WebKit device, not a public PC or the demo. */
-const webkitNoticeApplies = () => !DESK() && ENV.webkit && !publicPc() && !L.demo;
+const webkitNoticeApplies = () => !NATIVE() && ENV.webkit && !publicPc() && !L.demo;
 function webkitNoticeHtml() {
   const [dev, os] = webkitDevice();
   const mac = !ENV.ios;
   return `<div class="dialog" id="webkit-notice"><span class="dlg-ic">${ico("info")}</span><h3>${esc(t("이 {0}에 저장되는 방식", dev))}</h3>
     <p class="body-text">${esc(t("스크랩북은 이 기기의 웹 앱 저장 공간에 저장됩니다. {0} 저장 공간이 아주 부족해지면 {1}가 이 데이터를 지울 수 있고, Gleanash Go는 이를 미리 알 수 없습니다.", dev, os))}</p>
-    <p class="body-text" id="webkit-notice-only-here">${withIcon(t("이 기기에서 추가한 사진 중 카드에 {0} 표시가 있는 것은 보관 PC가 받아 갈 때까지 이 기기에만 있습니다. 그 전에 지워지면 사진 앱에 남은 원본을 다시 추가해야 되살릴 수 있습니다.", ONLY_HERE_MARK))}</p>
-    <p class="body-text">${withIcon(t("사진을 추가한 뒤에는 보관 PC를 켜고 이 앱을 열어 두세요. {0} 표시가 사라질 때까지 사진 앱에서 지우지 마세요.", ONLY_HERE_MARK))}</p>
+    <p class="body-text" id="webkit-notice-only-here">${withIcon(t("이 기기에서 추가한 사진 중 카드에 {0} 표시가 있는 것은 보관 기기가 받아 갈 때까지 이 기기에만 있습니다. 그 전에 지워지면 사진 앱에 남은 원본을 다시 추가해야 되살릴 수 있습니다.", ONLY_HERE_MARK))}</p>
+    <p class="body-text">${withIcon(t("사진을 추가한 뒤에는 보관 기기를 켜고 이 앱을 열어 두세요. {0} 표시가 사라질 때까지 사진 앱에서 지우지 마세요.", ONLY_HERE_MARK))}</p>
     ${mac ? `<p class="body-text" id="webkit-notice-mac">${esc(t("Mac에서는 Chrome이나 Edge에서 앱으로 설치하면 브라우저가 이 데이터를 지우지 않도록 보호하는지 확인할 수 있습니다."))}</p>` : ""}
     <div class="actions"><button class="btn primary st" id="webkit-notice-ok">${t("알겠습니다")}</button></div></div>`;
 }
@@ -469,7 +470,7 @@ function webkitStorageRowHtml() {
 /** The first screen's one line for a WebKit device, under the connect button (before the notice itself). */
 function webkitConnectNoteHtml() {
   if (!webkitNoticeApplies()) return "";
-  return `<p class="note-line" id="webkit-connect-note" style="margin-top:10px">${esc(t("이 기기 저장 공간이 아주 부족해지면 데이터가 지워질 수 있습니다. 이 기기에서 추가한 사진은 PC로 넘어가기 전까지 사진 앱에서 지우지 마세요."))}</p>`;
+  return `<p class="note-line" id="webkit-connect-note" style="margin-top:10px">${esc(t("이 기기 저장 공간이 아주 부족해지면 데이터가 지워질 수 있습니다. 이 기기에서 추가한 사진은 보관 기기로 넘어가기 전까지 사진 앱에서 지우지 마세요."))}</p>`;
 }
 
 // ---------------------------------------------------- installed apps and other browsers
@@ -496,6 +497,7 @@ async function readPersist() {
 }
 /** Ask the browser to keep this site's data under storage pressure (installed apps, non-Safari browsers), then read the answer again. */
 async function askPersistentStorage() {
+  if (NATIVE()) return;
   await readPersist();
   if (ENV.temporary || publicPc() || !navigator.storage || !navigator.storage.persist) return;
   if (L.persistRaw === true) return;
@@ -506,10 +508,10 @@ async function askPersistentStorage() {
  * The first add that leaves an original only on this device: ask again, now that the
  * person has done something (Firefox shows its question only inside a user action). Call it first thing in the add, not
  * after an await. Nothing when it is already granted, when this is not the first (something is only here already), or here
- * there is nothing to ask (the desktop, the demo, a public PC, a temporary tab).
+ * there is nothing to ask (a native app, the demo, a public PC, a temporary tab).
  */
 function persistOnFirstAdd() {
-  if (DESK() || L.demo || publicPc() || ENV.temporary || L.persist === "yes") return;
+  if (NATIVE() || L.demo || publicPc() || ENV.temporary || L.persist === "yes") return;
   if (!navigator.storage || !navigator.storage.persist || syncLocalOnly().pictures > 0) return;
   let asked;
   try { asked = navigator.storage.persist(); } catch (_) { return; }
@@ -526,7 +528,7 @@ function updateRowHtml() {
 }
 /** Extra rows for the menu: update, add to Home Screen / install. */
 function installRowsHtml() {
-  if (publicPc() || L.demo) return ""; // nothing is kept here: no install offer (the demo is not kept by installing), and an update would end the session
+  if (publicPc() || NATIVE() || L.demo) return ""; // nothing is kept here: no install offer (the demo is not kept by installing), and an update would end the session
   let h = updateRowHtml();
   if (ENV.temporary) h += `<button class="nav st" id="d-addhome">${ico("plus")}<span class="lbl">${addLabel()}</span></button>`;
   else if (ENV.chromium && !ENV.standalone) h += `<button class="nav st" id="d-install">${ico("download")}<span class="lbl">${t("앱으로 설치")}<br><small>${t("설치하면 브라우저가 데이터를 지울 위험이 줄어듭니다")}</small></span></button>`;

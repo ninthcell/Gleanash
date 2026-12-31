@@ -7,10 +7,11 @@
 // The page never asks for key material: secrets only go in (open, create,
 // join, password, lock, unlock, old_key).
 //
-// `makeTauriSource(transport)`: the transport is {call(envelope) → Promise<answer>,
+// `makeTauriSource(transport, {phone})`: the transport is {call(envelope) → Promise<answer>,
 // listen(name, fn), shell(op, args) → Promise}. In the shell it is
 // `tauriTransport()`; web/tests/tauri_adapter.mjs drives the same code with a
-// recorded one under Node.
+// recorded one under Node. `phone`: the iPhone app's page (mobile-tauri/), the
+// phone's screens on the same backend; what only it has is in 1f-appsource.js.
 
 // Where the shell serves previews and originals: it hands the page its own value (`window.__GL_BASE__`: `http://gl.localhost`
 // on Windows, `gl://localhost` on macOS); the Windows one is the default (Node tests, the dev page).
@@ -28,6 +29,17 @@ function b64encode(u8) {
   return s;
 }
 
+/** A Blob as base64, by the browser itself where it can (a frame of a 4K video is over 10 MB). */
+function blobB64(blob) {
+  if (typeof FileReader === "undefined") return blob.arrayBuffer().then((b) => b64encode(new Uint8Array(b)));
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.slice(r.result.indexOf(",") + 1));
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
 /** The shell's own transport (window.__TAURI__ with withGlobalTauri). */
 function tauriTransport() {
   const T = window.__TAURI__, enc = new TextEncoder(), dec = new TextDecoder();
@@ -35,10 +47,12 @@ function tauriTransport() {
     call: async (env) => JSON.parse(dec.decode(await T.core.invoke("gl", enc.encode(JSON.stringify(env))))),
     listen: (name, fn) => T.event.listen(name, (e) => fn(e.payload)),
     shell: (op, args) => T.core.invoke("shell", { op, args: args || null }),
+    /** The phone app: the next bytes of a file the page adds (`token` from `shell stage_begin`, `at`: where they start). */
+    stage: (token, at, bytes) => T.core.invoke("stage", bytes, { headers: { "gl-token": token, "gl-at": String(at) } }),
   };
 }
 
-function makeTauriSource(tr) {
+function makeTauriSource(tr, { phone = false } = {}) {
   const hub = makeHub();
   let seq = 0;
   const st = {
@@ -51,6 +65,7 @@ function makeTauriSource(tr) {
     // The decrypted temp copies: {n, pending, foreign} of the last `plain_copies` event or answer.
     plain: { n: 0, pending: 0, foreign: 0 },
   };
+  const NONE_HERE = new Set();
   const NO_SPACE = { full: null, read_only: false, unsaved: false, text: "" };
   /** One command; rejects with {code, message} when refused. */
   async function call(cmd, fields = {}) {
@@ -133,15 +148,17 @@ function makeTauriSource(tr) {
     clearDateHist();
     st.status = await call("status");
     if (st.status.state !== "open") return;
-    const [folders, counts, info, sync, settings, plain] = await Promise.all([call("folders"), call("counts"), call("info"), call("sync_status").catch(() => null), call("settings"), call("plain_copies").catch(() => null)]);
-    Object.assign(st, { folders, counts, info, sync, settings, name: st.status.name || info.name });
+    const was = { ...st };
+    const [folders, counts, info, sync, settings, plain] = await Promise.all([call("folders"), call("counts"), call("info"), call("sync_status").catch(() => null), call("settings"), phone ? null : call("plain_copies").catch(() => null)]);
+    const got = { folders, counts, info, sync, settings, name: st.status.name || info.name };
+    for (const k in got) if (st[k] === was[k]) st[k] = got[k]; // (what an event brought meanwhile is newer than the answer)
     if (plain) st.plain = { n: plain.n, pending: plain.pending, foreign: plain.foreign };
     st.space = await call("space").catch(() => null);
     loadDevices();
   }
 
-  // ---- events from the dispatcher and the shell
-  tr.listen("gl:event", (e) => {
+  // ---- events from the dispatcher and the shell (`listening`: once both are heard)
+  const heard = tr.listen("gl:event", (e) => {
     switch (e.ev) {
       case "library": {
         clearDateHist();
@@ -183,7 +200,7 @@ function makeTauriSource(tr) {
       default: break;
     }
   });
-  tr.listen("gl:shell", (e) => hub.emit({ t: "shell", ...e }));
+  const listening = Promise.all([heard, tr.listen("gl:shell", (e) => hub.emit({ t: "shell", ...e }))]);
 
   const peersOf = (s) => {
     if (!s) return [];
@@ -198,6 +215,8 @@ function makeTauriSource(tr) {
     kind: "tauri",
     caps: { desktop: true, archive: true, share: false, install: false, logout: false, pickFiles: true, dragOut: true, openExternal: true, plainCopies: true, export: true, settings: true, demo: true, multiTab: false, eagle: true, backup: true, transfer: true },
     on: hub.on,
+    /** Resolves when the events are heard: what is asked for only then misses none. */
+    listening: () => listening,
     call, wireQuery,
     // ---- lifecycle (owned dispatcher: the shell may already be opening the last library)
     status: async () => (st.status = await call("status")),
@@ -290,6 +309,14 @@ function makeTauriSource(tr) {
       try { item = norm(await call("item", { id: r.id })); } catch (_) { item = st.items.get(r.id) || null; }
       return { id: r.id, existed: !!r.existed, item };
     },
+    /** A frame of the video `srcId` (a PNG Blob) as a picture of its own: the shell seals it. {id, existed, item}. */
+    async addFrame(srcId, name, blob) {
+      if (phone && src.isDemo()) demoNoteAdded();
+      const r = await call("add_frame", { src: srcId, name, data: await blobB64(blob) });
+      let item = null;
+      try { item = norm(await call("item", { id: r.id })); } catch (_) { item = st.items.get(r.id) || null; }
+      return { id: r.id, existed: !!r.existed, item };
+    },
     /** The entry a clip was made from: the one named by its `src` (any record of its entry), or null when it is gone. */
     async originalOf(it) {
       const c = it && it.clip;
@@ -348,6 +375,8 @@ function makeTauriSource(tr) {
      */
     originalsMissing: () => { const m = (st.sync && st.sync.originals_missing) || {}; return { count: m.count || 0, bytes: m.bytes || 0, partial: m.partial || 0, locked: m.locked || 0, lockedReceiving: !!m.locked_receiving }; },
     pendingState: () => "",
+    /** The entries whose original is only on this device: none, this is an archive. */
+    onlyHere: () => NONE_HERE,
     localOnly: () => ({ pictures: 0, edits: 0, addresses: 0, writes: 0, total: (st.sync && st.sync.local_only) || 0, blocked: { n: 0, bytes: 0 } }), // an archive: nothing waits for a direct path
     info: () => (st.info ? { device: st.info.device, dir: st.info.dir } : null),
     // ---- sync, devices, membership
@@ -389,7 +418,7 @@ function makeTauriSource(tr) {
         me: {
           id: (st.info && st.info.device) || meRow.id || "",
           member: myMember,
-          kind: "desktop",
+          kind: phone ? "ios" : "desktop",
           role: meRow.role || (st.sync && st.sync.role) || "archive",
           name: meRow.name || "",
         },
@@ -509,8 +538,8 @@ function makeTauriSource(tr) {
     forgetDeleted: (ids) => call("forget_deleted", { ids }),
     /** Archives this cache has not connected to for 7 days or more: [{name, days}]. */
     unseenArchives: () => ((st.backup && st.backup.archives_unseen) || []),
-    /** Devices with the archive role: [{id, name}]. */
-    archives: () => st.devices.filter((d) => d.role === "archive").map((d) => ({ id: d.id, name: d.name || deviceKindLabel(d.kind) })),
+    /** Devices with the archive role: [{id, name, kind}]. */
+    archives: () => st.devices.filter((d) => d.role === "archive").map((d) => ({ id: d.id, name: d.name || deviceKindLabel(d.kind), kind: d.kind })),
     /** The backup settings and last result as last asked (null before); `backup()` asks again. */
     backupState: () => st.backup,
     backup: async () => { st.backup = await call("backup"); return st.backup; },
@@ -572,8 +601,8 @@ function makeTauriSource(tr) {
     dragWatch: (ids, now) => tr.shell("drag_watch", { ids, now: !!now }).catch(() => null),
     dragTrace: (line) => tr.shell("drag_trace", { line }).catch(() => null),
   };
-  return src;
+  return phone ? Object.assign(src, phoneAppSource({ src, st, call, tr, norm, loadDevices })) : src;
 }
 
-const HTauriSource = typeof window !== "undefined" && window.__TAURI__ ? makeTauriSource(tauriTransport()) : null;
+const HTauriSource = typeof window !== "undefined" && window.__TAURI__ ? makeTauriSource(tauriTransport(), { phone: GL_PLATFORM === "ios" }) : null;
 DS = HTauriSource || HWasmSource;

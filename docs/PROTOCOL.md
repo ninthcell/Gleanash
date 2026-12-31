@@ -418,7 +418,7 @@ Control messages are DATA frames of kind 1, JSON objects with a `"c"` field.
 
 | `c` | fields | meaning |
 |---|---|---|
-| `open` | `proto` (1), `dev` (device id), `kind` (`desktop`/`web`), `inst`, `prev`: `null` or `{"sid": hex, "upto": n}` | first frame (seq 0) of every session, both directions |
+| `open` | `proto` (1), `dev` (device id), `kind` (`desktop`/`ios`/`web`), `inst`, `prev`: `null` or `{"sid": hex, "upto": n}` | first frame (seq 0) of every session, both directions |
 | `bye` | | orderly shutdown; the peer is down at once |
 | `sdp` | `type` (`offer`/`answer`), `sdp` | WebRTC signalling (§7) |
 | `cand` | `cand` (an `a=candidate` value or `""` = end), `mid` | trickled ICE candidate |

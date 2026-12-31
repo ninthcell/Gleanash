@@ -6,7 +6,9 @@
 // continuous scrolling renders only the visible pages plus a little and frees far canvases, with
 // placeholders keeping the scroll height; zoom re-renders at a higher resolution; buttons and keys
 // (PageUp/PageDown/Home/End) scroll inside the PDF without moving to another item, while left/right
-// (arrows and a horizontal swipe) still move between items; reading position get/goto; the fetch
+// (arrows and a horizontal swipe) still move between items; the bar's shape (the video bar's capsule) and
+// how it comes and goes with the viewer's controls (a tap, a scroll to read, find keeping it; the mouse
+// handed on for the desktop); reading position get/goto; the fetch
 // progress when the cache does not hold the original; a broken PDF's message and save button; a
 // password-protected PDF's prompt; a link inside a PDF asks first and then opens; and opening a PDF
 // from a mood board. `--shots=<dir>` saves a screenshot of the viewer.
@@ -237,6 +239,11 @@ try {
   check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "in a wide window 100% fits the page height");
   const wide = await fev(sid, wideExpr);
   check(wide && wide.ph <= wide.vh - 176 + 1 && wide.ph >= wide.vh - 176 - 2 && wide.pw < wide.vw && Math.abs(wide.left - (wide.vw - wide.pw) / 2) <= 2, "…narrower than the frame and centred", wide);
+  // A desktop window resized shorter only: the height fit follows the new height.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 760, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "a height-only desktop resize refits the page height");
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 860, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "…and back to the taller window again");
   await t.s("Emulation.setDeviceMetricsOverride", { width: 430, height: 860, deviceScaleFactor: 1, mobile: false });
   check(await funtil(sid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.width - s.clientWidth) <= 1; })()`, 8000), "a narrow portrait window fits the width instead");
   await wait(300);
@@ -308,6 +315,36 @@ try {
     return true;
   })()`);
   check(await t.until(`(async () => Math.abs((await S.viewerPdf.get()).zoom - 1) < 0.001)()`, 8000), "a double click resets the pinch zoom");
+
+  // Zoomed in, touch scrolling is the browser's own pan on both axes (touch-action: pan-x pan-y):
+  // a diagonal drag moves the page both ways and does not move to another item. At 100 % the
+  // frame keeps horizontal swipes for moving between items (touch-action: pan-y).
+  console.log("2b: zoomed touch panning on both axes");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await wait(200);
+  const fitCss = await fev(sid, `(() => { const s = document.getElementById("scroll"); return { ta: getComputedStyle(s).touchAction, zo: s.classList.contains("zoomed") }; })()`);
+  check(fitCss.ta === "pan-y" && !fitCss.zo, "at 100% the frame allows only the vertical browser pan (horizontal swipes stay the frame's)", fitCss);
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 2 })`);
+  await wait(300);
+  const zoomCss = await fev(sid, `(() => { const s = document.getElementById("scroll"); const c = getComputedStyle(s); return { ta: c.touchAction, ox: c.overflowX, zo: s.classList.contains("zoomed"), sw: s.scrollWidth, cw: s.clientWidth }; })()`);
+  check(zoomCss.ta === "pan-x pan-y" && zoomCss.zo && zoomCss.sw > zoomCss.cw && (zoomCss.ox === "auto" || zoomCss.ox === "scroll"), "zoomed in, the browser pans both axes (touch-action: pan-x pan-y, horizontal overflow)", zoomCss);
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  await fev(sid, `(() => { const s = document.getElementById("scroll"); s.scrollTop = 0; s.scrollLeft = 0; return true; })()`);
+  const touch = (type, x, y) => t.s("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  const drag = async (x0, y0, dx, dy) => {
+    await fev(sid, `(() => { const s = document.getElementById("scroll"); s.scrollTop = 0; s.scrollLeft = 0; return true; })()`);
+    await touch("touchStart", x0, y0);
+    for (let i = 1; i <= 12; i++) { await touch("touchMove", x0 + (dx * i) / 12, y0 + (dy * i) / 12); await wait(16); }
+    await touch("touchEnd");
+    await wait(700);
+    return await fev(sid, `(() => { const s = document.getElementById("scroll"); return { sl: Math.round(s.scrollLeft), st: Math.round(s.scrollTop) }; })()`);
+  };
+  const panH = await drag(380, 400, -180, 0);
+  check(panH.sl > 60 && panH.st === 0, "a horizontal touch drag pans the zoomed page (native horizontal scrolling)", panH);
+  const pan = await drag(360, 560, -120, -120);
+  check(pan.sl > 40 && pan.st > 40, "a diagonal touch drag pans the zoomed page horizontally and vertically", pan);
+  check(await t.js(`document.querySelector(".viewer").dataset.id === ${J(bigId)}`), "…without moving to another item");
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: false });
   await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
   await wait(200);
 
@@ -376,6 +413,79 @@ try {
   check(await t.until(`document.querySelector(".viewer").dataset.id !== ${J(bigId)}`, 8000), "a horizontal swipe inside the PDF moves to the neighbouring item");
   await key(backKey);
   await t.until(`document.querySelector(".viewer").dataset.id === ${J(bigId)}`, 15000);
+
+  // ---------------------------------------------------------------- 4b. the bars come and go with the viewer's controls
+  console.log("4b: the PDF bar shows and hides with the viewer's controls (phone)");
+  await closeViewer();
+  await openOn(bigId);
+  frameSid = await attachViewerFrame();
+  await t.until(`document.querySelector("#v-pdf-total").textContent === "300"`, 10000);
+  await funtil(frameSid, `document.querySelectorAll("#pages .pg canvas").length > 0`);
+  const chromeOff = `document.querySelector(".viewer").classList.contains("chrome-off")`;
+  const barSeen = async () => t.js(`(() => { const b = getComputedStyle(document.querySelector("#v-pdf")); return b.opacity === "1" && b.pointerEvents !== "none"; })()`);
+  const tapAt = (x, y, id = 21) => fev(frameSid, `(() => {
+    const s = document.getElementById("scroll");
+    const mk = (type) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: ${id}, pointerType: "touch", isPrimary: true, clientX: ${x}, clientY: ${y} });
+    s.dispatchEvent(mk("pointerdown")); s.dispatchEvent(mk("pointerup"));
+    return true;
+  })()`);
+  const style = await t.js(`(() => { const b = document.querySelector("#v-pdf"), i = document.querySelector("#v-pdf-page"), f = document.querySelector("#v-pdf-find"), p = document.querySelector("#v-pdf-pct"), cs = (e) => getComputedStyle(e);
+    return { h: b.getBoundingClientRect().height, br: cs(b).borderTopLeftRadius, ir: cs(i).borderTopLeftRadius, ih: i.getBoundingClientRect().height, iborder: cs(i).borderTopWidth, fw: f.getBoundingClientRect().width, fbg: cs(f).backgroundColor, fborder: cs(f).borderTopWidth, pr: cs(p).borderTopLeftRadius, ph: p.getBoundingClientRect().height }; })()`);
+  check(style.h === 50 && style.ih === 36 && style.ir === "18px" && style.iborder === "0px" && style.fw === 44 && style.fbg === "rgba(0, 0, 0, 0)" && style.fborder === "0px" && style.pr === "22px" && style.ph === 44,
+    "the bar is the video bar's capsule: 44 px flat buttons, the page field and the percentage are capsules", style);
+  check(!(await t.js(chromeOff)) && await barSeen(), "at the opening the bar is shown");
+  await tapAt(200, 400);
+  check(await t.until(chromeOff, 3000), "one tap on the page hides the viewer's controls");
+  await wait(250);
+  check(!(await barSeen()) && (await t.js(`getComputedStyle(document.querySelector(".viewer .vtop")).opacity`)) === "0", "…the PDF bar with the top bar");
+  await tapAt(200, 400);
+  check(await t.until(`!${chromeOff}`, 3000), "another tap shows them again");
+  await tapAt(200, 400); await wait(80); await tapAt(200, 400, 22);
+  check(await t.until(`(async () => (await S.viewerPdf.get()).zoom > 1.5)()`, 4000), "a double tap zooms");
+  await wait(500);
+  check(!(await t.js(chromeOff)), "…and does not hide the controls");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await wait(500);
+  check(!(await t.js(chromeOff)), "a scroll the app makes (goto) does not hide them");
+  await fev(frameSid, `(() => { const s = document.getElementById("scroll"); s.dispatchEvent(new WheelEvent("wheel", { deltaY: 300, bubbles: true, cancelable: true })); s.scrollTop += 300; return true; })()`);
+  check(await t.until(chromeOff, 3000), "scrolling to read hides them");
+  // The scroll bar is the app's thumb, not the browser's.
+  const sb = await fev(frameSid, `(() => { const s = document.getElementById("scroll"); return { gutter: s.offsetWidth - s.clientWidth, sw: getComputedStyle(s).scrollbarWidth }; })()`);
+  check(sb.gutter === 0 && sb.sw === "none", "the PDF has no native scroll bar", sb);
+  check(await funtil(frameSid, `(() => { const m = document.querySelector(".meter.v"); if (!m || !m.classList.contains("on")) return false; const r = m.getBoundingClientRect(); return r.width === 4 && r.height >= 20 && getComputedStyle(m).borderTopLeftRadius !== "0px"; })()`, 2000), "scrolling shows the app's 4 px thumb");
+  check(await funtil(frameSid, `!document.querySelector(".meter.v").classList.contains("on")`, 3000), "…which fades after the scroll");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0.1, zoom: 3 })`);
+  await fev(frameSid, `(() => { const s = document.getElementById("scroll"); s.scrollLeft += 40; return true; })()`);
+  check(await funtil(frameSid, `document.querySelector(".meter.h").classList.contains("on") && document.getElementById("scroll").offsetHeight === document.getElementById("scroll").clientHeight`, 2000), "a zoomed page gets the thumb along the bottom too, no native one");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await wait(300);
+  await t.js(`document.querySelector("#v-pdf-find").click(); true`);
+  check(await t.until(`!${chromeOff} && !document.querySelector("#v-pdf-findbar").hidden`, 3000), "opening find shows them with the find bar");
+  await fev(frameSid, `(() => { const s = document.getElementById("scroll"); s.dispatchEvent(new WheelEvent("wheel", { deltaY: 300, bubbles: true, cancelable: true })); s.scrollTop += 300; return true; })()`);
+  await tapAt(200, 400);
+  await wait(600);
+  check(!(await t.js(chromeOff)), "while the find bar is open scrolling and tapping keep them");
+  await t.js(`document.querySelector("#v-pdf-fclose").click(); true`);
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  // The desktop's rule (the pointer at an edge) needs the mouse over the frame: pdfOpen hands it on in page coordinates.
+  await closeViewer();
+  await t.js(`(() => {
+    const box = document.createElement("div"); box.id = "ptr-box";
+    box.style.cssText = "position:fixed;left:30px;top:40px;width:300px;height:400px;z-index:99";
+    document.body.appendChild(box);
+    window.__ptr = null; window.__taps = 0;
+    const bytes = Uint8Array.from(atob(${J(B64.big)}), (c) => c.charCodeAt(0));
+    window.__ph = pdfOpen(bytes, { viewer: true, parent: box, onPointer: (x, y) => { window.__ptr = [x, y]; }, onTap: () => { window.__taps++; } });
+    return true;
+  })()`);
+  const psid = await attachViewerFrame();
+  await fev(psid, `(() => { window.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: 100, clientY: 120 })); return true; })()`);
+  check(await t.until(`JSON.stringify(window.__ptr) === "[130,160]"`, 3000), "the mouse over the frame reaches the page in its coordinates (frame + offset)", await t.js(`window.__ptr`));
+  await fev(psid, `(() => { const s = document.getElementById("scroll"); const mk = (type) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 31, pointerType: "mouse", button: 0, clientX: 100, clientY: 120 }); s.dispatchEvent(mk("pointerdown")); s.dispatchEvent(mk("pointerup")); return true; })()`);
+  await wait(500);
+  check(await t.js(`window.__taps`) === 0, "a mouse click is no tap (the desktop's controls follow the pointer)");
+  await t.js(`window.__ph.close(); document.getElementById("ptr-box").remove(); true`);
+  frameSid = null;
 
   // ---------------------------------------------------------------- 5. fetch progress when the cache has no original
   console.log("5: original not on this device (progress)");
@@ -465,6 +575,63 @@ try {
   await closeViewer();
   await t.js(`closeAll(); true`);
   await t.until(`!BOARD`, 5000);
+
+  // ---------------------------------------------------------------- 9. a touch browser: the browser bar coming back
+  console.log("9: a touch browser (bars come and go with the scroll)");
+  await closeViewer();
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  check(await t.until(`matchMedia("(pointer: coarse)").matches`, 5000), "the page is touch-first while the next viewer opens");
+  await openOn(bigId);
+  const tsid = await attachViewerFrame();
+  check(await t.until(`!document.querySelector("#v-pdf").hidden && document.querySelector("#v-pdf-total").textContent === "300"`, 30000), "the PDF opens in the viewer again");
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 860, deviceScaleFactor: 1, mobile: false });
+  const shotPage = `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return { pw: r.width, ph: r.height, vh: s.clientHeight, vw: s.clientWidth }; })()`;
+  check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.height - Math.floor((s.clientHeight - 176) / (792 / 612)) * (792 / 612)) <= 2; })()`, 8000), "in a wide touch window 100% fits the page height");
+  const touchFit = await fev(tsid, shotPage);
+  // The browser's own bar returns while reading (on iOS, the bounce past the last page counts as scrolling
+  // up): the frame is 100 px shorter at the same width. The pages must keep their size.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 1100, height: 760, deviceScaleFactor: 1, mobile: false });
+  await wait(600);
+  const afterBar = await fev(tsid, shotPage);
+  check(afterBar.vh <= 761 && Math.abs(afterBar.pw - touchFit.pw) <= 1 && Math.abs(afterBar.ph - touchFit.ph) <= 2, "a height-only shrink (the bar returning) leaves the pages the size they were", { before: touchFit, after: afterBar });
+  // A turn of the device changes the width: the height fit follows the new window.
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 700, height: 760, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); const want = Math.min(s.clientWidth, Math.floor((s.clientHeight - 176) / (792 / 612))); return Math.abs(r.width - want) <= 1; })()`, 8000), "a width change (a turn) refits the height fit");
+  await t.s("Emulation.setDeviceMetricsOverride", { width: 430, height: 860, deviceScaleFactor: 1, mobile: false });
+  check(await funtil(tsid, `(() => { const s = document.getElementById("scroll"); const r = document.querySelector("#pages .pg").getBoundingClientRect(); return Math.abs(r.width - s.clientWidth) <= 1; })()`, 8000), "a narrow portrait touch window fits the width instead");
+  // A phone with a status bar and a home bar: the frame leaves the room the bars take there before the first page and after the
+  // last, and a page gone to begins under them. On its side there is less to leave, and the beginning stays the beginning.
+  const bars = async (top, bottom, width, height) => {
+    await t.s("Emulation.setSafeAreaInsetsOverride", { insets: { top, right: 0, bottom, left: 0 } });
+    await t.s("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  };
+  const ends = `(() => { const s = document.getElementById("scroll"), p = [...document.querySelectorAll("#pages .pg")].map((x) => x.getBoundingClientRect()); return { first: Math.round(p[0].top), fifth: Math.round(p[4].top), under: Math.round(s.clientHeight - p[p.length - 1].bottom), w: Math.round(p[0].width), at: Math.round(s.scrollTop) }; })()`;
+  const covered = () => t.js(`({ top: Math.round(document.querySelector(".viewer .vtop").getBoundingClientRect().bottom), bottom: Math.round(innerHeight - document.querySelector("#v-pdf").getBoundingClientRect().top) })`);
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0, zoom: 1 })`);
+  await bars(62, 34, 402, 874);
+  check(await funtil(tsid, `(({ first, w }) => first === 125 && w === 402)(${ends})`, 8000), "a status bar: the first page begins under the bar of buttons", [await fev(tsid, ends), await covered()]);
+  const up = await covered();
+  check(up.top <= 125 - 8 && up.top > 88 && up.bottom <= 106 - 8 && up.bottom > 88, "…which ends 8 px before it, as the PDF's bar does under the last page", up);
+  await t.js(`S.viewerPdf.goto({ page: 5, offset: 0 })`);
+  const fifth = await fev(tsid, ends), told = await t.js(`S.viewerPdf.get()`);
+  check(Math.abs(fifth.fifth - 125) <= 1 && told.page === 5 && told.offset < 0.01, "a page gone to begins there too, and is the page the bar names", [fifth, told]);
+  const cut = await fev(tsid, `(() => { const s = document.getElementById("scroll"), at = s.scrollTop + document.querySelectorAll("#pages .pg")[4].getBoundingClientRect().top - 125; s.scrollTop = Math.floor(at); return at - Math.floor(at); })()`);
+  check(cut > 0.6 && (await t.js(`S.viewerPdf.get()`)).page === 5, "…also where the scroll position is cut to whole pixels (Safari)", [cut, await t.js(`S.viewerPdf.get()`)]);
+  await fev(tsid, `(() => { const s = document.getElementById("scroll"); s.scrollTop = s.scrollHeight; return true; })()`);
+  check((await fev(tsid, ends)).under === 106, "the last page ends over the PDF's bar", await fev(tsid, ends));
+  await t.js(`S.viewerPdf.goto({ page: 5, offset: 0.5 })`);
+  const still = await fev(tsid, ends);
+  await bars(62, 0, 402, 874);
+  check(await funtil(tsid, `document.getElementById("pages").style.paddingBottom === "88px"`, 8000), "a browser's bar comes in at the bottom");
+  const same = await fev(tsid, ends);
+  check(same.at === still.at && same.w === still.w, "…and nothing on the screen moves", [still, same]);
+  await t.js(`S.viewerPdf.goto({ page: 1, offset: 0 })`);
+  await bars(0, 20, 874, 402);
+  check(await funtil(tsid, `(({ first, at, w }) => first === 88 && at === 0 && w < 402)(${ends})`, 8000), "turned at the beginning: still the beginning, under bars that take less", await fev(tsid, ends));
+  await t.s("Emulation.setSafeAreaInsetsOverride", { insets: {} });
+  await closeViewer();
+  await t.s("Emulation.setTouchEmulationEnabled", { enabled: false });
 
   const violations = await t.js(`JSON.stringify(__csp)`);
   check(violations === "[]", "no CSP violation in the page", violations);

@@ -74,7 +74,9 @@ try {
   await a.js(`document.querySelector("#w-create").click()`);
   await a.js(`document.querySelector("#lib-name").value = "플레이어"; document.querySelector("#pw").value = ${JSON.stringify(PW)}; document.querySelector("#pw2").value = ${JSON.stringify(PW)}; document.querySelector("#lb").click()`);
   check(await a.until(`!!document.querySelector("#fab")`, 60000), "library created");
-  check(await a.until(`!!navigator.serviceWorker.controller`, 30000), "the service worker controls the page");
+  // (step 4 streams through it; when it does not come, what became of its registration is printed)
+  check(await a.until(`!!navigator.serviceWorker.controller`, 30000), "the service worker controls the page",
+    await a.js(`navigator.serviceWorker.getRegistration().then((r) => (r ? { installing: r.installing && r.installing.state, waiting: r.waiting && r.waiting.state, active: r.active && r.active.state } : "no registration"))`));
 
   if (haveVideo) {
     const ids = await a.js(`(async () => {
@@ -237,7 +239,7 @@ try {
     let y = await lay();
     check(y.out && Math.abs(y.play.cx - y.video.cx) < 2 && Math.abs(y.play.cy - y.video.cy) < 2 && y.play.w >= 44, "play / pause is in the middle of the video, out of the bar", y);
     check(y.full.b <= y.bar.t && Math.abs(y.full.r - y.bar.r) < 3 && y.full.w >= 44 && y.full.h >= 44, "full screen is at the bottom right, above the bar", y);
-    check(y.row.length === 3 && y.row.every((t) => Math.abs(t - y.row[0]) < 1) && y.time.cy > y.scrub.b && y.time.cy > y.row[0] && y.time.cy < y.row[0] + 44, "with a narrowed range the time and the buttons (speed, loop, mute) are one row", y);
+    check(y.row.length === 4 && y.row.every((t) => Math.abs(t - y.row[0]) < 1) && y.time.cy > y.scrub.b && y.time.cy > y.row[0] && y.time.cy < y.row[0] + 44, "with a narrowed range the time and the buttons (speed, loop, save frame, mute) are one row", y);
     check(y.bar.h < 100, "the bar is two rows high: the scrub bar and the buttons", y.bar);
     check(y.tab.every((c) => c === "none") && y.hh.every((h) => h === 44), "nothing is drawn under the loop's handles", { tab: y.tab, hh: y.hh });
     // the speed strip on a phone: as wide as the bar, over where the range was written and the full screen button was
