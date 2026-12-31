@@ -246,7 +246,8 @@ async function newFolder(parent = null) {
  * Multi-select folder picker: a checkbox per folder, on ("true") for the folders in `selected`, half-filled ("mixed")
  * for the ones in `partial`: only some of the pictures are in them. A tap applies at once, there is nothing to confirm:
  * on ↔ off, and a half-filled box goes on, off and back to half. `onPick(folder, state)` writes one tap and resolves to
- * false when it did not (the box then goes back); taps are written one after another, in their order.
+ * false when it did not (the box then goes back); taps are written one after another, in their order. A closed locked
+ * folder asks for its password when it is tapped, and goes on once it is open (cancelled: nothing changes).
  * `onClose(changes)`: the sheet has closed and every tap is written; [{ folder, from, to }] of the folders that ended different.
  */
 let folderPicker = null; // the open picker: { sh, draw, tree }
@@ -281,16 +282,22 @@ function openFolderPicker(selected, onPick, { title = t("폴더"), partial = [],
       else if (last.get(id) === turn) { shown.set(id, of(stored, id)); paintId(id); }
     });
   };
+  const tap = async (id) => {
+    if (!isClosed(id)) return toggle(id);
+    if (!(await openLocksFor([id])) || !folderPicker || folderPicker.sh !== sh) return;
+    draw(); // (the folders inside it are listed now)
+    if (of(shown, id) !== "true") toggle(id);
+  };
   const draw = () => {
     const rows = [];
     const walk = (pid, d) => childrenOf(pid).forEach((f) => { rows.push([f, d]); walk(f.id, d + 1); });
     walk(null, 0);
-    const tree = JSON.stringify(rows.map(([f, d]) => [f.id, d, f.name]));
+    const tree = JSON.stringify(rows.map(([f, d]) => [f.id, d, f.name, !!f.locked, !!f.open]));
     if (folderPicker.tree === tree) return;
     folderPicker.tree = tree;
-    $("#fl", sh).innerHTML = rows.length ? rows.map(([f, d]) => `<button class="nav st" data-f="${esc(f.id)}" style="padding-left:${14 + d * 20}px"><span class="box"></span>${ico("folder")}<span class="lbl">${esc(f.name)}</span></button>`).join("")
+    $("#fl", sh).innerHTML = rows.length ? rows.map(([f, d]) => `<button class="nav st" data-f="${esc(f.id)}" style="padding-left:${14 + d * 20}px"><span class="box"></span>${ico(f.locked ? (f.open ? "unlock" : "lock") : "folder")}<span class="lbl">${esc(f.name)}</span>${f.locked && !f.open ? `<span class="cnt">${t("잠김")}</span>` : ""}</button>`).join("")
       : `<div class="row" style="color:var(--muted)">${t("폴더가 없습니다. 새로 만들어 보세요.")}</div>`;
-    sh.querySelectorAll("[data-f]").forEach((b) => { paint(b); b.onclick = () => toggle(b.dataset.f); });
+    sh.querySelectorAll("[data-f]").forEach((b) => { paint(b); b.onclick = () => tap(b.dataset.f); });
   };
   folderPicker = { sh, draw, tree: null };
   draw();

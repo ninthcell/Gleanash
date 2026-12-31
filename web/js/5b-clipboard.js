@@ -103,11 +103,11 @@ function isTyping(t) {
   return !!(t && t.closest && t.closest("input, textarea, select, [contenteditable='true'], [contenteditable=''], [contenteditable='plaintext-only']"));
 }
 
-/** Where new pictures can go right now (not the trash, not a closed locked folder, not a sheet). */
+/** Where new pictures can go right now (not the trash, not a sheet). A closed locked folder can take them: the add asks for its password (openLocksFor). */
 function canAddHere(quiet) {
   if (!DS.ready() || layers.length || S.selecting) return false;
-  if (S.view === "trash" || (S.view.startsWith("folder:") && isClosed(S.view.slice(7)))) {
-    if (!quiet) toast(S.view === "trash" ? t("휴지통에는 붙여넣을 수 없습니다") : t("잠긴 폴더를 먼저 열어 주세요"));
+  if (S.view === "trash") {
+    if (!quiet) toast(t("휴지통에는 붙여넣을 수 없습니다"));
     return false;
   }
   return true;
@@ -189,6 +189,7 @@ async function addFromClipboard(snap) {
   const { files, urls } = await pastedContent(snap, receivingPicture);
   if (files.length) return uploadFiles(files, meta);
   if (!urls.length) return toast(t("클립보드에 붙여넣을 그림, 파일, 웹 주소가 없습니다"));
+  if (!(await openLocksFor(meta.folders))) return;
   if (NATIVE()) return appAddAddresses(urls, meta); // 5k-app.js
   // Web addresses become address-only items; a desktop downloads the pictures later.
   if (urls.length === 1) return importUrl(urls[0], "", "", meta);

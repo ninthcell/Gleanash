@@ -191,6 +191,7 @@ const SUITES = {
   "web:sheet_swipe": { paths: PAGE, wasm: true },
   "web:phone_turn": { paths: PAGE, wasm: true },
   "web:add_button": { paths: PAGE, wasm: true },
+  "web:locked_add": { paths: PAGE, wasm: true },
   "web:phone_filter_sort": { paths: PAGE, wasm: true },
   "web:link_urls": { paths: PAGE, wasm: true },
   "web:share_orig": { paths: PAGE, wasm: true },

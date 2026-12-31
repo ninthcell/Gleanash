@@ -202,6 +202,7 @@ function tierSuites(t) {
     "web:phone_turn": browserT("web/tests/phone_turn.mjs"),
     // The phone's add button (bottom right) and its sheet: files, paste, web address; paste is not in "more" any more.
     "web:add_button": browserT("web/tests/add_button.mjs"),
+    "web:locked_add": browserT("web/tests/locked_add.mjs"),
     // The phone toolbar: search, filter, sort, more; the filter and sort sheets.
     "web:phone_filter_sort": browserT("web/tests/phone_filter_sort.mjs"),
     // An item's address is a link only when it is a plain web address (info sheet, viewer card).
