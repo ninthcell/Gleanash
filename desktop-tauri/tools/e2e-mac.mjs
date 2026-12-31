@@ -130,6 +130,9 @@ try {
   await shut();
   await open("mp4");
   check("…and plays a video", await app.until(`(() => { const v = document.querySelector(".viewer .slide:nth-child(2) video"); return v && !v.error && v.readyState >= 2 && v.videoWidth === 320; })()`, 20000), await app.evaluate(`const v = document.querySelector(".viewer video"); return v && [v.readyState, v.videoWidth, v.error && v.error.message];`));
+  await run(`document.querySelector(".viewer .slide:nth-child(2) .vb-frame").click()`);
+  const frame = await app.until(`(() => { const i = S.list.find((x) => x.ext === "png" && x.name.startsWith("mp4 ")); return i && [i.width, i.height, i.has_thumb]; })()`, 15000);
+  check("…and the camera button saves its frame as a picture", J(frame) === J([320, 180, true]), frame || (await app.evaluate(`return (document.querySelector("#toast") || {}).textContent;`)));
   await shut();
   await pdfOpens("first window");
 

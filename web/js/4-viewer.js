@@ -259,7 +259,8 @@ function openViewer(index, opts = {}) {
     if (it.board) return `<div class="linkcard">${ico("board")}<p><b>${esc(it.name)}</b></p><p>${esc(t("보드 · {0}", it.board.n))}</p><button class="btn primary" data-board="${esc(it.id)}">${t("보드 열기")}</button></div>`;
     if (isLink(it)) return linkSlide(it);
     if (isPdf(it)) return `<div class="pdf-view" data-pdf="${esc(it.id)}"></div>`;
-    if (isVideo(it)) return `<video data-orig="${esc(it.id)}" playsinline></video>`;
+    // (the shell serves originals from another origin: without `crossorigin` a frame drawn from the video could not be read back)
+    if (isVideo(it)) return `<video data-orig="${esc(it.id)}" playsinline${DS.kind === "tauri" ? ' crossorigin="anonymous"' : ""}></video>`;
     if (isAudio(it)) return `${audioHero(it)}<audio data-orig="${esc(it.id)}" preload="metadata"></audio>`;
     if ((it.mime || "").startsWith("image/") && !["heic", "heif", "tiff", "tif"].includes(it.ext)) return `<img data-orig="${esc(it.id)}" alt="" draggable="false">`;
     if (it.has_thumb) return `<img data-thumb="${esc(it.id)}" alt="" draggable="false">`;
@@ -815,7 +816,7 @@ function openViewer(index, opts = {}) {
           onShown: (on) => { if (player && player.video === el && player.overlay()) v.classList.toggle("chrome-off", !on); } }); // (a video plays as it is shown; audio only when a clip was just made of it)
         if (ui) player.held(ui.shown());
         else if (player.overlay()) v.classList.toggle("chrome-off", !player.shown());
-        if (!it.deleted && !it.pending) addClipButton(player, it);
+        if (!it.deleted && !it.pending) { addClipButton(player, it); if (!aud) addFrameButton(player, it); }
         // "Cannot play" when the whole file is here and the browser still refuses it.
         el.addEventListener("error", () => { if (el.isConnected && el.dataset.whole && el.error && (el.error.code === 4 || el.error.code === 3)) cannotPlay(slide, it); });
       }
@@ -969,6 +970,59 @@ function openViewer(index, opts = {}) {
     b.innerHTML = `${ico("clip")}<span class="vb-lbl">${t("＋클립")}</span>`;
     pl.clip.appendChild(b);
     pl.press(b, () => makeClip(pl, it, b));
+  };
+  // ---- the camera button: the frame on screen becomes a picture of its own (a PNG; no link to the video), and the video stays on screen
+  let frameBusy = false;
+  /** The frame `el` shows now, at the video's own size: {blob, at (seconds of the file)}. */
+  const frameOf = async (el) => {
+    if (el.seeking) { await mediaOnce(el, ["seeked"], VIDEO_STEP_MS); await frameReady(el); }
+    if (el.readyState < 2 || !el.videoWidth) throw new Error(t("그림이 아직 없습니다"));
+    const at = el.currentTime, c = document.createElement("canvas");
+    c.width = el.videoWidth; c.height = el.videoHeight;
+    c.getContext("2d").drawImage(el, 0, 0);
+    const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+    c.width = c.height = 0; // (its memory at once: a 4K frame is 32 MB)
+    if (!blob) throw new Error("PNG");
+    return { blob, at };
+  };
+  const viewFrame = (item) => {
+    const now = entryOf(DS.follow(item.id)) || item;
+    if (!v.isConnected) return openViewer(S.list.findIndex((x) => x.id === now.id));
+    if (seq.list[idx] && seq.list[idx].id !== now.id) slideNextTo(now);
+  };
+  const saveFrame = async (pl, it, btn) => {
+    if (frameBusy || publicAddRefused()) return;
+    persistOnFirstAdd(); // inside the person's action: Firefox asks only here
+    frameBusy = true;
+    btn.disabled = true; btn.setAttribute("aria-busy", "true");
+    try {
+      const f = await frameOf(pl.video); // (first: the video plays on)
+      if (!(await confirmTemporaryAdd())) return;
+      const orig = it.clip && DS.originalOf ? await Promise.resolve(DS.originalOf(it)).catch(() => null) : null;
+      const r = await DS.addFrame(it.id, `${(orig || it).name} ${fmtTenth(f.at)}`, f.blob);
+      btn.innerHTML = ico("check"); // (in full screen the toast is not seen)
+      setTimeout(() => { btn.innerHTML = ico("camera"); }, 1200);
+      toast(r.existed ? t("이미 저장한 프레임입니다") : t("프레임을 이미지로 저장했습니다"), "ok", 6000, r.item ? { label: t("보기"), fn: () => viewFrame(r.item) } : null);
+      if (APP() && !r.existed) appAdded([r.id]);
+    } catch (e) {
+      toast(t("프레임을 저장하지 못했습니다") + (e && e.message ? ": " + e.message : ""), "err");
+    } finally {
+      frameBusy = false;
+      btn.disabled = false; btn.removeAttribute("aria-busy");
+    }
+  };
+  /** The camera button after the loop toggle; not there while the file shows no picture (sound only). */
+  const addFrameButton = (pl, it) => {
+    const b = document.createElement("button"), el = pl.video;
+    b.type = "button"; b.className = "vb-btn st vb-frame";
+    b.title = t("현재 프레임을 이미지로 저장");
+    b.setAttribute("aria-label", b.title);
+    b.innerHTML = ico("camera");
+    const seen = () => { b.hidden = !el.videoWidth; };
+    seen();
+    for (const n of ["loadedmetadata", "resize", "emptied"]) el.addEventListener(n, seen);
+    pl.extra.appendChild(b);
+    pl.press(b, () => saveFrame(pl, it, b));
   };
   /** Back to the original of a clip: its range is the clip's A and B (S6). */
   const openOriginalOf = async (clip) => {
