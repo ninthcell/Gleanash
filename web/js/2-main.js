@@ -292,6 +292,7 @@ function onSourceEvent(ev) {
     for (const id of [...S.sel]) if (!entryOf(id)) S.sel.delete(id);
     if (S.view.startsWith("folder:") && !folderOf(S.view.slice(7))) S.view = "all";
     renderDrawerIfOpen(); // counts, folders and tags of the open drawer
+    renderFolderPicker(); // the open folder picker's list
     if (typeof refreshDevSheetSoon === "function") refreshDevSheetSoon(); // device names and roles
     if (typeof pdfPosSweepSoon === "function") pdfPosSweepSoon(); // reading positions of gone or now locked PDFs
     if (!$("#content")) return;
@@ -939,26 +940,30 @@ async function batch(action, extra, msg) {
 }
 /**
  * The selection's folders (the picker): a folder is on when every picked
- * picture is in it, half-filled when some are. Turning one on adds them all,
- * turning one off takes them all out; folders left as they were stay untouched.
+ * picture is in it, half-filled when some are. Each tap is written at once:
+ * on adds them all, off takes them all out, and half puts back the ones that
+ * were in it. Closing the picker after a change ends the phone's selection.
  */
 function addSelectionToFolders() {
   const ids = [...S.sel], n = ids.length;
-  const count = new Map();
-  for (const id of ids) for (const f of new Set((entryOf(id) || {}).folders || [])) count.set(f, (count.get(f) || 0) + 1);
-  const all = [...count].filter(([, c]) => c === n).map(([f]) => f);
-  const some = [...count].filter(([, c]) => c < n).map(([f]) => f);
-  openFolderPicker(new Set(all), async (on, mix) => {
-    const add = [...on].filter((f) => !all.includes(f));
-    const rem = [...all, ...some].filter((f) => !on.has(f) && !mix.has(f));
-    try {
-      if ((add.length || rem.length) && !(await confirmClipLeavesLock(ids, { add_folders: add, remove_folders: rem }))) return;
-      if (add.length || rem.length) await DS.edit(ids, { add_folders: add, remove_folders: rem });
-      if (add.length) toast(rem.length ? t("{0}개의 폴더 지정을 바꿨습니다", n) : t("{0}개를 폴더에 넣었습니다", n), "ok");
-      else if (rem.length) toast(t("폴더에서 뺐습니다"), "ok");
-    } catch (e) { toast(e.message, "err"); }
-    if (!DESK()) setSelecting(false); else refresh();
-  }, t("폴더 선택"), some);
+  const inside = new Map(); // folder → the picked pictures in it when the picker opened
+  for (const id of ids) for (const f of new Set((entryOf(id) || {}).folders || [])) inside.set(f, [...(inside.get(f) || []), id]);
+  const having = (test) => [...inside].filter(([, l]) => test(l.length)).map(([f]) => f);
+  const now = (list) => [...new Set(list.map((id) => DS.follow(id)))]; // entries may merge while it is open
+  openFolderPicker(having((c) => c === n), async (f, state) => {
+    const on = now(state === "mixed" ? inside.get(f) : ids), patch = state === "false" ? { remove_folders: [f] } : { add_folders: [f] };
+    if (!(await confirmClipLeavesLock(on, patch))) return false;
+    await DS.edit(on, patch);
+    return true;
+  }, {
+    title: t("폴더 선택"), partial: having((c) => c < n),
+    onClose: (changes) => {
+      if (!changes.length) return;
+      const add = changes.some((c) => c.to === "true"), rem = changes.some((c) => c.to === "false");
+      toast(!add ? t("폴더에서 뺐습니다") : rem ? t("{0}개의 폴더 지정을 바꿨습니다", n) : t("{0}개를 폴더에 넣었습니다", n), "ok");
+      if (!DESK()) setSelecting(false); else refresh();
+    },
+  });
 }
 /** Delete on the selection: to the trash, or (in the trash) for good after asking. */
 async function trashSelection() {
