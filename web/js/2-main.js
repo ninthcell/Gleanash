@@ -781,10 +781,14 @@ function cardBadge(it) {
   if (isPdf(it)) return '<span class="badge">PDF</span>';
   return it.ext === "gif" ? '<span class="badge">GIF</span>' : "";
 }
-/** A link item: the link sign bottom left, a small play sign in the middle when its address has a player. */
+/**
+ * A link item: the link sign bottom left, a small play sign in the middle when its address has a player.
+ * Not on an X post: it is often a picture, and X's preview of a video has a play sign drawn in.
+ */
 function cardLink(it) {
   if (!isLink(it)) return "";
-  return `<span class="c-link" role="img" aria-label="${t("링크")}" title="${t("링크")}">${ico("link")}</span>${playableLink(it.url) ? `<span class="c-play" aria-hidden="true">${ico("play")}</span>` : ""}`;
+  const e = playableLink(it.url);
+  return `<span class="c-link" role="img" aria-label="${t("링크")}" title="${t("링크")}">${ico("link")}</span>${e && e.site !== "x" ? `<span class="c-play" aria-hidden="true">${ico("play")}</span>` : ""}`;
 }
 /** What lies over the picture: the video/GIF badge, the name, the link signs, the check and the marks (cardMarks). */
 function cardExtras(it) {

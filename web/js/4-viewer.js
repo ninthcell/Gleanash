@@ -193,11 +193,17 @@ function openViewer(index, opts = {}) {
   };
   // ---- the site's embedded player. Nothing is asked of the site until ▶ is pressed; the next `render` (another
   // slide) and closing the viewer take the iframe out.
-  /** ▶ on a link item whose address has a player this app can show, or without a network the note; "" otherwise. */
+  /**
+   * ▶ on a link item whose address has a player this app can show, or without a network the note; "" otherwise.
+   * An X post has no ▶ (it is often a picture, and X's preview of a video has one drawn in): a press on its preview opens
+   * it (the gestures below; the button over it is for the keyboard), and without a preview there is a button with words.
+   */
   const playHtml = (it) => {
-    if (!playableLink(it.url)) return "";
-    return navigator.onLine === false ? `<p class="lk-offline">${t("인터넷에 연결하면 볼 수 있습니다")}</p>`
-      : `<button type="button" class="lk-play" aria-label="${t("재생")}">${ico("play")}</button>`;
+    const e = playableLink(it.url);
+    if (!e) return "";
+    if (navigator.onLine === false) return `<p class="lk-offline">${t("인터넷에 연결하면 볼 수 있습니다")}</p>`;
+    if (e.site === "x") return it.has_thumb ? `<button type="button" class="lk-play over" aria-label="${t("보기")}"></button>` : `<button type="button" class="lk-play words">${ico("eye")}${t("보기")}</button>`;
+    return `<button type="button" class="lk-play" aria-label="${t("재생")}">${ico("play")}</button>`;
   };
   /** The player takes the preview's place. Its address is the one `embedLink` built, never the item's own. */
   const startEmbed = () => {
@@ -1248,6 +1254,8 @@ function openViewer(index, opts = {}) {
     const im = curImg();
     if (im && !base) base = measure(im);
     if (pts.size === 1) g = { kind: "one", sx: e.clientX, sy: e.clientY, zx: z.x, zy: z.y, t: Date.now(), moved: false };
+    // An X post's preview: a press opens the post, a drag stays a swipe or a drag out.
+    if (pts.size === 1 && e.button === 0 && e.target.matches(".lk-img") && e.target.parentElement.querySelector(".lk-play.over")) g.post = true;
     // A mouse on the picture, not zoomed: a drag takes the item out of the window.
     if (pts.size === 1 && DESK() && DS.caps.dragOut && e.pointerType === "mouse" && e.button === 0 && z.s <= 1.01 && e.target.tagName === "IMG" && seq.list[idx]) {
       g.out = seq.list[idx].id;
@@ -1286,6 +1294,7 @@ function openViewer(index, opts = {}) {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
     if (!g) return;
+    if (g.post && !g.moved && e.type === "pointerup") { g = null; return startEmbed(); }
     if (DESK() && g.kind === "one") { if (g.moved) DRAG_OUT.quiet = true; g = null; return; } // mouse: drag pans a zoomed picture or takes it out; no swipes or taps
     if (g.kind === "pinch") {
       if (pts.size === 0) { if (Math.abs(z.s - 1) < 0.05) { z = { s: 1, x: 0, y: 0 }; applyZoom(); } g = null; }

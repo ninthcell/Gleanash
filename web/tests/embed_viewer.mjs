@@ -39,6 +39,8 @@ const LINKS = {
   x: "https://x.com/SpaceX/status/1649172873494556679",
   plain: "https://blog.example.com/post/42",
 };
+/** An X post without a preview yet. */
+const X_BARE = "https://x.com/SpaceX/status/20";
 const EMBEDS = {
   yt: "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?start=42&playsinline=1&rel=0",
   shorts: "https://www.youtube-nocookie.com/embed/aaaaaaaaaaa?playsinline=1&rel=0",
@@ -109,13 +111,14 @@ async function phone() {
       await writeOps(() => HCore.call("merge.set_link", { h: libH(), clock: L.clock, now: Date.now(), keys: openKeys(), id, fk, url, title: name, preview: { width: 480, height: 270, palette: [] } }), undefined, [id]);
     }
     await DS.addAddress("https://youtu.be/bbbbbbbbbbb", { name: "addr" });
+    await DS.addAddress(${J(X_BARE)}, { name: "xbare" });
     await DS.addFile(new File([await draw(20)], "pic.png", { type: "image/png" }), {});
     await DS.reload();
     await DS.edit([S.lib.items.find((x) => x.name === "pic").id], { url: ${J(LINKS.yt)} });
     await DS.reload();
     refresh();
   })()`);
-  check(await t.until(`S.list.length === 8`, 20000), "the eight items", await t.js(`S.list.map((x) => x.name)`));
+  check(await t.until(`S.list.length === 9`, 20000), "the nine items", await t.js(`S.list.map((x) => x.name)`));
   const ids = await t.js(`Object.fromEntries(S.list.map((x) => [x.name, x.id]))`);
 
   const slide = `document.querySelector("#v-track > :nth-child(2)")`;
@@ -143,6 +146,16 @@ async function phone() {
     await open(name);
     const s = await state();
     check(!s.play && s.frames === 0, `${name}: no ▶`, s);
+    await close();
+  }
+  console.log("an X post has no \u25b6");
+  const signs = await t.js(`Object.fromEntries(S.list.map((x) => [x.name, !!document.querySelector('.card[data-id="' + x.id + '"] .c-play')]))`);
+  check(signs.yt && signs.vm && signs.addr && !signs.x && !signs.xbare, "the cards: \u25b6 on the others, none on X posts", signs);
+  for (const name of ["x", "xbare"]) {
+    await open(name);
+    const b = await t.js(`(() => { const b = ${slide}.querySelector(".lk-play"); return { over: b.classList.contains("over"), svg: b.innerHTML.includes("M8.5 5.5v13"), text: b.textContent, label: b.getAttribute("aria-label") }; })()`);
+    check(!b.svg && (name === "x" ? b.over && b.text === "" && b.label === "보기" : !b.over && b.text === "보기"), `${name}: ${name === "x" ? "only the preview" : "a button with words"}`, b);
+    await shot(t, `viewer-${name}`);
     await close();
   }
   await wait(1000);
@@ -174,10 +187,35 @@ async function phone() {
   check(await t.until(`__csp.some((v) => v.startsWith("frame-src"))`, 5000), "another site's frame is refused by frame-src");
   await t.js(`document.querySelector("iframe").remove()`);
 
+  console.log("a finger on an X post's preview");
+  const touch = async (x0, x1) => {
+    const y = 300, at = (type, x) => t.s("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+    await at("touchStart", x0);
+    for (let k = 1; k <= 5 && x1 !== x0; k++) { await at("touchMove", x0 + (x1 - x0) * k / 5); await wait(20); }
+    await at("touchEnd");
+  };
+  await open("x");
+  await t.until(`${slide}.querySelector(".lk-img").naturalWidth > 0`, 8000);
+  const xAt = await t.js(`S.list.findIndex((x) => x.id === ${J(ids.x)})`);
+  await touch(...(xAt + 1 < 9 ? [320, 60] : [60, 320]));
+  check(await t.until(`document.querySelector(".viewer").dataset.id !== ${J(ids.x)}`, 4000), "a swipe goes to the next item");
+  check((await frames()) === 0, "\u2026and opens nothing");
+  await close();
+  await open("x");
+  await t.until(`${slide}.querySelector(".lk-img").naturalWidth > 0`, 8000);
+  await touch(195, 195);
+  check(await t.until(`!!${slide}.querySelector("iframe")`, 4000), "a tap opens the post");
+  check((await frameOf()).src === EMBEDS.x && await t.js(`!document.querySelector(".viewer").classList.contains("chrome-off")`), "\u2026in its place, the bars stay");
+  await close();
+  await open("xbare");
+  await press();
+  check(await t.until(`(${slide}.querySelector("iframe") || { src: "" }).src.includes("id=20&")`, 4000), "without a preview the button opens it");
+  await close();
+
   console.log("another slide");
   await open("yt");
   const at = await t.js(`S.list.findIndex((x) => x.id === ${J(ids.yt)})`);
-  const dir = at + 1 < 7 ? "ArrowRight" : "ArrowLeft";
+  const dir = at + 1 < 8 ? "ArrowRight" : "ArrowLeft";
   const key = (k) => t.js(`document.dispatchEvent(new KeyboardEvent("keydown", { key: ${J(k)}, bubbles: true }))`);
   await press();
   check((await frames()) === 1, "playing");

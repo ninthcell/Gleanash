@@ -29,6 +29,7 @@ const ONLY = "http://pics.example.com/a";
 const PAGE_URL = "https://art.example.com/work/7";
 const BAD = "file:///C:/x.exe";
 const OTHER = "https://youtu.be/aaaaaaaaaaa";
+const X_POST = "https://x.com/SpaceX/status/20";
 const PAPER_CITE = {
   type: "paper-conference", title: "Attention Is All You Need",
   author: [
@@ -353,6 +354,7 @@ const DESK_ITEMS = [
   })),
   // The address was changed, the preview is still the old one's.
   { id: "demo06", name: "link-stale", ext: "url", mime: "", size: 0, width: 480, height: 270, url: OTHER, has_thumb: true, file: false, link: true, pending: false, ch: chOf("youtube:dQw4w9WgXcQ") },
+  { id: "demo07", name: "link-x", ext: "url", mime: "", size: 0, width: 480, height: 270, url: X_POST, has_thumb: true, file: false, link: true, pending: false, ch: chOf("x:20") },
   // A paper link (no original) and a paper PDF (an original): both carry `cite`.
   { id: "paper1", name: "Attention Is All You Need", ext: "url", mime: "", size: 0, url: "https://arxiv.org/abs/1706.03762", has_thumb: false, file: false, link: true, pending: false, cite: PAPER_CITE },
   { id: "paper2", name: "Attention PDF", ext: "pdf", mime: "application/pdf", size: 12345, url: "https://arxiv.org/pdf/1706.03762", has_thumb: false, file: true, link: false, pending: false, cite: PAPER_CITE },
@@ -489,6 +491,44 @@ async function desktop() {
 
   await t.js(`(() => { closeMenu(); __mock.refuse = "웹 주소가 아닙니다"; S.sel = new Set(["demo00"]); updateSel(); renderInspector(false); document.querySelector("#d-insp-panel .src-link").click(); return true; })()`);
   check(await t.until(`(document.querySelector("#toast.show") || {}).textContent === "웹 주소가 아닙니다"`, 4000), "what the shell refuses is said");
+
+  // ---- an X post: no ▶, a click on its preview opens it, a drag does not (the player's address is kept, not loaded)
+  console.log("an X post (desktop)");
+  await t.js(`window.__src = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "src"); Object.defineProperty(HTMLIFrameElement.prototype, "src", { configurable: true, get() { return this.dataset.src; }, set(u) { this.dataset.src = u; } }); true`);
+  const xs = await cardOf(t, "demo07");
+  check(xs && xs.link && !xs.play, "the card: the link sign, no ▶", xs);
+  await t.js(`openViewer(S.list.findIndex((x) => x.id === "demo07"))`);
+  check(await t.until(`(document.querySelector("#v-track > :nth-child(2) .lk-img") || {}).naturalWidth > 0`, 8000), "the preview");
+  await wait(300);
+  const at = await t.js(`(() => { const r = document.querySelector("#v-track > :nth-child(2) .lk-img").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+  const mouse = (type, x, y, button = "left") => t.s("Input.dispatchMouseEvent", { type, x, y, button, buttons: type === "mouseReleased" ? 0 : button === "left" ? 1 : 2, clickCount: 1 });
+  const players = () => t.js(`[...document.querySelectorAll(".viewer iframe")].map((f) => f.dataset.src)`);
+  await mouse("mousePressed", at.x, at.y);
+  for (const d of [10, 20, 40]) await mouse("mouseMoved", at.x + d, at.y);
+  await mouse("mouseReleased", at.x + 40, at.y);
+  await wait(200);
+  check((await players()).length === 0, "a drag opens nothing", await players());
+  await mouse("mousePressed", at.x, at.y, "right");
+  await mouse("mouseReleased", at.x, at.y, "right");
+  await wait(200);
+  check((await players()).length === 0, "the right button opens nothing", await players());
+  await t.js(`closeMenu()`);
+  await mouse("mousePressed", at.x, at.y);
+  await mouse("mouseReleased", at.x, at.y);
+  await wait(200);
+  const opened1 = await players();
+  check(opened1.length === 1 && opened1[0].startsWith("https://platform.twitter.com/embed/Tweet.html?id=20&"), "a click opens the post in its place", opened1);
+  await t.js(`closeAll(); true`);
+  await t.until(`!document.querySelector(".viewer")`, 4000);
+  await t.js(`openViewer(S.list.findIndex((x) => x.id === "demo07"))`);
+  await t.until(`!!document.querySelector("#v-track > :nth-child(2) .lk-play")`, 4000);
+  await t.js(`document.querySelector("#v-track > :nth-child(2) .lk-play").focus(); true`);
+  await t.s("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await t.s("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await wait(200);
+  check((await players()).length === 1, "Enter on it too", await players());
+  await t.js(`closeAll(); Object.defineProperty(HTMLIFrameElement.prototype, "src", window.__src); true`);
+  await t.until(`!document.querySelector(".viewer")`, 4000);
 
   // ---- paper information in the inspector, the DOI/arXiv links, the copy buttons and "PDF 다시 찾기"
   console.log("paper information (desktop)");
