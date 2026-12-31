@@ -39,13 +39,20 @@ pub(crate) struct Endpoints {
     pub doi: &'static str,
     /// The base address of OpenAlex (`https://api.openalex.org/`).
     pub openalex: &'static str,
+    /// Where X keeps the preview picture of a post, by the post's id.
+    pub x_preview: &'static str,
     /// The "find an open copy" setting: when off, OpenAlex is never asked.
     pub open_copy: bool,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Self { doi: "https://doi.org/", openalex: "https://api.openalex.org/", open_copy: true }
+        Self {
+            doi: "https://doi.org/",
+            openalex: "https://api.openalex.org/",
+            x_preview: "https://jf.x.com/images/media-preview/",
+            open_copy: true,
+        }
     }
 }
 

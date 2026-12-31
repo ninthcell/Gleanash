@@ -180,6 +180,34 @@ fn video_pages_are_links() {
     assert_eq!(got(bare), Page::Link { title: String::new(), thumb: None, final_url: bare.into() });
 }
 
+/// X's page without tags: the post's preview comes from its own address.
+#[test]
+fn x_posts_without_tags_are_links_with_x_s_preview() {
+    let (a, seen) = web_rec(|address, headers| match address {
+        "x.com/Someone/status/31/video/1?s=09" | "x.com/i/status/31" | "x.com/Someone/status/32" => html("<title>X</title>"),
+        "x.com/Someone/status/33" => html("<title>X</title>"),
+        "jf.x.com/images/media-preview/31" => (200, "image/png", String::new(), JPEG.to_vec()),
+        "jf.x.com/images/media-preview/33" => (200, "text/html", String::new(), b"<p>not a picture".to_vec()),
+        _ => site(address, headers),
+    });
+    let endpoints = Endpoints { x_preview: "http://jf.x.com/images/media-preview/", ..Default::default() };
+    let got = |u: &str| fetch_with_in(&a, u, &mut Limiter::none(), &endpoints, None).unwrap();
+    let post = "http://x.com/Someone/status/31/video/1?s=09";
+    assert_eq!(got(post), link("@Someone", "31", post));
+    // The address names no author.
+    assert_eq!(got("http://x.com/i/status/31"), link("", "31", "http://x.com/i/status/31"));
+    // Only text, or gone; and an answer that is not a picture.
+    assert_eq!(got("http://x.com/Someone/status/32"), Page::NoImage("@Someone".into()));
+    assert_eq!(got("http://x.com/Someone/status/33"), Page::NoImage("@Someone".into()));
+    // The preview never stands in for an original; another site's thumbnail still may.
+    assert_eq!(got(post).picture(), None);
+    assert!(got("http://www.youtube.com/watch?v=M7lc1UVf-VE").picture().is_some());
+    // A page with tags is not asked about again.
+    seen.lock().unwrap().clear();
+    assert!(matches!(got("http://x.com/SpaceX/status/2"), Page::Image(..)));
+    assert!(!seen.lock().unwrap().iter().any(|s| s.address.starts_with("jf.x.com")));
+}
+
 #[test]
 fn other_addresses_are_pictures_and_files() {
     let a = web();
@@ -387,7 +415,7 @@ fn pdf_needs_the_marker_near_the_start() {
 const CSL_ACCEPT: &str = "application/vnd.citationstyles.csl+json";
 
 fn paper_endpoints() -> crate::paper::Endpoints {
-    crate::paper::Endpoints { doi: "http://doi.org/", openalex: "http://api.openalex.org/", open_copy: true }
+    crate::paper::Endpoints { doi: "http://doi.org/", openalex: "http://api.openalex.org/", ..Default::default() }
 }
 
 fn paper_fetch_lim(agent: &ureq::Agent, url: &str, limiter: &mut crate::paper::Limiter) -> Result<Page, String> {
@@ -1085,7 +1113,7 @@ fn real_sites() {
         ("https://www.bilibili.com/video/BV1uv411q7Mv", true),
         ("https://vimeo.com/76979871", true),
         ("https://x.com/SpaceX/status/1649172873494556679", true),
-        ("https://x.com/SpaceX/status/1960812698037518540", false),
+        ("https://x.com/SpaceX/status/1960812698037518540", true), // only photos: a link too, while X gives no tags
         ("https://t.co/tbf1aAKsgD", true), // a short link to the post with the video
     ] {
         match fetch_page(url) {
