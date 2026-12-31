@@ -1298,6 +1298,35 @@ impl Session {
         Ok((shown(&id)?, false))
     }
 
+    /// A frame of the video `src` (any record of its entry, or a clip of it) as an ordinary picture named `name`: `bytes`
+    /// (PNG/JPEG) is its original, and nothing in it points to the video. It goes into the folders `src` is in, all in the
+    /// one commit (a video in a locked folder: the picture is sealed under that lock from the start), with its tags.
+    /// The very same picture already there gets them instead (flagged `true`). `None`: no such video is shown here.
+    pub fn add_frame(&self, src: &str, name: &str, bytes: &[u8]) -> Res<Option<(Item, bool)>> {
+        let from = {
+            let m = lock(&self.merger);
+            let v = m.view();
+            v.entry(v.shown_as(src).unwrap_or(src)).filter(|e| e.file.mime.starts_with("video/")).map(|e| (e.folders.clone(), e.tags.clone()))
+        };
+        let Some((mut folders, tags)) = from else { return Ok(None) };
+        let tree = self.tree().0;
+        folders.retain(|f| tree.folders.contains_key(f));
+        let ch = crypto::content_hash(bytes);
+        let existing = lock(&self.merger).find(tree.scope_of(&folders).as_deref(), &ch).map(String::from);
+        if let Some(rep) = existing {
+            self.edit_items(&[rep.clone()], &|d, c, now| {
+                dedupe::apply_add(d, &folders, &tags, "", c, now);
+                Ok(())
+            })?;
+            let id = lock(&self.merger).view().shown_as(&rep).unwrap_or(&rep).to_string();
+            return self.item_of(&id).map(|it| Some((it, true))).ok_or_else(|| tr("항목이 없습니다").into());
+        }
+        let id = gleanash_store::new_id();
+        let (stem, file) = self.store_blobs_hashed(&id, bytes, "frame", ch)?;
+        let name = Some(name.trim()).filter(|n| !n.is_empty()).map_or(stem, String::from);
+        self.commit_new_file_inner(&id, name, file, None, &folders, &tags, "").map(|it| Some((it, false)))
+    }
+
     /// The entry a clip was made from, as the
     /// window shows it; `None` when `id` is not a clip or its original is gone.
     pub fn original_of_clip(&self, id: &str) -> Option<Item> {
@@ -1756,14 +1785,14 @@ impl Session {
         let id = gleanash_store::new_id();
         let (stem, file) = self.store_blobs_hashed(&id, bytes, file_name, ch)?;
         let name = if cite.title.trim().is_empty() { stem } else { cite.title.trim().to_string() };
-        self.commit_new_file_inner(&id, name, file, Some(cite), folder, url).map(|it| (it, false))
+        self.commit_new_file_inner(&id, name, file, Some(cite), folder.map(String::from).as_slice(), &[], url).map(|it| (it, false))
     }
 
     /// [`Session::add_paper_pdf`] under a chosen id (fetched for a peer, §7).
     pub(crate) fn add_paper_file_as(&self, id: &str, bytes: &[u8], file_name: &str, cite: &Cite, url: &str) -> Res<Item> {
         let (stem, file) = self.store_blobs(id, bytes, file_name)?;
         let name = if cite.title.trim().is_empty() { stem } else { cite.title.trim().to_string() };
-        self.commit_new_file_inner(id, name, file, Some(cite), None, url)
+        self.commit_new_file_inner(id, name, file, Some(cite), &[], &[], url)
     }
 
     fn add_file_inner(&self, id: &str, bytes: &[u8], file_name: &str, folder: Option<&str>, url: &str) -> Res<Item> {
@@ -1772,16 +1801,19 @@ impl Session {
     }
 
     fn commit_new_file(&self, id: &str, name: String, file: FileInfo, folder: Option<&str>, url: &str) -> Res<Item> {
-        self.commit_new_file_inner(id, name, file, None, folder, url)
+        self.commit_new_file_inner(id, name, file, None, folder.map(String::from).as_slice(), &[], url)
     }
 
-    fn commit_new_file_inner(&self, id: &str, name: String, file: FileInfo, cite: Option<&Cite>, folder: Option<&str>, url: &str) -> Res<Item> {
+    fn commit_new_file_inner(&self, id: &str, name: String, file: FileInfo, cite: Option<&Cite>, folders: &[String], tags: &[String], url: &str) -> Res<Item> {
         let id = id.to_string();
         let mut c = lock(&self.clock);
         let now = now_ms();
         let mut doc = ItemDoc::new(&name, file, &mut c, now);
-        if let Some(f) = folder {
+        for f in folders {
             doc.add_folder(f, &mut c, now);
+        }
+        for t in tags {
+            doc.add_tag(t, &mut c, now);
         }
         if !url.is_empty() {
             doc.set_url(url, &mut c, now);

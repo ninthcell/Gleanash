@@ -754,6 +754,20 @@ async function addClipOf(srcId, a, b, prev) {
   return { id: out.id, existed: !!out.existed, item: itemById(followId(out.id)) };
 }
 
+/** A frame of the video entry `srcId` (a PNG Blob) as an ordinary picture named `name`, in the video's folders (so under its
+ *  lock too) and with its tags; nothing in it points to the video. {id, existed, item}; `existed`: that very picture was there. */
+async function addFrameOf(srcId, name, blob) {
+  if (!L.store || !S.lib) throw new Error(t("스크랩북이 열려 있지 않습니다"));
+  await refreshLib();
+  const from = itemById(followId(srcId));
+  if (!from) throw new Error(t("항목이 없습니다"));
+  const file = new File([blob], "frame.png", { type: "image/png" });
+  const id = await addLocalFile(file, { name, folders: [...from.folders], tags: [...from.tags] }, await makePreview(file));
+  const existed = !!L.lastAddMerged;
+  await refreshLib();
+  return { id, existed, item: itemById(followId(id)) };
+}
+
 /** The entry a clip was made from: by the record id, else by the content hash; null when it is gone. */
 function clipOriginalOf(it) {
   const c = it && it.clip;
