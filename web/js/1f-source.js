@@ -49,6 +49,8 @@
 //                                    none (a video's frame, a picture only the browser decodes); promise of true when written
 //   addClip(srcId, a, b, prev)       a clip of a video: the span a-b (ms of the original's timeline) with its
 //                                    first frame {thumb, width, height, palette, palette_w} or null; promise of {id, existed, item}
+//   addFrame(srcId, name, blob)      a frame of a video as a picture of its own (a PNG Blob), in the video's folders and with its tags;
+//                                    promise of {id, existed, item}
 //   clipsOf(ids|null)                the ids of the clips that lose their original when `ids` (null: the whole trash) are deleted for good (a value or a promise)
 //   originalOf(clip)                 the entry a clip was made from (a value or a promise), or null when it is gone
 //   boardsUsing(ids, trash)          how many boards lose a picture when `ids` (with `trash`, also the whole trash) are deleted for good (a promise)
@@ -308,6 +310,8 @@ const HWasmSource = (() => {
     setPreview: (it, prev) => setItemPreview(it, prev),
     /** A clip of the video `src` (entry id), the span a–b ms of its timeline, with its first frame `prev` (or null): {id, existed, item} (1b-session.js). */
     addClip: (srcId, a, b, prev) => addClipOf(srcId, a, b, prev),
+    /** A frame of the video `srcId` (a PNG Blob) as a picture of its own: {id, existed, item} (1b-session.js). */
+    addFrame: (srcId, name, blob) => { if (L.demo) demoNoteAdded(); return addFrameOf(srcId, name, blob); },
     /** The entry a clip was made from, or null when it is gone (a value, or a promise on the desktop). */
     originalOf: (it) => clipOriginalOf(it),
     boardGet: (id) => boardContentOf(id),

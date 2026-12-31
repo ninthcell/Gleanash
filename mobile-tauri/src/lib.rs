@@ -40,7 +40,7 @@ pub const COMMANDS: &[&str] = &[
     "counts", "list", "date_hist", "item", "folders", "info", "refresh", "blob_info", "fetch_original", "focus_original", "set_preview", "video_track", "original_of", "clips_of", "boards_using",
     "board_get", "board_thumb", "board_thumb_put",
     // adding and editing
-    "upload", "address", "import_url", "refind_pdf", "add_clip", "edit", "batch", "folder", "update_folder", "delete_folder", "empty_trash", "rename_library", "tidy", "board_new", "board_edit",
+    "upload", "address", "import_url", "refind_pdf", "add_clip", "add_frame", "edit", "batch", "folder", "update_folder", "delete_folder", "empty_trash", "rename_library", "tidy", "board_new", "board_edit",
     // locked folders and the password
     "lock", "unlock", "relock", "remove_lock", "old_key", "password",
     // devices, sync, settings
@@ -171,6 +171,10 @@ impl Shell {
                 self.leave_nothing()
             }
             "upload" => self.upload(v),
+            "add_frame" => {
+                let _adding = Doing::one(&self.adding);
+                self.control.handle_value(v)
+            }
             "set_settings" => {
                 v.as_object_mut().expect("an object").retain(|k, _| matches!(k.as_str(), "v" | "id" | "cmd") || SETTINGS.contains(&k.as_str()));
                 self.control.handle_value(v)

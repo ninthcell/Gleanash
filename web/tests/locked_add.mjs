@@ -112,12 +112,14 @@ try {
   await wait(400);
   await t.js(`${row}.click(); true`);
   check(await asks("비공개"), "a tap asks for its password");
+  await cancel();
+  check(await t.js(`${row}.getAttribute("aria-pressed") === "false" && isClosed(${J(F.lock)})`) && !(await item("picked")).folders.length, "cancelled: the box stays off, nothing is written");
+  await t.js(`${row}.click(); true`);
+  await asks("비공개");
   await answer(PW);
   check(await gone() && await t.until(`${row}.getAttribute("aria-pressed") === "true" && !!document.querySelector('#fl [data-f="${F.inner}"]')`, 6000), "opened: it is on, and the folders inside it are listed");
   await shot("picker-open");
-  await wait(400);
-  await t.js(`document.querySelector("#f-ok").click(); true`);
-  check(await t.until(`((S.lib.items.find((x) => x.name === "picked") || {}).folders || []).includes(${J(F.lock)})`, 8000), "확인: the picture is in the locked folder", await item("picked"));
+  check(await t.until(`((S.lib.items.find((x) => x.name === "picked") || {}).folders || []).includes(${J(F.lock)})`, 8000), "…and the picture is written into it at once", await item("picked"));
 
   // ---------------------------------------------------------------- 3. the closed folder on screen
   console.log("3: adding with the closed folder on screen");

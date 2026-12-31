@@ -180,6 +180,62 @@ fn video_pages_are_links() {
     assert_eq!(got(bare), Page::Link { title: String::new(), thumb: None, final_url: bare.into() });
 }
 
+/// X's page without tags: the post's preview comes from its own address.
+#[test]
+fn x_posts_without_tags_are_links_with_x_s_preview() {
+    let (a, seen) = web_rec(|address, headers| match address {
+        "x.com/Someone/status/31/video/1?s=09" | "x.com/i/status/31" | "x.com/Someone/status/32" => html("<title>X</title>"),
+        "x.com/Someone/status/33" => html("<title>X</title>"),
+        "jf.x.com/images/media-preview/31" => (200, "image/png", String::new(), JPEG.to_vec()),
+        "jf.x.com/images/media-preview/33" => (200, "text/html", String::new(), b"<p>not a picture".to_vec()),
+        _ => site(address, headers),
+    });
+    let endpoints = Endpoints { x_preview: "http://jf.x.com/images/media-preview/", ..Default::default() };
+    let got = |u: &str| fetch_with_in(&a, u, &mut Limiter::none(), &endpoints, None).unwrap();
+    let post = "http://x.com/Someone/status/31/video/1?s=09";
+    assert_eq!(got(post), link("@Someone", "31", post));
+    // The address names no author.
+    assert_eq!(got("http://x.com/i/status/31"), link("", "31", "http://x.com/i/status/31"));
+    // Only text, or gone; and an answer that is not a picture.
+    assert_eq!(got("http://x.com/Someone/status/32"), Page::NoImage("@Someone".into()));
+    assert_eq!(got("http://x.com/Someone/status/33"), Page::NoImage("@Someone".into()));
+    // The preview never stands in for an original; another site's thumbnail still may.
+    assert_eq!(got(post).picture(), None);
+    assert!(got("http://www.youtube.com/watch?v=M7lc1UVf-VE").picture().is_some());
+    // A page with tags is not asked about again.
+    seen.lock().unwrap().clear();
+    assert!(matches!(got("http://x.com/SpaceX/status/2"), Page::Image(..)));
+    assert!(!seen.lock().unwrap().iter().any(|s| s.address.starts_with("jf.x.com")));
+}
+
+/// One round of the background fill: posts without a picture do not keep the others from
+/// theirs, but a host that refuses is left alone.
+#[test]
+fn x_posts_without_a_preview_do_not_stop_the_round() {
+    let (a, seen) = web_rec(|address, _| match address {
+        "jf.x.com/images/media-preview/31" => (200, "image/png", String::new(), JPEG.to_vec()),
+        _ if address.starts_with("jf.x.com/images/media-preview/4") => (404, "text/html", String::new(), vec![]),
+        _ if address.starts_with("jf.x.com/images/media-preview/5") => (429, "text/html", String::new(), vec![]),
+        _ => html("<title>X</title>"),
+    });
+    let endpoints = Endpoints { x_preview: "http://jf.x.com/images/media-preview/", ..Default::default() };
+    let mut round = Limiter::none();
+    let mut got = |id: u32| fetch_with_in(&a, &format!("http://x.com/Someone/status/{id}"), &mut round, &endpoints, None);
+    for id in 40..47 {
+        assert_eq!(got(id), Ok(Page::NoImage("@Someone".into())), "{id}");
+    }
+    let with_picture = Ok(link("@Someone", "31", "http://x.com/Someone/status/31"));
+    assert_eq!(got(31), with_picture);
+    // Refused: a failure (the address is kept), and after five in a row nothing more is asked.
+    for id in 50..57 {
+        assert!(got(id).is_err(), "{id}");
+    }
+    assert!(got(31).is_err());
+    let asked = |p: &str| seen.lock().unwrap().iter().filter(|s| s.address.starts_with(p)).count();
+    assert_eq!(asked("jf.x.com/images/media-preview/5"), 5);
+    assert_eq!(asked("jf.x.com/images/media-preview/31"), 1);
+}
+
 #[test]
 fn other_addresses_are_pictures_and_files() {
     let a = web();
@@ -387,7 +443,7 @@ fn pdf_needs_the_marker_near_the_start() {
 const CSL_ACCEPT: &str = "application/vnd.citationstyles.csl+json";
 
 fn paper_endpoints() -> crate::paper::Endpoints {
-    crate::paper::Endpoints { doi: "http://doi.org/", openalex: "http://api.openalex.org/", open_copy: true }
+    crate::paper::Endpoints { doi: "http://doi.org/", openalex: "http://api.openalex.org/", ..Default::default() }
 }
 
 fn paper_fetch_lim(agent: &ureq::Agent, url: &str, limiter: &mut crate::paper::Limiter) -> Result<Page, String> {
@@ -1085,7 +1141,7 @@ fn real_sites() {
         ("https://www.bilibili.com/video/BV1uv411q7Mv", true),
         ("https://vimeo.com/76979871", true),
         ("https://x.com/SpaceX/status/1649172873494556679", true),
-        ("https://x.com/SpaceX/status/1960812698037518540", false),
+        ("https://x.com/SpaceX/status/1960812698037518540", true), // only photos: a link too, while X gives no tags
         ("https://t.co/tbf1aAKsgD", true), // a short link to the post with the video
     ] {
         match fetch_page(url) {

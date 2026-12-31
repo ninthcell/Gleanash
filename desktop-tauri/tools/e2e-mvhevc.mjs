@@ -5,7 +5,7 @@
 //
 //   node desktop-tauri/tools/e2e-mvhevc.mjs [file.mp4 ...]      (GL_EXE: another gleanash-desktop.exe)
 //
-// Each file must play from gl:// (frames decoded, a seek) and fail as the bytes on disk (a blob URL): without
+// Each file must play from gl:// (frames decoded, a seek), give a frame to the camera button, and fail as the bytes on disk (a blob URL): without
 // that second answer the first one says nothing. Sweep suite: gui:mvhevc_e2e.
 import fs from "node:fs"; import os from "node:os"; import path from "node:path";
 import { spawn, execFileSync } from "node:child_process";
@@ -72,9 +72,17 @@ try {
       await new Promise((r) => setTimeout(r, 3000));
       const out = { src: v.src.replace(/\\/o\\/.*/, "/o/…"), size: v.videoWidth + "x" + v.videoHeight, t: +v.currentTime.toFixed(2), decoded: v.getVideoPlaybackQuality().totalVideoFrames, err: v.error && v.error.code + " " + v.error.message };
       if (!v.error) { const to = v.duration * 0.8; v.currentTime = to; await new Promise((res) => { v.addEventListener("seeked", res, { once: true }); setTimeout(res, 5000); }); await new Promise((r) => setTimeout(r, 500)); out.seek = [+to.toFixed(2), +v.currentTime.toFixed(2)]; out.err = v.error && v.error.code + " " + v.error.message; }
+      // The camera button: the frame is read back from the playing gl:// video and stored as a picture.
+      v.pause();
+      document.querySelector(".viewer .slide:nth-child(2) .vb-frame").click();
+      const t1 = performance.now(), frame = () => HMUI.S.list.find((i) => i.ext === "png" && i.name.startsWith(${J(name)} + " "));
+      while (!frame() && performance.now() - t1 < 15000) await new Promise((r) => setTimeout(r, 100));
+      const f = frame();
+      out.frame = f ? { name: f.name, size: f.width + "x" + f.height, colours: f.palette.length, thumb: f.has_thumb } : (document.querySelector("#toast") || {}).textContent || "none";
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
       await new Promise((r) => setTimeout(r, 500));
       return out; })()`);
+    check(r.frame && r.frame.size === r.size && r.frame.colours > 1 && r.frame.thumb, `the camera button saves the frame: ${name}`, r.frame);
     check(!r.error && !r.err && /gl\.localhost\/o\//.test(r.src) && r.decoded > 10 && r.size !== "0x0" && r.seek && r.seek[1] >= r.seek[0] - 0.5, `plays from gl://: ${name}`, r);
     // The same file's bytes as they are.
     const buf = fs.readFileSync(f);

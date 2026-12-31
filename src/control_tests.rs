@@ -890,6 +890,59 @@ item: {}", serde_json::to_string_pretty(&it).unwrap());
     ok(&c, json!({"cmd": "close"}));
 }
 
+/// `add_frame`: an ordinary picture with an original of its own, in the video's folders (under their lock from the first
+/// commit) and with its tags; the same picture again is that entry; the video's end does not touch it.
+#[test]
+fn add_frame_command() {
+    let t = Tmp::new("addframe");
+    let c = ctl(&t);
+    ok(&c, json!({"v": 1, "cmd": "create", "dir": t.0.join("lib"), "name": "T", "password": "password1"}));
+    let p = t.0.join("dance_ref.mp4");
+    std::fs::write(&p, b"\0\0\0\x18ftypmp42 not really a video").unwrap();
+    let vid = ok(&c, json!({"cmd": "add", "path": p})).as_str().unwrap().to_string();
+    let open = ok(&c, json!({"cmd": "folder", "name": "Dance"})).as_str().unwrap().to_string();
+    let shut = ok(&c, json!({"cmd": "folder", "name": "Private"})).as_str().unwrap().to_string();
+    ok(&c, json!({"cmd": "edit", "ids": [vid], "edit": {"add_tags": ["pose"], "add_folders": [open]}}));
+    let frame = png(90, 160, 90);
+    let add = |src: &str, bytes: &[u8]| call(&c, json!({"cmd": "add_frame", "src": src, "name": "dance_ref 0:12.4", "data": crate::crypto::b64e(bytes)}));
+    assert_eq!(add("gone", &frame).unwrap_err().code, "bad_request");
+    assert_eq!(add(&vid, b"no picture").unwrap_err().code, "bad_request");
+    assert_eq!(call(&c, json!({"cmd": "add_frame", "src": vid, "name": "x", "data": "***"})).unwrap_err().code, "bad_request");
+    assert_eq!(ok(&c, json!({"cmd": "counts"}))["all"], json!(1));
+
+    let r = add(&vid, &frame).unwrap();
+    assert_eq!(r["existed"], json!(false));
+    let id = r["id"].as_str().unwrap().to_string();
+    let it = ok(&c, json!({"cmd": "item", "id": id}));
+    assert_eq!((&it["name"], &it["ext"], &it["mime"]), (&json!("dance_ref 0:12.4"), &json!("png"), &json!("image/png")));
+    assert_eq!((&it["width"], &it["height"], &it["has_thumb"]), (&json!(160), &json!(90), &json!(true)));
+    assert_eq!((&it["tags"], &it["folders"]), (&json!(["pose"]), &json!([open])));
+    assert!(it["file"] == json!(true) && it["clip"].is_null(), "a file of its own: {it}");
+    assert_eq!(c.stream(&id, Which::Original, None).unwrap().bytes(), &frame[..]);
+    assert_eq!(add(&id, &frame).unwrap_err().code, "bad_request", "a picture has no frames");
+
+    // The same frame again: that entry, back out of the trash.
+    ok(&c, json!({"cmd": "edit", "ids": [id], "edit": {"trash": true}}));
+    let again = add(&vid, &frame).unwrap();
+    assert_eq!((&again["id"], &again["existed"]), (&json!(id), &json!(true)));
+    assert_eq!(ok(&c, json!({"cmd": "item", "id": id}))["deleted"], json!(null));
+
+    // A video in an open folder and a locked one: the picture is in both, under the lock.
+    ok(&c, json!({"cmd": "lock", "folder": shut, "pw": "folderpw1"}));
+    ok(&c, json!({"cmd": "edit", "ids": [vid], "edit": {"add_folders": [shut]}}));
+    let hid = add(&vid, &png(91, 160, 90)).unwrap()["id"].as_str().unwrap().to_string();
+    let it = ok(&c, json!({"cmd": "item", "id": hid}));
+    assert!(it["vault"].is_string() && it["folders"].as_array().unwrap().len() == 2, "{it}");
+    ok(&c, json!({"cmd": "relock", "folder": shut}));
+    assert!(call(&c, json!({"cmd": "item", "id": hid})).is_err(), "hidden with the video");
+    ok(&c, json!({"cmd": "unlock", "folder": shut, "pw": "folderpw1"}));
+
+    // The video deleted for good: the picture stays.
+    ok(&c, json!({"cmd": "batch", "req": {"ids": [vid], "action": "delete"}}));
+    assert_eq!(c.stream(&id, Which::Original, None).unwrap().bytes(), &frame[..]);
+    ok(&c, json!({"cmd": "close"}));
+}
+
 /// `add_clip` of an audio file: the same item as for a video, with no preview
 /// (there is no frame to take) and no picture size; tags are copied; the same span twice is one item.
 #[test]
