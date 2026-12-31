@@ -1071,11 +1071,14 @@ function startItemDrag(e, ids) {
   const target = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest("#d-side [data-folder], #d-side [data-trash]"); };
   let over = null, sys = false, warned = false;
   const mark = (tg) => { if (over !== tg) { if (over) over.classList.remove("drop"); over = tg; if (over) over.classList.add("drop"); } };
+  const putIn = async (folder) => { // (a closed locked folder asks for its password first)
+    if (!(await openLocksFor([folder]))) return;
+    DS.edit(ids, { add_folders: [folder] }).then(() => toast(t("{0}개를 폴더에 넣었습니다", ids.length), "ok"), (er) => toast(er.message, "err"));
+  };
   const act = (tg) => {
     if (!tg) return;
     if (tg.dataset.trash) batch("trash", {}, t("휴지통으로 옮겼습니다"));
-    else if (tg.dataset.locked) toast(t("잠긴 폴더를 먼저 열어 주세요"));
-    else DS.edit(ids, { add_folders: [tg.dataset.folder] }).then(() => toast(t("{0}개를 폴더에 넣었습니다", ids.length), "ok"), (er) => toast(er.message, "err"));
+    else putIn(tg.dataset.folder);
   };
   const move = (ev) => {
     if (sys) return;
@@ -1155,17 +1158,16 @@ function onShellEvent(ev) {
   } else if (ev.kind === "drop") {
     showDrop(false);
     // A browser's picture: the shell holds its bytes under a token; the library takes it
-    // at once (the same refusals as files: the trash, a locked folder) and the original is looked for afterwards.
+    // at once (as files: not in the trash, a closed locked folder asks for its password) and the original is looked for afterwards.
     if (ev.web) {
-      if (!ev.web.token || !DK.started || ownEmbedDrop(ev.web) || !canAddDesk()) return;
-      DS.webDrop(ev.web.token, currentFolder()).then((r) => r.message && toast(r.message, "ok"), (e) => toast(e.message, "err"));
+      if (!ev.web.token || !DK.started || ownEmbedDrop(ev.web)) return;
+      deskAddHere((folder) => DS.webDrop(ev.web.token, folder).then((r) => r.message && toast(r.message, "ok"), (e) => toast(e.message, "err")));
       return;
     }
     // Our own drag out coming back in: those files are already in the scrapbook.
     const files = (ev.files || []).filter((p) => !isOwnDragPath(p));
     if (!files.length || !DK.started) return;
-    if (!canAddDesk()) return;
-    DS.upload(files, currentFolder()).then((m) => m && toast(m, "ok"), (e) => toast(e.message, "err"));
+    deskAddHere((folder) => DS.upload(files, folder).then((m) => m && toast(m, "ok"), (e) => toast(e.message, "err")));
   }
 }
 /**
@@ -1181,31 +1183,32 @@ function ownEmbedDrop(web) {
 function showDrop(on) {
   const h = $("#drop-hint");
   if (!h) return;
-  if (on) h.textContent = S.view.startsWith("folder:") ? (isClosed(S.view.slice(7)) ? t("잠긴 폴더를 먼저 열어 주세요") : t("'{0}' 폴더에 추가", viewName())) : t("스크랩북에 추가");
+  if (on) h.textContent = S.view.startsWith("folder:") ? t("'{0}' 폴더에 추가", viewName()) : t("스크랩북에 추가");
   h.classList.toggle("on", on);
   DK.dragHint = on;
 }
 const currentFolder = () => (S.view.startsWith("folder:") ? S.view.slice(7) : "");
-function canAddDesk() {
-  if (S.view === "trash") { toast(t("휴지통에는 붙여넣을 수 없습니다")); return false; }
-  if (S.view.startsWith("folder:") && isClosed(S.view.slice(7))) { toast(t("잠긴 폴더를 먼저 열어 주세요")); return false; }
-  return true;
+/**
+ * Add to the view on screen: `add(folder)` with its folder ("" outside one). Refused in the trash; a closed locked folder
+ * asks for its password first, and a cancelled question adds nothing.
+ */
+async function deskAddHere(add) {
+  if (S.view === "trash") return toast(t("휴지통에는 붙여넣을 수 없습니다"));
+  const folder = currentFolder(); // (the view may change while the password is typed)
+  if (await openLocksFor(folder ? [folder] : [])) await add(folder);
 }
-async function deskPickFiles() {
-  if (!canAddDesk()) return;
+const deskPickFiles = () => deskAddHere(async (folder) => {
   const paths = await DS.pickFiles(t("추가할 파일"));
-  if (paths.length) DS.upload(paths, currentFolder()).then((m) => m && toast(m, "ok"), (e) => toast(e.message, "err"));
-}
-function deskPaste() {
-  if (!canAddDesk()) return;
-  DS.paste(currentFolder()).then((m) => m && toast(m, "ok"), (e) => toast(e.code === "empty" ? t("클립보드에 붙여넣을 그림, 파일, 웹 주소가 없습니다") : e.message, e.code === "empty" ? "" : "err"));
-}
-async function importUrlAsk() {
-  if (!canAddDesk()) return;
+  if (paths.length) DS.upload(paths, folder).then((m) => m && toast(m, "ok"), (e) => toast(e.message, "err"));
+});
+const deskPaste = () => deskAddHere((folder) => {
+  DS.paste(folder).then((m) => m && toast(m, "ok"), (e) => toast(e.code === "empty" ? t("클립보드에 붙여넣을 그림, 파일, 웹 주소가 없습니다") : e.message, e.code === "empty" ? "" : "err"));
+});
+const importUrlAsk = () => deskAddHere(async (folder) => {
   const url = await askText({ title: t("웹 주소에서 가져오기"), placeholder: "https://", icon: "link", ok: t("가져오기"),
     check: async (v) => (/^https?:\/\//i.test(v.trim()) ? "" : t("http:// 또는 https://로 시작하는 주소를 넣어 주세요")) });
-  if (url) DS.importUrl(url.trim(), currentFolder()).then((m) => toast(m || t("가져왔습니다"), "ok"), (e) => toast(e.message, "err"));
-}
+  if (url) DS.importUrl(url.trim(), folder).then((m) => toast(m || t("가져왔습니다"), "ok"), (e) => toast(e.message, "err"));
+});
 function openAddMenu(anchor) {
   if (DK.menu && DK.menu.anchor === anchor) return closeMenu();
   const r = anchor.getBoundingClientRect();

@@ -438,7 +438,12 @@ function makeTauriSource(tr, { phone = false } = {}) {
     updateFolder: (id, change) => call("update_folder", { id, req: change }),
     deleteFolder: (id) => call("delete_folder", { id }),
     lockFolder: (id, pw) => call("lock", { folder: id, pw }),
-    unlockFolder: (id, pw) => call("unlock", { folder: id, pw }).then(() => true, (e) => { if (e.code === "wrong_password") return false; throw e; }),
+    /** The folders are read again before it answers: an add that waited for the password finds the folder open. */
+    unlockFolder: async (id, pw) => {
+      try { await call("unlock", { folder: id, pw }); } catch (e) { if (e.code === "wrong_password") return false; throw e; }
+      st.folders = await call("folders");
+      return true;
+    },
     /** `{message, plain_left, plain_foreign}`: `plain_left` = decrypted copies of its pictures another app still has open. */
     relockFolder: (id) => call("relock", { folder: id }),
     relockAll: async () => { let left = 0; for (const f of st.folders.filter((x) => x.locked && x.open)) left += ((await call("relock", { folder: f.id })) || {}).plain_left || 0; return { plain_left: left }; },

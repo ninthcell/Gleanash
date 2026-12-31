@@ -4,7 +4,8 @@
 //     "'…' 폴더에 추가", none in the trash; gone when the drag leaves
 //  2. the drop asks the shell for the picture by its token (`web_drop {token, folder}`: the open folder, none in all), the answer's
 //     message is the toast; an address alone (`count: 0`) goes the same way; a failure says its error
-//  3. the same refusals as for files: the trash, a locked folder that is not open
+//  3. as for files: the trash refuses; a closed locked folder asks for its password (cancelled: nothing is added), and so
+//     does the grid's selection dropped on it in the sidebar
 //  4. a drag out of our own playing video frame (a link item's embedded player) is not added; another video's picture is
 //  5. a file drop (paths) goes on as before: `upload`
 //
@@ -28,7 +29,7 @@ const ITEMS = [
   base({ id: "b", name: "b", ext: "png", mime: "image/png", size: 800000, width: 1000, height: 1000, added: 1763000020000 }),
 ];
 const TRANSPORT = `
-window.__cmds = []; window.__shell = []; window.__listeners = {};
+window.__cmds = []; window.__shell = []; window.__listeners = {}; window.__open = false;
 window.__items = ${J(ITEMS)};
 window.__TAURI__ = {
   core: {
@@ -43,11 +44,15 @@ window.__TAURI__ = {
       }
       const env = JSON.parse(new TextDecoder().decode(payload));
       const items = window.__items;
+      if (env.cmd === "unlock") {
+        if (env.pw !== "folder pw") return new TextEncoder().encode(JSON.stringify({ v: 1, id: env.id, ok: false, code: "wrong_password", error: "wrong" }));
+        window.__open = true;
+      }
       const answer = () => {
         if (!["list", "counts", "status", "folders", "info", "sync_status", "settings", "space", "devices", "members", "member_state", "backup", "recently_deleted", "missing_originals", "plain_copies"].includes(env.cmd)) window.__cmds.push(env);
         switch (env.cmd) {
           case "status": return { state: "open", name: "내 스크랩북", demo: false };
-          case "folders": return [{ id: "L", name: "비공개", parent: null, color: "", locked: true, open: false }, { id: "P", name: "자세 참고", parent: null, color: "", locked: false, open: false }];
+          case "folders": return [{ id: "L", name: "비공개", parent: null, color: "", locked: true, open: window.__open }, { id: "P", name: "자세 참고", parent: null, color: "", locked: false, open: false }];
           case "counts": return { all: items.length, uncat: items.length, untagged: items.length, trash: 0, tags: [], exts: [], folders: {} };
           case "info": return { device: "DESKTOP", dir: "C:\\\\Pictures\\\\Gleanash", hidden: 0, broken: 0, needs_key: [] };
           case "sync_status": return { relay: true, running: true, role: "archive", local_only: 0, wanted: 0, parked: 0, error: "", diverged: false, transfers: [], peers: [] };
@@ -139,8 +144,8 @@ try {
   await wait(400);
   check((await toast()).includes("not held any more") && (await t.js(`document.querySelector("#toast").classList.contains("err")`)), "a refusal says its error", await toast());
 
-  // ---------------------------------------------------------------- 3. the same refusals as for files
-  console.log("3: refusals");
+  // ---------------------------------------------------------------- 3. the trash refuses, a closed locked folder asks
+  console.log("3: the trash, a closed locked folder");
   await t.js(`setView("trash"); true`);
   await clearToast();
   await shell({ kind: "drop", web: web({ token: "t4" }), x: 400, y: 300 });
@@ -150,8 +155,27 @@ try {
   await clearToast();
   await shell({ kind: "drop", web: web({ token: "t5" }), x: 400, y: 300 });
   await wait(400);
-  check((await drops()).length === 4 && (await toast()).includes("잠긴 폴더를 먼저 열어 주세요"), "a locked folder not open: refused, said", [await drops(), await toast()]);
+  const asked = () => t.until(`!!document.querySelector("#text-dialog.open") && document.querySelector("#text-dialog h3").textContent.includes("비공개")`, 4000);
+  const answer = (pw) => t.js(`(() => { const d = document.querySelector("#text-dialog.open"); d.querySelector("#dlg-in").value = ${J(pw)}; d.querySelector("#dlg-form").requestSubmit(); return true; })()`);
+  check(await asked() && (await drops()).length === 4, "a closed locked folder: its password is asked, the shell not yet", await drops());
+  await t.js(`document.querySelector("#dlg-no").click(); true`);
+  await wait(500);
+  check((await drops()).length === 4 && !(await t.js(`!!document.querySelector("#text-dialog")`)), "...cancelled: nothing is added", await drops());
   await t.js(`setView("all"); true`);
+  await t.js(`(() => { const el = document.querySelector('#d-side [data-folder="L"]'), r = el.getBoundingClientRect(), at = { clientX: r.x + 40, clientY: r.y + r.height / 2, bubbles: true };
+    startItemDrag(new PointerEvent("pointermove", at), ["a"]); document.dispatchEvent(new PointerEvent("pointerup", at)); return true; })()`);
+  check(await asked() && !(await t.js(`__cmds.some((c) => c.cmd === "edit")`)), "an item dropped on it in the sidebar: asked too");
+  await answer("nope");
+  check(await t.until(`document.querySelector("#dlg-err").textContent === "폴더 비밀번호가 틀렸습니다"`, 4000), "...a wrong password is said in place");
+  await answer("folder pw");
+  check(await t.until(`__cmds.some((c) => c.cmd === "edit" && JSON.stringify(c).includes('"L"'))`, 4000), "...the right one: the item goes in", await t.js(`__cmds`));
+  await t.js(`(async () => { window.__open = false; await DS.loadAll(); setView("folder:L"); return true; })()`);
+  await shell({ kind: "drop", paths: ["C:\\in\\l.jpg"], files: ["C:\\in\\l.jpg"], x: 400, y: 300 });
+  await asked();
+  await answer("folder pw");
+  check(await t.until(`__cmds.some((c) => c.cmd === "upload" && c.folder === "L")`, 4000), "a file dropped on the closed folder's view: uploaded into it after the password", await t.js(`__cmds`));
+  await t.js(`__cmds.length = 0; setView("all"); true`);
+  await wait(400);
 
   // ---------------------------------------------------------------- 4. our own player
   console.log("4: our own player");

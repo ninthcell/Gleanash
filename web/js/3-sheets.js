@@ -246,7 +246,8 @@ async function newFolder(parent = null) {
  * Multi-select folder picker: a checkbox per folder, on for the folders in
  * `selected`. Turning one off takes the pictures out of it, so it adds and
  * removes. `partial`: folders only some of the pictures are in (a half-filled
- * box); a tap makes it on (all of them go in), the next tap off.
+ * box); a tap makes it on (all of them go in), the next tap off. A closed locked
+ * folder asks for its password when it is tapped, and is on once it is open.
  * `onDone(on, partial)`: the folders that are on, and the ones still partial.
  */
 function openFolderPicker(selected, onDone, title = t("폴더"), partial = []) {
@@ -257,10 +258,11 @@ function openFolderPicker(selected, onDone, title = t("폴더"), partial = []) {
     const rows = [];
     const walk = (pid, d) => childrenOf(pid).forEach((f) => { rows.push([f, d]); walk(f.id, d + 1); });
     walk(null, 0);
-    $("#fl", sh).innerHTML = rows.length ? rows.map(([f, d]) => `<button class="nav st ${sel.has(f.id) ? "on" : mix.has(f.id) ? "mix" : ""}" data-f="${esc(f.id)}" aria-pressed="${sel.has(f.id) ? "true" : mix.has(f.id) ? "mixed" : "false"}" style="padding-left:${14 + d * 20}px"><span class="box"></span>${ico("folder")}<span class="lbl">${esc(f.name)}</span></button>`).join("")
+    $("#fl", sh).innerHTML = rows.length ? rows.map(([f, d]) => `<button class="nav st ${sel.has(f.id) ? "on" : mix.has(f.id) ? "mix" : ""}" data-f="${esc(f.id)}" aria-pressed="${sel.has(f.id) ? "true" : mix.has(f.id) ? "mixed" : "false"}" style="padding-left:${14 + d * 20}px"><span class="box"></span>${ico(f.locked ? (f.open ? "unlock" : "lock") : "folder")}<span class="lbl">${esc(f.name)}</span>${f.locked && !f.open ? `<span class="cnt">${t("잠김")}</span>` : ""}</button>`).join("")
       : `<div class="row" style="color:var(--muted)">${t("폴더가 없습니다. 새로 만들어 보세요.")}</div>`;
-    sh.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => {
+    sh.querySelectorAll("[data-f]").forEach((b) => (b.onclick = async () => {
       const id = b.dataset.f;
+      if (isClosed(id)) { if (await openLocksFor([id])) { sel.add(id); draw(); } return; }
       if (mix.delete(id)) sel.add(id); else if (sel.has(id)) sel.delete(id); else sel.add(id);
       draw();
     }));

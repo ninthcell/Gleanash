@@ -970,17 +970,43 @@ async function trashSelection() {
   else batch("trash", {}, t("휴지통으로 옮겼습니다"));
 }
 
-/** Open a folder that has its own password (its items have their own key). */
-async function unlockFolder(id) {
+/** The folder password questions on screen, by folder id: a second add to the same folder waits for the one that is there. */
+const lockAsks = new Map();
+/** Ask for the password of the locked folder `id` and open it (its items have their own key). Resolves true once it is open, false when cancelled. */
+function askFolderPassword(id) {
+  if (lockAsks.has(id)) return lockAsks.get(id);
   const f = folderOf(id);
-  if (!f || !f.locked) return;
-  const pw = await askText({
+  if (!f || !f.locked) return Promise.resolve(false);
+  const asked = askText({
     title: t("'{0}' 폴더 비밀번호", f.name), icon: "key", password: true, autocomplete: "current-password", ok: t("열기"), busy: t("여는 중…"),
     check: async (pw) => ((await DS.unlockFolder(id, pw)) ? "" : t("폴더 비밀번호가 틀렸습니다")),
-  });
-  if (!pw) return;
-  setView("folder:" + id);
-  toast(t("열었습니다. 앱을 닫으면 다시 잠깁니다"), "ok");
+  }).then((pw) => {
+    if (!pw) return false;
+    toast(t("열었습니다. 앱을 닫으면 다시 잠깁니다"), "ok");
+    return true;
+  }).finally(() => lockAsks.delete(id));
+  lockAsks.set(id, asked);
+  return asked;
+}
+/** Open a locked folder and show it. */
+async function unlockFolder(id) {
+  if (await askFolderPassword(id)) setView("folder:" + id);
+}
+/**
+ * Before something is put into `folderIds`: the password of each closed locked folder they are or lie in, the outermost
+ * first. The view stays. Resolves false when one was cancelled (then nothing is to be added).
+ */
+async function openLocksFor(folderIds) {
+  let asked = false;
+  const outermost = (id) => [...lockIdsOf([id])].map(folderOf).filter((f) => !f.open).pop(); // (lockIdsOf goes from the folder up)
+  for (const id of folderIds || []) {
+    for (let f = outermost(id); f; f = outermost(id)) {
+      if (!(await askFolderPassword(f.id))) return false;
+      asked = true;
+    }
+  }
+  if (asked) refresh();
+  return true;
 }
 
 /**

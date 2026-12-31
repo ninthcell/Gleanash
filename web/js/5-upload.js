@@ -302,6 +302,7 @@ function lateProgress(ids, total, title, sheetId) {
 async function uploadFiles(files, meta, extra = {}) {
   if (publicAddRefused()) return;
   persistOnFirstAdd(); // inside the person's action: Firefox asks only here
+  if (!(await openLocksFor(meta.folders))) return;
   if (!(await confirmTemporaryAdd()) || !(await confirmSpaceForAdd(files)) || !(await confirmTooBigForAdd(files))) return;
   const title = (n) => t("암호화해서 저장하는 중… {0}/{1} {2}", n, files.length, "");
   const pr = lateProgress({ title: "u-title", bar: "u-bar", name: "u-name" }, files.length, title);
@@ -412,7 +413,7 @@ async function webFolderImport(files) {
   toast(t("새로 추가 {0} · 이미 있던 파일 {1}", added, merged) + (failed ? " · " + t("{0}개는 올리지 못했습니다", failed) + (lastErr ? ": " + lastErr.message : "") : ""), failed ? "err" : "ok");
 }
 
-/** After a share or upload: quick folder + tag assignment. */
+/** After a share or upload: quick folder + tag assignment. A closed locked folder asks for its password when it is picked. */
 function openSavedSheet(ids, extra = {}) {
   const items = ids.map(entryOf).filter(Boolean);
   if (!items.length) return;
@@ -425,10 +426,11 @@ function openSavedSheet(ids, extra = {}) {
     <div class="actions"><button class="btn st" id="s-view">${ico("eye")}${t("보기")}</button><button class="btn primary st" id="s-ok">${ico("check")}${t("완료")}</button></div>`);
   sh.querySelectorAll("[data-t]").forEach((img) => { const it = entryOf(img.dataset.t); if (!it) return; const u = DS.thumb(it, "s" + it.id); if (u && u.then) u.then((x) => { if (x) img.src = x; }); else if (u) img.src = u; });
   const drawF = () => {
-    const byUse = DS.folders().filter((f) => !isClosed(f.id)).sort((a, b) => folderCount(b.id) - folderCount(a.id));
-    $("#s-f", sh).innerHTML = byUse.map((f) => `<button class="chip st ${sel.has(f.id) ? "on" : ""}" data-f="${esc(f.id)}" aria-pressed="${sel.has(f.id)}">${ico(f.locked ? "unlock" : "folder")}<span class="ct">${esc(f.name)}</span></button>`).join("") +
+    const byUse = DS.folders().filter((f) => !f.parent || !isClosed(f.parent)).sort( // (not the folders inside a closed locked one)
+      (a, b) => folderCount(b.id) - folderCount(a.id));
+    $("#s-f", sh).innerHTML = byUse.map((f) => `<button class="chip st ${sel.has(f.id) ? "on" : ""}" data-f="${esc(f.id)}" aria-pressed="${sel.has(f.id)}">${ico(f.locked ? (f.open ? "unlock" : "lock") : "folder")}<span class="ct">${esc(f.name)}</span></button>`).join("") +
       `<button class="chip add st" id="s-fnew">${ico("folderPlus")}${t("새 폴더")}</button>`;
-    sh.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { const id = b.dataset.f; if (sel.has(id)) sel.delete(id); else sel.add(id); drawF(); }));
+    sh.querySelectorAll("[data-f]").forEach((b) => (b.onclick = async () => { const id = b.dataset.f; if (isClosed(id)) { if (!(await openLocksFor([id]))) return; sel.add(id); } else if (sel.has(id)) sel.delete(id); else sel.add(id); drawF(); }));
     $("#s-fnew", sh).onclick = async () => { const f = await newFolder(null); if (f) { sel.add(f.id); drawF(); } };
   };
   drawF();
@@ -452,7 +454,7 @@ function openSavedSheet(ids, extra = {}) {
  *  refuse another page's download (CORS) and no proxy may see it: an address-only item is saved, and a desktop
  *  fills in the picture later. */
 async function importUrl(url, title, note, base) {
-  if (publicAddRefused()) return;
+  if (publicAddRefused() || !(await openLocksFor((base || {}).folders))) return;
   if (NATIVE()) return appAddAddresses([url], base); // this device fetches it itself (5k-app.js)
   if (!(await confirmTemporaryAdd())) return;
   const id = await DS.addAddress(url, { ...(base || {}), name: title || "", annotation: note || "" });
