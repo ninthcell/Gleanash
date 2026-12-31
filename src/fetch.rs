@@ -105,7 +105,8 @@ pub fn blocked_message() -> &'static str {
 pub enum Page {
     /// A picture, video or sound file: (bytes, file name).
     Media(Vec<u8>, String),
-    /// A video page (YouTube, Bilibili, Vimeo, an X post with a video): its title, its
+    /// A video page (YouTube, Bilibili, Vimeo, an X post with a video) or an X post
+    /// whose page has no tags, only X's preview of it: its title, its
     /// thumbnail (bytes, file name) if it has one, and the address the
     /// redirects ended at.
     Link { title: String, thumb: Option<(Vec<u8>, String)>, final_url: String },
@@ -143,15 +144,18 @@ pub(crate) struct Got {
     pub final_url: String,
 }
 
-/// A failed download: `answered` when the server did answer (an HTTP error status).
+/// A failed download: `status` when the server did answer (an HTTP error status).
 pub(crate) struct Failed {
-    pub answered: bool,
+    pub status: Option<u16>,
     pub message: String,
 }
 
 fn failed(e: ureq::Error) -> Failed {
     Failed {
-        answered: matches!(e, ureq::Error::StatusCode(_)),
+        status: match &e {
+            ureq::Error::StatusCode(code) => Some(*code),
+            _ => None,
+        },
         message: match e {
             ureq::Error::Other(o) if o.is::<Blocked>() => blocked_message().to_string(),
             ureq::Error::ConnectionFailed | ureq::Error::HostNotFound => tr("인터넷에 연결할 수 없습니다").to_string(),
@@ -173,7 +177,7 @@ pub(crate) fn get_in(
     limiter: &mut Limiter,
 ) -> Result<Got, Failed> {
     if !limiter.before(url) {
-        return Err(Failed { answered: false, message: "this site failed too many times".into() });
+        return Err(Failed { status: None, message: "this site failed too many times".into() });
     }
     let mut req = agent.get(url);
     if let Some(r) = referer {
@@ -192,10 +196,10 @@ pub(crate) fn get_in(
     let out = match max {
         Some(n) => {
             let mut buf = Vec::new();
-            body.with_config().limit(n).reader().read_to_end(&mut buf).map_err(|e| Failed { answered: false, message: e.to_string() })?;
+            body.with_config().limit(n).reader().read_to_end(&mut buf).map_err(|e| Failed { status: None, message: e.to_string() })?;
             buf
         }
-        None => read_body(body.with_config().limit(LIMIT).reader(), &content_type).map_err(|e| Failed { answered: false, message: e.to_string() })?,
+        None => read_body(body.with_config().limit(LIMIT).reader(), &content_type).map_err(|e| Failed { status: None, message: e.to_string() })?,
     };
     Ok(Got { body: out, content_type, content_disposition, final_url })
 }
@@ -355,6 +359,12 @@ fn page_title(html: &str, metas: &[(String, String)], x: bool) -> String {
         }
     }
     t.chars().take(TITLE_LIMIT).collect()
+}
+
+/// `@user` from the address of an X post; "" when it does not name one (`/i/status/…`).
+fn x_author(url: &str) -> String {
+    let user = url.split("://").nth(1).and_then(|r| r.split('/').nth(1)).unwrap_or("");
+    if user.is_empty() || user == "i" { String::new() } else { format!("@{user}") }
 }
 
 pub(crate) fn absolute(u: &str, base: &str) -> String {
@@ -587,27 +597,43 @@ pub(crate) fn fetch_with_in(
             tags = metas(&html);
         }
     }
-    let site = embed_link(&got.final_url).map(|l| l.site);
-    let image = meta(&tags, &["og:image:secure_url", "og:image", "twitter:image"]).map(|i| absolute(i, &got.final_url));
+    let embed = embed_link(&got.final_url);
+    let site = embed.as_ref().map(|l| l.site);
+    let mut image = meta(&tags, &["og:image:secure_url", "og:image", "twitter:image"]).map(|i| absolute(i, &got.final_url));
     // An X post with only pictures is not a video page: its picture is what the person collects.
     let video = is_video(site, image.as_deref());
-    let title = page_title(&html, &tags, site == Some("x"));
+    // X gives most clients a page without tags. Its preview of the post is a reduced
+    // picture (with a play sign on a video), so it is never an original: any such post is a link.
+    let untagged = embed.filter(|l| l.site == "x" && image.is_none());
+    if let Some(post) = &untagged {
+        image = Some(format!("{}{}", endpoints.x_preview, post.id));
+    }
+    let title = if site == Some("x") && meta(&tags, &["og:title"]).is_none() {
+        x_author(&got.final_url)
+    } else {
+        page_title(&html, &tags, site == Some("x"))
+    };
     // No answer is a failure of the whole fetch (it is tried again later); an
     // answer without a picture is a page without one.
     let thumb = match image {
         None => None,
         Some(i) => {
             let r = get_in(agent, &i, None, None, None, limiter);
-            limiter.note(&i, r.is_ok());
+            // X answers 404 for a post without a picture: the host works, so that is no
+            // failure to count. Any other refusal is, and the post is tried again later.
+            let no_preview = untagged.is_some() && matches!(&r, Err(e) if e.status == Some(404));
+            limiter.note(&i, r.is_ok() || no_preview);
             match r {
                 Ok(g) => is_picture(&g.content_type, &g.body).then(|| (g.body, file_name(&i))),
-                Err(e) if e.answered => None,
+                Err(e) if no_preview || (untagged.is_none() && e.status.is_some()) => None,
                 Err(e) => return Err(e.message),
             }
         }
     };
     Ok(match thumb {
-        thumb if video => Page::Link { title, thumb, final_url: got.final_url },
+        // No preview: a post with only text, or one that is gone.
+        None if untagged.is_some() => Page::NoImage(title),
+        thumb if video || untagged.is_some() => Page::Link { title, thumb, final_url: got.final_url },
         Some((bytes, name)) => Page::Image(bytes, name, title),
         None => Page::NoImage(title),
     })
@@ -639,8 +665,11 @@ pub fn fetch_page(url: &str) -> Result<Page, String> {
 
 impl Page {
     /// The picture or file it gives, a video page's thumbnail included: (bytes, file name).
+    /// Not an X post's preview: it may be reduced or carry a play sign, so it must not
+    /// replace a picture that came from the post itself.
     pub fn picture(self) -> Option<(Vec<u8>, String)> {
         match self {
+            Page::Link { final_url, .. } if embed_link(&final_url).is_some_and(|l| l.site == "x") => None,
             Page::Media(b, name) | Page::Image(b, name, _) => Some((b, name)),
             Page::Link { thumb, .. } => thumb,
             Page::NoImage(_) | Page::Paper { .. } => None,
