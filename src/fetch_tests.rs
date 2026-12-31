@@ -208,6 +208,34 @@ fn x_posts_without_tags_are_links_with_x_s_preview() {
     assert!(!seen.lock().unwrap().iter().any(|s| s.address.starts_with("jf.x.com")));
 }
 
+/// One round of the background fill: posts without a picture do not keep the others from
+/// theirs, but a host that refuses is left alone.
+#[test]
+fn x_posts_without_a_preview_do_not_stop_the_round() {
+    let (a, seen) = web_rec(|address, _| match address {
+        "jf.x.com/images/media-preview/31" => (200, "image/png", String::new(), JPEG.to_vec()),
+        _ if address.starts_with("jf.x.com/images/media-preview/4") => (404, "text/html", String::new(), vec![]),
+        _ if address.starts_with("jf.x.com/images/media-preview/5") => (429, "text/html", String::new(), vec![]),
+        _ => html("<title>X</title>"),
+    });
+    let endpoints = Endpoints { x_preview: "http://jf.x.com/images/media-preview/", ..Default::default() };
+    let mut round = Limiter::none();
+    let mut got = |id: u32| fetch_with_in(&a, &format!("http://x.com/Someone/status/{id}"), &mut round, &endpoints, None);
+    for id in 40..47 {
+        assert_eq!(got(id), Ok(Page::NoImage("@Someone".into())), "{id}");
+    }
+    let with_picture = Ok(link("@Someone", "31", "http://x.com/Someone/status/31"));
+    assert_eq!(got(31), with_picture);
+    // Refused: a failure (the address is kept), and after five in a row nothing more is asked.
+    for id in 50..57 {
+        assert!(got(id).is_err(), "{id}");
+    }
+    assert!(got(31).is_err());
+    let asked = |p: &str| seen.lock().unwrap().iter().filter(|s| s.address.starts_with(p)).count();
+    assert_eq!(asked("jf.x.com/images/media-preview/5"), 5);
+    assert_eq!(asked("jf.x.com/images/media-preview/31"), 1);
+}
+
 #[test]
 fn other_addresses_are_pictures_and_files() {
     let a = web();

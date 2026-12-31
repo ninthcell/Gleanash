@@ -554,7 +554,7 @@ pub(crate) fn resolve(
         Err(f) => {
             // A known paper (DOI, arXiv, PMC) is still a paper when its page
             // refuses or blocks us: the metadata can come from the identifier.
-            if known && f.answered {
+            if known && f.status.is_some() {
                 None
             } else {
                 return Err(f.message);

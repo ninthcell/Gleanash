@@ -144,15 +144,18 @@ pub(crate) struct Got {
     pub final_url: String,
 }
 
-/// A failed download: `answered` when the server did answer (an HTTP error status).
+/// A failed download: `status` when the server did answer (an HTTP error status).
 pub(crate) struct Failed {
-    pub answered: bool,
+    pub status: Option<u16>,
     pub message: String,
 }
 
 fn failed(e: ureq::Error) -> Failed {
     Failed {
-        answered: matches!(e, ureq::Error::StatusCode(_)),
+        status: match &e {
+            ureq::Error::StatusCode(code) => Some(*code),
+            _ => None,
+        },
         message: match e {
             ureq::Error::Other(o) if o.is::<Blocked>() => blocked_message().to_string(),
             ureq::Error::ConnectionFailed | ureq::Error::HostNotFound => tr("인터넷에 연결할 수 없습니다").to_string(),
@@ -174,7 +177,7 @@ pub(crate) fn get_in(
     limiter: &mut Limiter,
 ) -> Result<Got, Failed> {
     if !limiter.before(url) {
-        return Err(Failed { answered: false, message: "this site failed too many times".into() });
+        return Err(Failed { status: None, message: "this site failed too many times".into() });
     }
     let mut req = agent.get(url);
     if let Some(r) = referer {
@@ -193,10 +196,10 @@ pub(crate) fn get_in(
     let out = match max {
         Some(n) => {
             let mut buf = Vec::new();
-            body.with_config().limit(n).reader().read_to_end(&mut buf).map_err(|e| Failed { answered: false, message: e.to_string() })?;
+            body.with_config().limit(n).reader().read_to_end(&mut buf).map_err(|e| Failed { status: None, message: e.to_string() })?;
             buf
         }
-        None => read_body(body.with_config().limit(LIMIT).reader(), &content_type).map_err(|e| Failed { answered: false, message: e.to_string() })?,
+        None => read_body(body.with_config().limit(LIMIT).reader(), &content_type).map_err(|e| Failed { status: None, message: e.to_string() })?,
     };
     Ok(Got { body: out, content_type, content_disposition, final_url })
 }
@@ -616,10 +619,13 @@ pub(crate) fn fetch_with_in(
         None => None,
         Some(i) => {
             let r = get_in(agent, &i, None, None, None, limiter);
-            limiter.note(&i, r.is_ok());
+            // X answers 404 for a post without a picture: the host works, so that is no
+            // failure to count. Any other refusal is, and the post is tried again later.
+            let no_preview = untagged.is_some() && matches!(&r, Err(e) if e.status == Some(404));
+            limiter.note(&i, r.is_ok() || no_preview);
             match r {
                 Ok(g) => is_picture(&g.content_type, &g.body).then(|| (g.body, file_name(&i))),
-                Err(e) if e.answered => None,
+                Err(e) if no_preview || (untagged.is_none() && e.status.is_some()) => None,
                 Err(e) => return Err(e.message),
             }
         }
