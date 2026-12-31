@@ -21,9 +21,10 @@
 #   MAC_INSTALLER_IDENTITY the installer certificate, "3rd Party Mac Developer Installer: Name (TEAMID)" /
 #                          "Mac Installer Distribution: ..." (productbuild --sign)
 #   MAC_BUILD_NUMBER       CFBundleVersion: must be higher than the last upload of the same version (default 1)
-#   MAC_USES_NON_EXEMPT_ENCRYPTION   `true` or `false`: overrides ITSAppUsesNonExemptEncryption. Unset: desktop-tauri/Info.plist's value
-#                          (true: the app's encryption is not exempt)
-#   MAC_ENCRYPTION_COMPLIANCE_CODE   writes ITSEncryptionExportComplianceCode (after Apple approved the documents)
+#   MAC_ENCRYPTION_COMPLIANCE_CODE   the code App Store Connect gives with approved encryption documents: writes it as
+#                          ITSEncryptionExportComplianceCode, with ITSAppUsesNonExemptEncryption true
+#   MAC_USES_NON_EXEMPT_ENCRYPTION   `true` (only with the code: the upload is refused without it) or `false` (a declaration
+#                          that the encryption is exempt). Neither variable: no key, App Store Connect asks about each build
 # MAC_SIGN_IDENTITY, MAC_PROVISION_PROFILE and MAC_TEAM_ID go together: all three or none.
 # Signing needs the login keychain unlocked: run it in Terminal, or `security unlock-keychain` first in an ssh session.
 #
@@ -74,6 +75,10 @@ fi
 numbers() { [[ "$1" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]]; }
 numbers "$BUILDNO" || fail "MAC_BUILD_NUMBER is '$BUILDNO': one to three numbers with dots between them (CFBundleVersion)"
 case "${MAC_USES_NON_EXEMPT_ENCRYPTION:-}" in ''|true|false) ;; *) echo "MAC_USES_NON_EXEMPT_ENCRYPTION: true or false" >&2; exit 2 ;; esac
+NONEXEMPT="${MAC_USES_NON_EXEMPT_ENCRYPTION:-}"; CODE="${MAC_ENCRYPTION_COMPLIANCE_CODE:-}"
+[ -z "$CODE" ] || [ "$NONEXEMPT" != false ] || fail "MAC_ENCRYPTION_COMPLIANCE_CODE goes with encryption that is not exempt, not with MAC_USES_NON_EXEMPT_ENCRYPTION=false"
+[ "$NONEXEMPT" != true ] || [ -n "$CODE" ] || fail "MAC_USES_NON_EXEMPT_ENCRYPTION=true needs MAC_ENCRYPTION_COMPLIANCE_CODE: App Store Connect refuses the upload without it (90592). Without a code leave both out"
+[ -z "$CODE" ] || NONEXEMPT=true
 
 # --- the addresses that go into the app -----------------------------------------------------------------------------------
 [ -n "$WEB" ] || WEB=$(sed -n 's/^pub const WEB_ORIGIN_PLACEHOLDER: &str = "\([^"]*\)";.*/\1/p' src/sync.rs)
@@ -262,13 +267,8 @@ if [ -n "$XCODE" ]; then
     $PB -c "Add :${kv%% *} string ${kv#* }" "$PLIST"
   done
 fi
-if [ -n "${MAC_USES_NON_EXEMPT_ENCRYPTION:-}" ]; then
-  $PB -c "Delete :ITSAppUsesNonExemptEncryption" "$PLIST" 2>/dev/null || true   # (desktop-tauri/Info.plist sets it)
-  $PB -c "Add :ITSAppUsesNonExemptEncryption bool ${MAC_USES_NON_EXEMPT_ENCRYPTION}" "$PLIST"
-fi
-if [ -n "${MAC_ENCRYPTION_COMPLIANCE_CODE:-}" ]; then
-  $PB -c "Add :ITSEncryptionExportComplianceCode string ${MAC_ENCRYPTION_COMPLIANCE_CODE}" "$PLIST"
-fi
+[ -z "$NONEXEMPT" ] || $PB -c "Add :ITSAppUsesNonExemptEncryption bool $NONEXEMPT" "$PLIST"
+[ -z "$CODE" ] || $PB -c "Add :ITSEncryptionExportComplianceCode string $CODE" "$PLIST"
 plutil -lint "$PLIST" "$APP/Contents/Resources/PrivacyInfo.xcprivacy" >/dev/null
 
 # --- entitlements, signing ------------------------------------------------------------------------------------------
@@ -293,6 +293,7 @@ echo "version: $VER ($BUILDNO), source $(git rev-parse --short HEAD 2>/dev/null 
 echo "relay: ${RELAY:-none (no --relay): the app adds no device and does not sync until an address is set in its settings}$RELAY_NOTE"
 echo "web app: $WEB$WEB_NOTE"
 echo "signature: $SIGNED"
+echo "export compliance: ${NONEXEMPT:-no key, App Store Connect asks about the build}${CODE:+ (code $CODE)}"
 echo "entitlements:"
 codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -p - | sed 's/^/  /'
 echo "bundle size: $(du -sh "$APP" | cut -f1)"

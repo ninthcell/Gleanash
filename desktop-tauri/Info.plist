@@ -19,11 +19,10 @@
   <key>NSLocalNetworkUsageDescription</key><string>Connects directly to your other devices on the same network to sync faster.</string>
 
   <!--
-    Export compliance: the app uses standard, non-proprietary algorithms but its
-    encryption is not exempt, so App Store Connect asks the export compliance questions; answer "standard algorithms,
-    not proprietary" and add the French declaration when distributing in France.
-    MAC_USES_NON_EXEMPT_ENCRYPTION in packaging/build-mac.sh still overrides it.
+    Export compliance: no ITSAppUsesNonExemptEncryption here. The app uses standard, non-proprietary algorithms; whoever
+    publishes it says so in App Store Connect, which asks about each build without the key. `true` is refused at the
+    upload until documents are approved: packaging/build-mac.sh writes it together with their code
+    (MAC_ENCRYPTION_COMPLIANCE_CODE).
   -->
-  <key>ITSAppUsesNonExemptEncryption</key><true/>
 </dict>
 </plist>
