@@ -843,6 +843,11 @@ html.drawer-shown { overflow: hidden; } /* the page behind the drawer stays put 
 .viewer .slide .lk-play, .viewer .slide .lk-offline { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); margin: 0; background: rgba(20, 22, 26, .68); color: #fff; }
 .viewer .slide .lk-play { width: 72px; height: 72px; padding: 0; border: 1px solid rgba(255, 255, 255, .35); border-radius: 50%; display: grid; place-items: center; cursor: pointer; }
 .viewer .slide .lk-play svg { width: 34px; height: 34px; }
+/* an X post: its whole preview is pressed (the button is the keyboard's), or without one a button with words */
+.viewer .slide .lk-play.over { inset: 0; transform: none; width: 100%; height: 100%; border: 0; border-radius: 0; background: none; pointer-events: none; }
+.viewer .slide .lk-media:has(> .lk-play.over) .lk-img { cursor: pointer; }
+.viewer .slide .lk-play.words { width: auto; height: 44px; padding: 0 20px; border-radius: 22px; display: flex; align-items: center; gap: 8px; font: inherit; white-space: nowrap; }
+.viewer .slide .lk-play.words svg { width: 20px; height: 20px; }
 .viewer .slide .lk-offline { width: max-content; max-width: calc(100% - 16px); padding: 10px 14px; border-radius: 14px; font-size: 13px; text-align: center; }
 /* the embedded player in the preview's place: 16:9, a Short 9:16, an X post as tall as it says (a tall one scrolls) */
 .viewer .slide .lk-media.playing { container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; }
